@@ -6,7 +6,8 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "flowboard": "node ./cli/bin/flowboard.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",

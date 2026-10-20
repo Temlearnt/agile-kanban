@@ -21,3 +21,17 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 - File konfigurasi koneksi dan sesi login disimpan lokal di komputer pengguna.
 
 Untuk menjalankan CLI diperlukan Node.js. Detail perintah tersedia dengan menjalankan CLI tanpa argumen.
+
+## Menjalankan dari root folder proyek
+
+Dari folder utama proyek (folder yang berisi `package.json`), gunakan script npm agar tidak perlu menulis path CLI:
+
+```bash
+npm run flowboard -- login
+npm run flowboard -- link primeteam-wahana-459f7b20
+npm run flowboard -- pull
+npm run flowboard -- status
+npm run flowboard -- push
+```
+
+Jalankan `link`, `pull`, `status`, dan `push` dari root folder source code yang ingin ditautkan. File sinkronisasi akan dibuat di folder tersebut.
