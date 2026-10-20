@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BarChart3, CircleCheck, CircleDashed, FolderKanban, Layers, Loader2, LogOut, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, BarChart3, Check, CircleCheck, CircleDashed, FolderKanban, Layers, Loader2, LogOut, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
@@ -23,6 +23,9 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [editingProjectKey, setEditingProjectKey] = useState<string | null>(null);
+  const [editingProjectName, setEditingProjectName] = useState('');
+  const [savingProjectKey, setSavingProjectKey] = useState<string | null>(null);
 
   const loadProjects = async () => {
     if (!supabase || !isSupabaseConfigured) {
@@ -62,6 +65,44 @@ export default function DashboardPage() {
     finally { setCreating(false); }
   };
 
+  const saveProjectName = async (event: FormEvent, projectKey: string) => {
+    event.preventDefault();
+    if (!supabase || !editingProjectName.trim()) return;
+    setSavingProjectKey(projectKey); setError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { router.replace('/login'); return; }
+      const response = await fetch('/api/projects', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ projectKey, name: editingProjectName }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Nama proyek gagal diperbarui.');
+      setProjects((items) => items.map((item) => item.project_key === projectKey ? { ...item, name: result.project.name } : item));
+      setEditingProjectKey(null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Nama proyek gagal diperbarui.'); }
+    finally { setSavingProjectKey(null); }
+  };
+
+  const deleteProject = async (project: Project) => {
+    if (!supabase || !window.confirm(`Hapus proyek "${project.name}" beserta seluruh backlog dan akses anggotanya? Tindakan ini tidak dapat dibatalkan.`)) return;
+    setSavingProjectKey(project.project_key); setError('');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { router.replace('/login'); return; }
+      const response = await fetch('/api/projects', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ projectKey: project.project_key }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Proyek gagal dihapus.');
+      setProjects((items) => items.filter((item) => item.project_key !== project.project_key));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Proyek gagal dihapus.'); }
+    finally { setSavingProjectKey(null); }
+  };
+
   const logout = async () => { await supabase?.auth.signOut(); router.replace('/login'); };
   const allCards = projects.flatMap((project) => project.data?.cards || []);
   const doneCount = allCards.filter((card) => card.columnId === 'done').length;
@@ -74,12 +115,12 @@ export default function DashboardPage() {
       <aside className="hidden lg:flex w-[208px] shrink-0 flex-col justify-between border-r border-slate-200 bg-white">
         <div>
           <Link href="/" className="flex h-[68px] items-center gap-2.5 border-b border-slate-100 px-5"><FlowBoardIcon size={28} /><span className="font-semibold tracking-tight">flowboard</span></Link>
-          <div className="mx-4 mt-4 flex items-center gap-2.5 rounded-lg border border-slate-200 p-3"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-indigo-50 text-xs font-bold text-indigo-600">{initials.slice(0, 1)}</span><span className="min-w-0"><b className="block truncate text-[10px]">Workspace pribadi</b><small className="block truncate text-[9px] text-slate-400">{email}</small></span></div>
-          <nav className="mt-5 space-y-1 px-3 text-[11px]"><div className="rounded-lg bg-indigo-50 px-3 py-2.5 font-semibold text-indigo-600"><Layers className="mr-2 inline h-3.5 w-3.5" />Ringkasan</div><a href="#projects" className="block rounded-lg px-3 py-2.5 text-slate-500 hover:bg-slate-50"><FolderKanban className="mr-2 inline h-3.5 w-3.5" />Proyek Anda</a></nav>
-          <div className="px-5 pt-7"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Proyek Anda</p><div className="mt-3 space-y-2">{projects.map((project) => <Link key={project.project_key} href={`/board?project=${encodeURIComponent(project.project_key)}`} className="block truncate text-[10px] text-slate-500 hover:text-indigo-600">• {project.name}</Link>)}</div></div>
-          <div className="mx-4 mt-8 rounded-xl bg-[#f7f7fc] p-3.5"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500"><FolderKanban className="h-4 w-4" /></span><p className="mt-2 text-[10px] font-semibold">Ruang kerja pribadi</p><p className="mt-1 text-[9px] leading-relaxed text-slate-500">Proyek dan backlog Anda hanya dapat dibuka dari akun ini.</p></div>
+          <div className="mx-4 mt-4 flex items-center gap-2.5 rounded-lg border border-slate-200 p-3"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-indigo-50 text-xs font-bold text-indigo-600">{initials.slice(0, 1)}</span><span className="min-w-0"><b className="block truncate text-[10px]">Workspace FlowBoard</b><small className="block truncate text-[9px] text-slate-400">{email}</small></span></div>
+          <nav className="mt-5 space-y-1 px-3 text-[11px]"><div className="rounded-lg bg-indigo-50 px-3 py-2.5 font-semibold text-indigo-600"><Layers className="mr-2 inline h-3.5 w-3.5" />Ringkasan</div><a href="#projects" className="block rounded-lg px-3 py-2.5 text-slate-500 hover:bg-slate-50"><FolderKanban className="mr-2 inline h-3.5 w-3.5" />Proyek</a></nav>
+          <div className="px-5 pt-7"><p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Daftar Proyek</p><div className="mt-3 space-y-2">{projects.map((project) => <Link key={project.project_key} href={`/board?project=${encodeURIComponent(project.project_key)}`} className="block truncate text-[10px] text-slate-500 hover:text-indigo-600">• {project.name}</Link>)}</div></div>
+          <div className="mx-4 mt-8 rounded-xl bg-[#f7f7fc] p-3.5"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500"><FolderKanban className="h-4 w-4" /></span><p className="mt-2 text-[10px] font-semibold">Kolaborasi proyek</p><p className="mt-1 text-[9px] leading-relaxed text-slate-500">Daftar ini mencakup proyek yang Anda miliki dan proyek yang dibagikan kepada Anda.</p></div>
         </div>
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 p-4"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[10px] font-bold text-indigo-600">{initials}</span><span className="min-w-0 flex-1"><b className="block truncate text-[10px]">{email.split('@')[0] || 'Akun'}</b><small className="text-[9px] text-slate-400">Pemilik akun</small></span><button onClick={logout} aria-label="Keluar" title="Keluar" className="text-slate-400 hover:text-red-500"><LogOut className="h-4 w-4" /></button></div>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 p-4"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[10px] font-bold text-indigo-600">{initials}</span><span className="min-w-0 flex-1"><b className="block truncate text-[10px]">{email.split('@')[0] || 'Akun'}</b><small className="text-[9px] text-slate-400">Akun FlowBoard</small></span><button onClick={logout} aria-label="Keluar" title="Keluar" className="text-slate-400 hover:text-red-500"><LogOut className="h-4 w-4" /></button></div>
       </aside>
 
       <section className="min-w-0 flex-1">
@@ -103,13 +144,12 @@ export default function DashboardPage() {
             const cards = project.data?.cards || [];
             const completed = cards.filter((card) => card.columnId === 'done').length;
             const ratio = cards.length ? Math.round((completed / cards.length) * 100) : 0;
-            return <Link key={project.project_key} href={`/board?project=${encodeURIComponent(project.project_key)}`} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md">
-              <div className="flex items-start justify-between"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500"><FolderKanban className="h-4 w-4" /></span><span className="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-semibold text-slate-500">{project.role === 'admin' ? 'Admin' : project.role === 'developer' ? 'Developer' : 'Viewer'}</span></div>
-              <h2 className="mt-4 truncate text-sm font-semibold text-slate-800">{project.name}</h2><p className="mt-1 text-[9px] text-slate-400">Diperbarui {new Date(project.updated_at).toLocaleDateString('id-ID')}</p>
-              <div className="mt-4 flex items-center justify-between text-[9px] text-slate-500"><span>{cards.length} kartu</span><span>{completed} selesai</span><span>{ratio}%</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${ratio}%` }} /></div>
-            </Link>;
+            return <article key={project.project_key} className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md">
+              <div className="flex items-start justify-between gap-3"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500"><FolderKanban className="h-4 w-4" /></span><div className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-2 py-1 text-[9px] font-semibold text-slate-500">{project.role === 'admin' ? 'Admin' : project.role === 'developer' ? 'Developer' : 'Viewer'}</span>{project.role === 'admin' && <><button disabled={savingProjectKey === project.project_key} onClick={() => { setEditingProjectKey(project.project_key); setEditingProjectName(project.name); setError(''); }} title="Edit nama proyek" aria-label={`Edit ${project.name}`} className="rounded-md p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 disabled:opacity-50"><Pencil className="h-3.5 w-3.5" /></button><button disabled={savingProjectKey === project.project_key} onClick={() => void deleteProject(project)} title="Hapus proyek" aria-label={`Hapus ${project.name}`} className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button></>}</div></div>
+              {editingProjectKey === project.project_key ? <form onSubmit={(event) => void saveProjectName(event, project.project_key)} className="mt-4 flex gap-2"><input autoFocus required maxLength={120} value={editingProjectName} onChange={(event) => setEditingProjectName(event.target.value)} aria-label="Nama proyek baru" className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><button disabled={savingProjectKey === project.project_key} title="Simpan nama" className="rounded-lg bg-indigo-600 p-2 text-white hover:bg-indigo-700 disabled:opacity-50">{savingProjectKey === project.project_key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}</button><button type="button" onClick={() => setEditingProjectKey(null)} title="Batal" className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"><X className="h-4 w-4" /></button></form> : <Link href={`/board?project=${encodeURIComponent(project.project_key)}`} className="block rounded-md outline-none focus:ring-2 focus:ring-indigo-300"><h2 className="mt-4 truncate text-sm font-semibold text-slate-800">{project.name}</h2><p className="mt-1 text-[9px] text-slate-400">Diperbarui {new Date(project.updated_at).toLocaleDateString('id-ID')}</p><div className="mt-4 flex items-center justify-between text-[9px] text-slate-500"><span>{cards.length} kartu</span><span>{completed} selesai</span><span>{ratio}%</span></div><div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${ratio}%` }} /></div><span className="mt-3 inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600">Buka proyek <ArrowRight className="h-3 w-3" /></span></Link>}
+            </article>;
           })}</div> : <div className="mt-5 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center"><FolderKanban className="h-9 w-9 text-slate-300" /><h2 className="mt-4 text-sm font-semibold">Belum ada proyek</h2><p className="mt-1 text-[10px] text-slate-500">Buat proyek pertama untuk mulai menyusun backlog.</p></div>}
-          <p className="mt-8 text-[9px] text-slate-400">Perubahan backlog tersimpan di database akun Anda.</p>
+          <p className="mt-8 text-[9px] text-slate-400">Pilih proyek untuk membuka board dan backlog-nya.</p>
         </div>
       </section>
     </main>

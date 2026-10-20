@@ -135,7 +135,7 @@ export function SettingsModal({
           </div>
         )}
 
-        {/* TAB 2: SUPABASE STATUS */}
+        {/* TAB 2: DATABASE OVERVIEW */}
         {activeTab === 'supabase' && (
           <div className="flex flex-col gap-4">
             <div
@@ -152,31 +152,25 @@ export function SettingsModal({
               )}
               <div className="text-xs">
                 <p className="font-semibold">
-                  {isSupabaseConfigured
-                    ? 'Terhubung ke Supabase Cloud Database'
-                    : 'Supabase belum terhubung'}
+                  {isSupabaseConfigured ? 'Konfigurasi Supabase tersedia' : 'Supabase belum dikonfigurasi'}
                 </p>
                 <p className="mt-1 leading-relaxed opacity-90">
                   {isSupabaseConfigured
-                    ? 'Data kartu, aktivitas, dan komentar tersinkronisasi otomatis dengan PostgreSQL database di Supabase.'
-                    : 'Periksa environment variable Supabase pada konfigurasi server website untuk mengaktifkan sinkronisasi.'}
+                    ? 'Website menggunakan Supabase untuk menyimpan dan menyinkronkan data proyek. Indikator ini memeriksa konfigurasi aplikasi, bukan menguji koneksi database saat ini.'
+                    : 'Fitur penyimpanan dan sinkronisasi proyek memerlukan konfigurasi Supabase dari pengelola website.'}
                 </p>
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 text-xs flex flex-col gap-2">
-              <span className="font-semibold text-slate-800 dark:text-slate-200">
-                Langkah Menghubungkan Supabase Produksi:
-              </span>
-              <ol className="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-400">
-                <li>Buka dashboard di <code>app.supabase.com</code> dan buat proyek baru.</li>
-                <li>Salin <strong>Project URL</strong> dan <strong>Anon Public Key</strong>.</li>
-                <li>Letakkan pada file <code>.env.local</code> di server:</li>
-              </ol>
-              <pre className="p-2.5 rounded bg-slate-900 text-slate-100 font-mono text-[11px] overflow-x-auto">
-{`NEXT_PUBLIC_SUPABASE_URL=https://xyz.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...`}
-              </pre>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                <p className="font-semibold text-slate-800 dark:text-slate-200">Data yang disimpan</p>
+                <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-400">Board, kolom, kartu, checklist, komentar, dan histori proyek tersimpan agar bisa dibuka kembali dan disinkronkan lewat CLI.</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                <p className="font-semibold text-slate-800 dark:text-slate-200">Akses anggota</p>
+                <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-400">Admin mengelola anggota proyek. Developer dapat mengubah backlog, sedangkan Viewer hanya dapat melihatnya.</p>
+              </div>
             </div>
           </div>
         )}

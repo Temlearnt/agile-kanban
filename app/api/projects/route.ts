@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { getAdminClient } from '../../../lib/api-auth';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store, max-age=0' } });
@@ -79,4 +80,49 @@ export async function POST(request: Request) {
     .single();
   if (error) return databaseError(error);
   return json({ project: data }, 201);
+}
+
+export async function PATCH(request: Request) {
+  const auth = await getUserClient(request);
+  if ('error' in auth) return auth.error;
+  let body: { projectKey?: unknown; name?: unknown };
+  try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
+  const projectKey = typeof body.projectKey === 'string' ? body.projectKey : '';
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(projectKey)) return json({ error: 'Project key tidak valid.' }, 400);
+  if (!name) return json({ error: 'Nama proyek wajib diisi.' }, 400);
+
+  const { data: project, error: lookupError } = await auth.client.from('flowboard_projects')
+    .select('owner_id,project_key').eq('project_key', projectKey).maybeSingle();
+  if (lookupError) return databaseError(lookupError);
+  if (!project) return json({ error: 'Proyek tidak ditemukan.' }, 404);
+  if (project.owner_id !== auth.userId) return json({ error: 'Hanya admin/pemilik proyek yang dapat mengubah nama.' }, 403);
+  const admin = getAdminClient();
+  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  const { data, error } = await admin.from('flowboard_projects').update({ name, updated_at: new Date().toISOString() })
+    .eq('owner_id', auth.userId).eq('project_key', projectKey)
+    .select('project_key,name,data,revision,updated_at').single();
+  if (error) return databaseError(error);
+  return json({ project: data });
+}
+
+export async function DELETE(request: Request) {
+  const auth = await getUserClient(request);
+  if ('error' in auth) return auth.error;
+  let body: { projectKey?: unknown };
+  try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
+  const projectKey = typeof body.projectKey === 'string' ? body.projectKey : '';
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(projectKey)) return json({ error: 'Project key tidak valid.' }, 400);
+
+  const { data: project, error: lookupError } = await auth.client.from('flowboard_projects')
+    .select('owner_id,project_key').eq('project_key', projectKey).maybeSingle();
+  if (lookupError) return databaseError(lookupError);
+  if (!project) return json({ error: 'Proyek tidak ditemukan.' }, 404);
+  if (project.owner_id !== auth.userId) return json({ error: 'Hanya admin/pemilik proyek yang dapat menghapus.' }, 403);
+  const admin = getAdminClient();
+  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  const { error } = await admin.from('flowboard_projects').delete()
+    .eq('owner_id', auth.userId).eq('project_key', projectKey);
+  if (error) return databaseError(error);
+  return json({ ok: true });
 }
