@@ -15,6 +15,11 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const previewColumns = [
+    { name: 'Rencana', color: 'bg-indigo-300', cards: ['Susun halaman beranda', 'Tulis konten layanan'] },
+    { name: 'Dikerjakan', color: 'bg-violet-300', cards: ['Integrasi formulir kontak', 'Optimalkan tampilan mobile'] },
+    { name: 'Selesai', color: 'bg-emerald-300', cards: ['Buat struktur navigasi', 'Pilih palet warna brand'] },
+  ];
 
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError(''); setSuccess('');
@@ -45,14 +50,16 @@ export default function LoginPage() {
         </div>
         <div className="relative mt-10 rounded-2xl border border-white/10 bg-white/[0.07] p-5 shadow-2xl backdrop-blur-sm">
           <div className="flex items-center justify-between">
-            <div><p className="text-sm font-semibold">Workspace proyek</p><p className="text-[11px] text-slate-400 mt-1">Alur kerja Anda</p></div>
+            <div><p className="text-sm font-semibold">Company Profile</p><p className="text-[11px] text-slate-400 mt-1">Contoh backlog proyek</p></div>
             <span className="rounded-lg bg-indigo-400/15 px-2.5 py-1.5 text-[10px] font-semibold text-indigo-200">Kanban</span>
           </div>
           <div className="mt-6 grid grid-cols-3 gap-3">
-            {['Rencana', 'Dikerjakan', 'Selesai'].map((column, index) => <div key={column}>
-              <div className="flex items-center justify-between text-[10px] text-slate-300"><span>{column}</span><span>0</span></div>
-              <div className={`mt-2 h-1 rounded-full ${index === 0 ? 'bg-indigo-300' : index === 1 ? 'bg-violet-300' : 'bg-emerald-300'}`} />
-              <div className="mt-3 min-h-20 rounded-lg border border-dashed border-white/15 flex items-center justify-center text-center p-2 text-[9px] text-slate-500">Kartu proyek Anda tampil di sini</div>
+            {previewColumns.map((column) => <div key={column.name}>
+              <div className="flex items-center justify-between text-[10px] text-slate-300"><span>{column.name}</span><span>{column.cards.length}</span></div>
+              <div className={`mt-2 h-1 rounded-full ${column.color}`} />
+              <div className="mt-3 flex min-h-20 flex-col gap-1.5">
+                {column.cards.map((card) => <div key={card} className="rounded-md border border-white/10 bg-white/[0.06] px-2 py-2 text-[9px] leading-snug text-slate-200 shadow-sm">{card}</div>)}
+              </div>
             </div>)}
           </div>
           <div className="mt-5 flex items-center gap-2 border-t border-white/10 pt-4 text-[11px] text-slate-300"><LockKeyhole className="w-3.5 h-3.5 text-indigo-300" /> Backlog tersimpan di akun Anda</div>
