@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createClient } from '@supabase/supabase-js';
 import { createInterface } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -8,6 +7,7 @@ import path from 'node:path';
 
 const appDir = path.join(homedir(), '.flowboard');
 const authPath = path.join(appDir, 'auth.json');
+const siteUrl = (process.env.FLOWBOARD_SITE_URL || 'https://agilekanban.vercel.app').replace(/\/+$/, '');
 const projectPath = path.join(process.cwd(), '.kanban', 'project.json');
 const backlogPath = path.join(process.cwd(), '.kanban', 'backlog.json');
 const [command, ...args] = process.argv.slice(2);
@@ -63,23 +63,42 @@ async function writeJson(file, value) {
 
 async function requireAuth() {
   const auth = await readJson(authPath);
-  if (!auth?.url || !auth?.anonKey || !auth?.session) {
+  if (!auth?.session?.access_token || !auth?.session?.refresh_token) {
     throw new Error('Belum login. Jalankan perintah login dari folder cli.');
   }
-  const storage = {
-    async getItem() { return JSON.stringify(auth.session); },
-    async setItem(_key, value) {
-      try { auth.session = JSON.parse(value); await writeJson(authPath, auth); }
-      catch { /* Supabase can clear the session during sign out. */ }
-    },
-    async removeItem() { auth.session = null; await writeJson(authPath, auth); },
-  };
-  const client = createClient(auth.url, auth.anonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storage },
+  auth.siteUrl = auth.siteUrl || siteUrl;
+  return auth;
+}
+
+async function renewSession(auth) {
+  const response = await fetch(`${auth.siteUrl}/api/cli/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken: auth.session.refresh_token }),
   });
-  const { data: { user }, error } = await client.auth.getUser();
-  if (error || !user) throw new Error('Sesi login tidak berlaku. Jalankan `flowboard login` kembali.');
-  return { client, auth, user };
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.session) {
+    auth.session = null;
+    await writeJson(authPath, auth);
+    throw new Error(result.error || 'Sesi habis. Jalankan perintah login kembali.');
+  }
+  auth.session = result.session;
+  await writeJson(authPath, auth);
+}
+
+async function apiRequest(auth, route, options = {}) {
+  const send = () => fetch(`${auth.siteUrl}${route}`, {
+    ...options,
+    headers: { ...(options.headers || {}), Authorization: `Bearer ${auth.session.access_token}` },
+  });
+  let response = await send();
+  if (response.status === 401) {
+    await renewSession(auth);
+    response = await send();
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || `Permintaan ke FlowBoard gagal (${response.status}).`);
+  return result;
 }
 
 async function requireProject() {
@@ -95,16 +114,18 @@ function fail(message) {
 
 try {
   if (command === 'login') {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || await prompt('Supabase project URL: ');
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || await prompt('Supabase anon/publishable key: ');
     const email = await prompt('Email: ');
     const password = await promptSecret('Password (input disembunyikan): ');
-    const client = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
-    if (error) throw new Error(error.message);
+    const response = await fetch(`${siteUrl}/api/cli/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.session) throw new Error(result.error || `Login gagal (${response.status}).`);
     await mkdir(appDir, { recursive: true });
-    await writeJson(authPath, { url, anonKey, session: data.session });
-    console.log(`Login berhasil sebagai ${data.user.email}.`);
+    await writeJson(authPath, { siteUrl, session: result.session });
+    console.log(`Login berhasil sebagai ${result.user?.email || email}.`);
   } else if (command === 'logout') {
     const auth = await readJson(authPath);
     if (auth) {
@@ -118,12 +139,9 @@ try {
     await writeJson(projectPath, { key });
     console.log(`Folder ini ditautkan ke project '${key}'. File konfigurasi: .kanban/project.json`);
   } else if (command === 'pull') {
-    const { client } = await requireAuth();
+    const auth = await requireAuth();
     const project = await requireProject();
-    const { data, error } = await client.from('flowboard_projects')
-      .select('project_key,name,data,revision,updated_at')
-      .eq('project_key', project.key).maybeSingle();
-    if (error) throw new Error(error.message);
+    const { project: data } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
     if (!data) throw new Error(`Project '${project.key}' belum ada di website. Buka board website dengan akun yang sama terlebih dahulu.`);
     const existing = await readJson(backlogPath);
     const force = args.includes('--force');
@@ -144,19 +162,18 @@ try {
     await writeJson(backlogPath, snapshot);
     console.log(`Backlog '${data.name}' diunduh ke .kanban/backlog.json (revision ${data.revision}).`);
   } else if (command === 'push') {
-    const { client } = await requireAuth();
+    const auth = await requireAuth();
     const project = await requireProject();
     const snapshot = await readJson(backlogPath);
     if (snapshot?.format !== 'flowboard-backlog/v1' || !Number.isInteger(snapshot.revision) || !snapshot.board) {
       throw new Error('.kanban/backlog.json tidak valid. Jalankan `flowboard pull` terlebih dahulu.');
     }
-    const { data, error } = await client.from('flowboard_projects')
-      .update({ data: snapshot.board, revision: snapshot.revision + 1, updated_at: new Date().toISOString() })
-      .eq('project_key', project.key).eq('revision', snapshot.revision)
-      .select('revision').maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!data) throw new Error('Konflik: backlog online berubah sejak pull. Simpan salinan file lokal, jalankan `flowboard pull --force`, gabungkan perubahan, lalu push lagi.');
-    snapshot.revision = data.revision;
+    const result = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: snapshot.board, expectedRevision: snapshot.revision }),
+    });
+    snapshot.revision = result.revision;
     snapshot.pushedAt = new Date().toISOString();
     snapshot.baseBoard = snapshot.board;
     await writeJson(backlogPath, snapshot);
@@ -167,7 +184,7 @@ try {
     console.log(`Project: ${project.key}`);
     console.log(`Snapshot: ${snapshot ? `.kanban/backlog.json (revision ${snapshot.revision})` : 'belum ada; jalankan pull'}`);
   } else {
-    console.log(`FlowBoard CLI\n\nPerintah:\n  login              Login Supabase\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat status snapshot\n\nContoh:\n  node bin/flowboard.mjs login\n  node bin/flowboard.mjs link default\n  node bin/flowboard.mjs pull`);
+    console.log(`FlowBoard CLI\n\nPerintah:\n  login              Login akun FlowBoard\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat status snapshot\n\nContoh:\n  node bin/flowboard.mjs login\n  node bin/flowboard.mjs link default\n  node bin/flowboard.mjs pull`);
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

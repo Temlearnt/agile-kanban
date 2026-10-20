@@ -16,7 +16,8 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 
 - Admin dan Developer dapat menarik serta mengirim perubahan backlog.
 - Viewer hanya dapat menarik dan membaca backlog.
-- Sinkronisasi menggunakan akun Supabase pengguna; service role key tidak diperlukan di CLI.
+- Login memakai email dan kata sandi FlowBoard melalui domain `https://agilekanban.vercel.app`; URL database dan API key tidak perlu dimasukkan.
+- CLI berkomunikasi dengan backend website; service role key tidak diperlukan di CLI.
 - File konfigurasi koneksi dan sesi login disimpan lokal di komputer pengguna.
 
-Untuk menjalankan CLI diperlukan Node.js dan konfigurasi Supabase yang sama dengan website FlowBoard.
+Untuk menjalankan CLI diperlukan Node.js. Detail perintah tersedia dengan menjalankan CLI tanpa argumen.

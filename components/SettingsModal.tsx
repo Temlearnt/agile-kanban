@@ -3,14 +3,10 @@
 import React, { useState } from 'react';
 import { KanbanColumn } from '../lib/types';
 import { Modal } from './Modal';
-import { isSupabaseConfigured } from '../lib/supabase';
 import {
   Sliders,
-  Database,
   Download,
   Upload,
-  CheckCircle2,
-  AlertCircle,
   Terminal,
 } from 'lucide-react';
 
@@ -33,7 +29,7 @@ export function SettingsModal({
   onImportData,
   projectKey,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<'wip' | 'supabase' | 'cli' | 'backup'>('wip');
+  const [activeTab, setActiveTab] = useState<'wip' | 'cli' | 'backup'>('wip');
 
   return (
     <Modal
@@ -56,17 +52,6 @@ export function SettingsModal({
           >
             <Sliders className="w-3.5 h-3.5" />
             WIP Limits
-          </button>
-          <button
-            onClick={() => setActiveTab('supabase')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
-              activeTab === 'supabase'
-                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            Supabase DB
           </button>
           <button
             onClick={() => setActiveTab('cli')}
@@ -135,46 +120,6 @@ export function SettingsModal({
           </div>
         )}
 
-        {/* TAB 2: DATABASE OVERVIEW */}
-        {activeTab === 'supabase' && (
-          <div className="flex flex-col gap-4">
-            <div
-              className={`p-4 rounded-xl border flex items-start gap-3 ${
-                isSupabaseConfigured
-                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-900 dark:text-emerald-100'
-                  : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-900 dark:text-amber-100'
-              }`}
-            >
-              {isSupabaseConfigured ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              )}
-              <div className="text-xs">
-                <p className="font-semibold">
-                  {isSupabaseConfigured ? 'Konfigurasi Supabase tersedia' : 'Supabase belum dikonfigurasi'}
-                </p>
-                <p className="mt-1 leading-relaxed opacity-90">
-                  {isSupabaseConfigured
-                    ? 'Website menggunakan Supabase untuk menyimpan dan menyinkronkan data proyek. Indikator ini memeriksa konfigurasi aplikasi, bukan menguji koneksi database saat ini.'
-                    : 'Fitur penyimpanan dan sinkronisasi proyek memerlukan konfigurasi Supabase dari pengelola website.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="font-semibold text-slate-800 dark:text-slate-200">Data yang disimpan</p>
-                <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-400">Board, kolom, kartu, checklist, komentar, dan histori proyek tersimpan agar bisa dibuka kembali dan disinkronkan lewat CLI.</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-800 dark:bg-slate-800/40">
-                <p className="font-semibold text-slate-800 dark:text-slate-200">Akses anggota</p>
-                <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-400">Admin mengelola anggota proyek. Developer dapat mengubah backlog, sedangkan Viewer hanya dapat melihatnya.</p>
-              </div>
-            </div>
-          </div>
-        )}
-
         {activeTab === 'cli' && (
           <div className="flex flex-col gap-4">
             <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/20 text-xs">
@@ -185,15 +130,13 @@ export function SettingsModal({
             </div>
             <ol className="list-decimal list-inside space-y-2 text-xs text-slate-600 dark:text-slate-300">
               <li>Unduh folder <code>cli</code> dari proyek FlowBoard, lalu jalankan <code>npm install</code> di folder itu.</li>
-              <li>Jalankan <code>npm start -- login</code>, lalu isi Project URL, anon/publishable key, email, dan password Supabase.</li>
+              <li>Jalankan <code>npm start -- login</code>, lalu masuk dengan email dan password akun FlowBoard. CLI otomatis memakai <code>https://agilekanban.vercel.app</code>.</li>
               <li>Dari terminal folder proyek yang dibuka di VS Code, jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs link {projectKey}</code>.</li>
               <li>Jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs pull</code>. File <code>.kanban/backlog.json</code> akan dibuat.</li>
               <li>Minta AI VS Code mengerjakan task dari file itu. Setelah meninjau hasil, jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs push</code>.</li>
             </ol>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">Setelah push, muat ulang tab website. Jika terjadi konflik, simpan salinan file lokal, pull versi terbaru, gabungkan perubahan, lalu push lagi. <code>pull --force</code> mengganti edit lokal.</p>
-            <p className="text-[11px] text-amber-700 dark:text-amber-300">
-              Terapkan migration <code>supabase/migrations/202610200001_flowboard_sync.sql</code> terlebih dahulu. Gunakan anon/publishable key, jangan pernah gunakan service_role key.
-            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">CLI mengirim permintaan melalui backend website. Anda tidak perlu memasukkan URL database, anon key, atau service role key.</p>
           </div>
         )}
 
