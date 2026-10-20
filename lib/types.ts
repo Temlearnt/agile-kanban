@@ -1,0 +1,63 @@
+export type UserRole = 'admin' | 'viewer';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  avatarUrl?: string;
+}
+
+export type Priority = 'low' | 'medium' | 'high';
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface CardComment {
+  id: string;
+  cardId: string;
+  userName: string;
+  userRole: UserRole;
+  text: string;
+  createdAt: string;
+}
+
+export interface CardHistoryItem {
+  id: string;
+  cardId: string;
+  cardTitle: string;
+  action: string;
+  fromColumn?: string;
+  toColumn?: string;
+  userName: string;
+  userRole: UserRole;
+  timestamp: string;
+}
+
+export interface KanbanCard {
+  id: string;
+  columnId: string;
+  title: string;
+  description: string;
+  epic: string;
+  priority: Priority;
+  assignee: {
+    name: string;
+    initials: string;
+  };
+  dueDate?: string;
+  checklist: ChecklistItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KanbanColumn {
+  id: string;
+  name: string;
+  wipLimit: number | null; // null means no limit; 1 for 'in_progress' by default
+  color: string;
+  description: string;
+}

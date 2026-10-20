@@ -4,9 +4,11 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
+    lockDistDir: false,
   },
   cacheComponents: true,
   partialPrefetching: true,
+  allowedDevOrigins: ["*.run.app", "*.asia-southeast1.run.app", "localhost:3000"],
   turbopack: {
     rules: {
       "*.css": {

@@ -1,0 +1,5 @@
+{
+  "name": "FlowBoard",
+  "description": "Sistem manajemen proyek sederhana berbasis Kanban untuk proyek company profile.",
+  "capabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

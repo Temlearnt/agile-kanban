@@ -1,26 +1,156 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* FlowBoard Design System Tokens (Light Mode) */
+  --bg-primary: #F8FAFC;         /* slate-50 */
+  --surface: #FFFFFF;            /* white */
+  --surface-hover: #F1F5F9;      /* slate-100 */
+  --border-subtle: #E2E8F0;      /* slate-200 */
+  --border-strong: #CBD5E1;      /* slate-300 */
+  
+  --primary: #0284C7;            /* sky-600 */
+  --primary-hover: #0369A1;      /* sky-700 */
+  --primary-subtle: #E0F2FE;     /* sky-100 */
+  
+  --secondary: #475569;          /* slate-600 */
+  --secondary-hover: #334155;    /* slate-700 */
+  
+  --accent: #6366F1;             /* indigo-500 */
+  
+  --text-primary: #0F172A;       /* slate-900 (WCAG 14:1 on white) */
+  --text-secondary: #475569;     /* slate-600 (WCAG 5.2:1 on white) */
+  --text-muted: #64748B;         /* slate-500 */
+  
+  --success: #10B981;            /* emerald-500 */
+  --success-subtle: #ECFDF5;     /* emerald-50 */
+  --warning: #D97706;            /* amber-600 */
+  --warning-subtle: #FFFBEB;     /* amber-50 */
+  --danger: #EF4444;             /* red-500 */
+  --danger-subtle: #FEF2F2;      /* red-50 */
+  --info: #0284C7;               /* sky-600 */
+  --info-subtle: #F0F9FF;        /* sky-50 */
+
+  /* Radius tokens */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* Shadow tokens */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.06);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.08);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.dark {
+  /* FlowBoard Dark Mode Tokens */
+  --bg-primary: #0B0F19;
+  --surface: #111827;
+  --surface-hover: #1F2937;
+  --border-subtle: #1F2937;
+  --border-strong: #374151;
+  
+  --primary: #38BDF8;
+  --primary-hover: #0284C7;
+  --primary-subtle: #0C4A6E;
+  
+  --secondary: #94A3B8;
+  --secondary-hover: #CBD5E1;
+  
+  --accent: #818CF8;
+  
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  
+  --success: #34D399;
+  --success-subtle: #064E3B;
+  --warning: #FBBF24;
+  --warning-subtle: #78350F;
+  --danger: #F87171;
+  --danger-subtle: #7F1D1D;
+  --info: #38BDF8;
+  --info-subtle: #082F49;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom subtle scrollbar for Kanban board horizontal swiping */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: #374151;
+}
+
+/* Smooth drag and interaction helpers */
+.kanban-column {
+  min-width: 290px;
+  max-width: 320px;
+}
+@media (max-width: 640px) {
+  .kanban-column {
+    min-width: 84vw;
+    max-width: 88vw;
+    scroll-snap-align: center;
+  }
+}
+
+/* Subtle, Controlled 3D Spatial Depth (Simetris & Non-Distracting) */
+.perspective-container {
+  perspective: 1000px;
+}
+
+.perspective-deep {
+  perspective: 1400px;
+}
+
+.transform-style-3d {
+  transform-style: preserve-3d;
+}
+
+.card-3d-subtle {
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.22s ease, border-color 0.2s ease;
+  transform: translateZ(0);
+}
+
+.card-3d-subtle:hover {
+  transform: translateY(-2.5px) translateZ(10px);
+  box-shadow: 0 12px 20px -6px rgba(15, 23, 42, 0.08), 0 4px 6px -2px rgba(15, 23, 42, 0.04);
+}
+
+.dark .card-3d-subtle:hover {
+  box-shadow: 0 12px 20px -6px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.2);
+}
+
+.card-3d-dragging {
+  transform: scale(1.02) translateZ(24px) rotate(0.8deg);
+  box-shadow: 0 20px 25px -5px rgba(2, 132, 199, 0.2), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  opacity: 0.95;
+}
+
+/* Symmetrical grid pattern for preview background */
+.bg-grid-symmetric {
+  background-size: 28px 28px;
+  background-image: 
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+}
+.dark .bg-grid-symmetric {
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
 }
