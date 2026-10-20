@@ -22,6 +22,32 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 
 Untuk menjalankan CLI diperlukan Node.js. Detail perintah tersedia dengan menjalankan CLI tanpa argumen.
 
+## Membuat file `.exe` Windows
+
+Build lokal memerlukan Node.js 24 dan koneksi internet untuk mengambil tool build:
+
+```bash
+cd cli
+npm run build:exe
+```
+
+File hasil build ada di `cli/dist/flowboard.exe`. Letakkan `.exe` di lokasi yang bisa ditulis oleh akun Windows Anda, lalu jalankan dari terminal di root folder source code:
+
+```powershell
+C:\Tools\flowboard.exe login
+C:\Tools\flowboard.exe link primeteam-wahana-459f7b20
+C:\Tools\flowboard.exe pull
+```
+
+Untuk menerbitkan versi agar tersedia di GitHub Releases, naikkan versi CLI di `cli/package.json` dan konstanta versi di `cli/bin/flowboard.mjs` agar sama, lalu dari root repository buat dan push tag, misalnya:
+
+```bash
+git tag cli-v0.1.0
+git push origin cli-v0.1.0
+```
+
+GitHub Actions akan membangun `.exe` dan melampirkannya pada Release. Setelah ada Release, pengguna dapat menjalankan `flowboard.exe update` untuk mengunduh versi terbaru dan mengganti file executable tersebut. Pembaruan memerlukan koneksi internet dan izin menulis di folder tempat `.exe` disimpan.
+
 ## Menjalankan dari root folder proyek
 
 Dari folder utama proyek (folder yang berisi `package.json`), gunakan script npm agar tidak perlu menulis path CLI:

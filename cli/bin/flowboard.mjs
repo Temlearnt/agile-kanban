@@ -2,12 +2,16 @@
 import { createInterface } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const appDir = path.join(homedir(), '.flowboard');
 const authPath = path.join(appDir, 'auth.json');
 const siteUrl = (process.env.FLOWBOARD_SITE_URL || 'https://agilekanban.vercel.app').replace(/\/+$/, '');
+const cliVersion = '0.1.0';
+const githubRepo = 'Temlearnt/agile-kanban';
 const projectPath = path.join(process.cwd(), '.kanban', 'project.json');
 const backlogPath = path.join(process.cwd(), '.kanban', 'backlog.json');
 const [command, ...args] = process.argv.slice(2);
@@ -112,8 +116,45 @@ function fail(message) {
   process.exitCode = 1;
 }
 
+async function updateExecutable() {
+  if (process.platform !== 'win32' || !process.execPath.toLowerCase().endsWith('flowboard.exe')) {
+    throw new Error('Perintah update hanya tersedia pada flowboard.exe. Unduh .exe terbaru dari GitHub Releases.');
+  }
+  const releaseResponse = await fetch(`https://api.github.com/repos/${githubRepo}/releases/latest`, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'FlowBoard-CLI' },
+  });
+  const release = await releaseResponse.json().catch(() => ({}));
+  if (!releaseResponse.ok) throw new Error(release.message || 'Tidak bisa memeriksa versi terbaru di GitHub.');
+  const asset = release.assets?.find((item) => item.name === 'flowboard.exe');
+  if (!asset?.browser_download_url) throw new Error('File flowboard.exe tidak ditemukan pada GitHub Release terbaru.');
+  if (release.tag_name === `cli-v${cliVersion}`) {
+    console.log(`FlowBoard CLI sudah versi terbaru (${cliVersion}).`);
+    return;
+  }
+
+  console.log(`Mengunduh FlowBoard CLI ${release.tag_name}...`);
+  const download = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'FlowBoard-CLI' } });
+  if (!download.ok) throw new Error(`Gagal mengunduh flowboard.exe (${download.status}).`);
+  const temporaryExe = path.join(tmpdir(), `flowboard-${process.pid}-update.exe`);
+  await writeFile(temporaryExe, Buffer.from(await download.arrayBuffer()));
+
+  const quote = (value) => `'${value.replaceAll("'", "''")}'`;
+  const destinationExe = process.execPath;
+  const script = `$ErrorActionPreference = 'Stop'\nwhile (Get-Process -Id ${process.pid} -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }\nMove-Item -LiteralPath ${quote(temporaryExe)} -Destination ${quote(destinationExe)} -Force`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const updater = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  updater.unref();
+  console.log(`Versi ${release.tag_name} sudah diunduh. CLI akan menutup untuk mengganti file; buka kembali flowboard.exe setelah beberapa detik.`);
+}
+
 try {
-  if (command === 'login') {
+  if (command === 'update') {
+    await updateExecutable();
+  } else if (command === 'login') {
     const email = await prompt('Email: ');
     const password = await promptSecret('Password (input disembunyikan): ');
     const response = await fetch(`${siteUrl}/api/cli/auth`, {
@@ -184,7 +225,7 @@ try {
     console.log(`Project: ${project.key}`);
     console.log(`Snapshot: ${snapshot ? `.kanban/backlog.json (revision ${snapshot.revision})` : 'belum ada; jalankan pull'}`);
   } else {
-    console.log(`FlowBoard CLI\n\nPerintah:\n  login              Login akun FlowBoard\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat status snapshot\n\nContoh:\n  node bin/flowboard.mjs login\n  node bin/flowboard.mjs link default\n  node bin/flowboard.mjs pull`);
+    console.log(`FlowBoard CLI\n\nPerintah:\n  login              Login akun FlowBoard\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat status snapshot\n  update             Perbarui CLI ke versi terbaru\n\nContoh:\n  flowboard login\n  flowboard link default\n  flowboard pull\n  flowboard update`);
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

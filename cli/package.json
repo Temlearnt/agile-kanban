@@ -3,14 +3,16 @@
   "version": "0.1.0",
   "description": "Sync FlowBoard backlogs from your terminal.",
   "type": "module",
+  "files": [
+    "bin",
+    "README.md"
+  ],
   "bin": {
     "flowboard": "./bin/flowboard.mjs"
   },
   "scripts": {
-    "start": "node ./bin/flowboard.mjs"
-  },
-  "dependencies": {
-    "@supabase/supabase-js": "^2.118.0"
+    "start": "node ./bin/flowboard.mjs",
+    "build:exe": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npx --yes @yao-pkg/pkg@6.23.0 . --targets node24-win-x64 --output dist/flowboard.exe"
   },
   "engines": {
     "node": ">=20"
