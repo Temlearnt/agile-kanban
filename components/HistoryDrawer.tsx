@@ -19,7 +19,7 @@ export function HistoryDrawer({ isOpen, onClose, history }: HistoryDrawerProps) 
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
               Histori Aktivitas Papan
             </h3>
@@ -55,7 +55,7 @@ export function HistoryDrawer({ isOpen, onClose, history }: HistoryDrawerProps) 
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <span>{item.action}</span>
                 {item.fromColumn && item.toColumn && (
-                  <span className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400">
+                  <span className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400">
                     <span>{item.fromColumn}</span>
                     <ArrowRight className="w-3 h-3" />
                     <span>{item.toColumn}</span>
@@ -66,7 +66,7 @@ export function HistoryDrawer({ isOpen, onClose, history }: HistoryDrawerProps) 
               <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-700/50 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1">
                   {item.userRole === 'admin' ? (
-                    <ShieldCheck className="w-3 h-3 text-sky-500" />
+                    <ShieldCheck className="w-3 h-3 text-indigo-500" />
                   ) : (
                     <Eye className="w-3 h-3 text-slate-400" />
                   )}

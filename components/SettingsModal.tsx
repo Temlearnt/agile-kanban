@@ -7,12 +7,11 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import {
   Sliders,
   Database,
-  Users,
   Download,
   Upload,
   CheckCircle2,
   AlertCircle,
-  RefreshCw,
+  Terminal,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -22,7 +21,7 @@ interface SettingsModalProps {
   onUpdateWipLimit: (columnId: string, limit: number | null) => void;
   onExportData: () => void;
   onImportData: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onResetDemo: () => void;
+  projectKey: string;
 }
 
 export function SettingsModal({
@@ -32,16 +31,16 @@ export function SettingsModal({
   onUpdateWipLimit,
   onExportData,
   onImportData,
-  onResetDemo,
+  projectKey,
 }: SettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<'wip' | 'supabase' | 'users' | 'backup'>('wip');
+  const [activeTab, setActiveTab] = useState<'wip' | 'supabase' | 'cli' | 'backup'>('wip');
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Pengaturan Papan & Sistem"
-      description="Konfigurasi batas WIP, sinkronisasi Supabase, dan data proyek (Hanya Admin)"
+      description="Konfigurasi batas WIP, sinkronisasi, dan data proyek"
       maxWidth="xl"
     >
       <div className="flex flex-col gap-5">
@@ -70,15 +69,15 @@ export function SettingsModal({
             Supabase DB
           </button>
           <button
-            onClick={() => setActiveTab('users')}
+            onClick={() => setActiveTab('cli')}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 ${
-              activeTab === 'users'
+              activeTab === 'cli'
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
                 : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            Pengguna & Role
+            <Terminal className="w-3.5 h-3.5" />
+            VS Code CLI
           </button>
           <button
             onClick={() => setActiveTab('backup')}
@@ -89,7 +88,7 @@ export function SettingsModal({
             }`}
           >
             <Download className="w-3.5 h-3.5" />
-            Backup & Reset
+            Backup
           </button>
         </div>
 
@@ -97,7 +96,7 @@ export function SettingsModal({
         {activeTab === 'wip' && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Work-In-Progress (WIP) Limit mencegah bottleneck dan memastikan developer fokus menyelesaikan tugas sebelum menarik kartu baru. Kolom <strong>In Progress</strong> defaultnya dibatasi <strong>1 kartu</strong>.
+              Work-In-Progress (WIP) Limit membatasi jumlah kartu aktif pada kolom pilihan Anda.
             </p>
 
             <div className="flex flex-col gap-3">
@@ -121,7 +120,7 @@ export function SettingsModal({
                         const val = e.target.value === 'none' ? null : parseInt(e.target.value, 10);
                         onUpdateWipLimit(col.id, val);
                       }}
-                      className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 font-medium"
+                      className="px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
                     >
                       <option value="none">Tanpa Batas</option>
                       <option value="1">1 Kartu (Ketat)</option>
@@ -155,12 +154,12 @@ export function SettingsModal({
                 <p className="font-semibold">
                   {isSupabaseConfigured
                     ? 'Terhubung ke Supabase Cloud Database'
-                    : 'Mode Offline / LocalStorage Aktif (Instan Demo)'}
+                    : 'Supabase belum terhubung'}
                 </p>
                 <p className="mt-1 leading-relaxed opacity-90">
                   {isSupabaseConfigured
                     ? 'Data kartu, aktivitas, dan komentar tersinkronisasi otomatis dengan PostgreSQL database di Supabase.'
-                    : 'Semua perubahan disimpan secara lokal di browser Anda. Aplikasi siap didemokan langsung tanpa perlu mengisi kredensial database.'}
+                    : 'Periksa environment variable Supabase pada konfigurasi server website untuk mengaktifkan sinkronisasi.'}
                 </p>
               </div>
             </div>
@@ -182,52 +181,32 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...`}
           </div>
         )}
 
-        {/* TAB 3: USERS & ROLES */}
-        {activeTab === 'users' && (
-          <div className="flex flex-col gap-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              FlowBoard memiliki 2 role pengguna dengan pembatasan hak akses yang ketat:
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 text-xs flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-sky-700 dark:text-sky-300 font-bold">
-                  <span className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px]">
-                    Admin
-                  </span>
-                  Developer / Project Owner
-                </div>
-                <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-300 text-[11px]">
-                  <li>Buat, edit, dan hapus kartu</li>
-                  <li>Geser kartu & validasi WIP limit</li>
-                  <li>Tambah & centang checklist</li>
-                  <li>Atur batas WIP & konfigurasi sistem</li>
-                </ul>
-              </div>
-
-              <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/40 text-xs flex flex-col gap-2">
-                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-bold">
-                  <span className="px-2 py-0.5 rounded bg-slate-600 text-white text-[10px]">
-                    Viewer
-                  </span>
-                  Stakeholder / Klien
-                </div>
-                <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-300 text-[11px]">
-                  <li>Melihat tampilan papan Kanban</li>
-                  <li>Melihat detail & histori kartu</li>
-                  <li>Memberi komentar & feedback</li>
-                  <li>Read-only (tidak bisa drag/edit)</li>
-                </ul>
-              </div>
+        {activeTab === 'cli' && (
+          <div className="flex flex-col gap-4">
+            <div className="p-4 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/60 dark:bg-indigo-950/20 text-xs">
+              <p className="font-semibold text-slate-900 dark:text-white">Kerjakan backlog dengan AI di VS Code</p>
+              <p className="mt-1 text-slate-600 dark:text-slate-300 leading-relaxed">
+                Folder CLI FlowBoard mengambil snapshot backlog ke proyek lokal. AI di VS Code dapat membaca snapshot itu dan mengubah kode proyek; CLI mengirim perubahan backlog kembali ke website.
+              </p>
             </div>
+            <ol className="list-decimal list-inside space-y-2 text-xs text-slate-600 dark:text-slate-300">
+              <li>Unduh folder <code>cli</code> dari proyek FlowBoard, lalu jalankan <code>npm install</code> di folder itu.</li>
+              <li>Jalankan <code>npm start -- login</code>, lalu isi Project URL, anon/publishable key, email, dan password Supabase.</li>
+              <li>Dari terminal folder proyek yang dibuka di VS Code, jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs link {projectKey}</code>.</li>
+              <li>Jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs pull</code>. File <code>.kanban/backlog.json</code> akan dibuat.</li>
+              <li>Minta AI VS Code mengerjakan task dari file itu. Setelah meninjau hasil, jalankan <code>node &lt;path-cli&gt;/bin/flowboard.mjs push</code>.</li>
+            </ol>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Setelah push, muat ulang tab website. Jika terjadi konflik, simpan salinan file lokal, pull versi terbaru, gabungkan perubahan, lalu push lagi. <code>pull --force</code> mengganti edit lokal.</p>
+            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+              Terapkan migration <code>supabase/migrations/202610200001_flowboard_sync.sql</code> terlebih dahulu. Gunakan anon/publishable key, jangan pernah gunakan service_role key.
+            </p>
           </div>
         )}
 
-        {/* TAB 4: BACKUP & RESET */}
         {activeTab === 'backup' && (
           <div className="flex flex-col gap-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Ekspor seluruh data papan proyek company profile dalam format JSON, atau pulihkan ke data demo bawaan.
+              Ekspor atau impor data papan proyek ini dalam format JSON.
             </p>
 
             <div className="flex flex-wrap gap-3">
@@ -249,18 +228,6 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...`}
                 />
               </label>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm('Kembalikan papan ke data demo awal? Semua perubahan lokal akan di-reset.')) {
-                    onResetDemo();
-                    onClose();
-                  }
-                }}
-                className="px-3.5 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900/40 flex items-center gap-1.5 transition-colors"
-              >
-                <RefreshCw className="w-4 h-4" /> Reset ke Demo Awal
-              </button>
             </div>
           </div>
         )}

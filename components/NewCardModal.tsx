@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KanbanColumn, Priority } from '../lib/types';
 import { Modal } from './Modal';
 import { Plus, Trash2 } from 'lucide-react';
@@ -31,13 +31,17 @@ export function NewCardModal({
 }: NewCardModalProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [epic, setEpic] = useState('UI / UX Design');
+  const [epic, setEpic] = useState('');
   const [priority, setPriority] = useState<Priority>('medium');
   const [columnId, setColumnId] = useState(defaultColumnId);
-  const [assigneeName, setAssigneeName] = useState('Rian Developer');
-  const [dueDate, setDueDate] = useState('2026-10-30');
-  const [subtasks, setSubtasks] = useState<string[]>(['Desain awal', 'Review teknis']);
+  const [assigneeName, setAssigneeName] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [subtasks, setSubtasks] = useState<string[]>([]);
   const [newSubtask, setNewSubtask] = useState('');
+
+  useEffect(() => {
+    if (isOpen) setColumnId(defaultColumnId);
+  }, [defaultColumnId, isOpen]);
 
   const handleAddSubtask = () => {
     if (!newSubtask.trim()) return;
@@ -75,7 +79,7 @@ export function NewCardModal({
       isOpen={isOpen}
       onClose={onClose}
       title="Buat Kartu Baru"
-      description="Tambahkan tugas baru untuk proyek company profile"
+      description="Tambahkan tugas baru ke backlog proyek"
       maxWidth="lg"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -90,7 +94,7 @@ export function NewCardModal({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Misal: Redesain Halaman Tentang Kami"
-            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
@@ -104,7 +108,7 @@ export function NewCardModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Jelaskan detail kebutuhan dan kriteria penyelesaian..."
-            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
@@ -114,18 +118,13 @@ export function NewCardModal({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               Epic / Kategori
             </label>
-            <select
+            <input
+              type="text"
               value={epic}
               onChange={(e) => setEpic(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              <option value="UI / UX Design">UI / UX Design</option>
-              <option value="Backend & API">Backend & API</option>
-              <option value="Content & Layout">Content & Layout</option>
-              <option value="Performance">Performance</option>
-              <option value="Strategy">Strategy</option>
-              <option value="QA & Testing">QA & Testing</option>
-            </select>
+              placeholder="Kategori (opsional)"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
           </div>
 
           <div>
@@ -135,7 +134,7 @@ export function NewCardModal({
             <select
               value={priority}
               onChange={(e) => setPriority(e.target.value as Priority)}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="low">Rendah (Low)</option>
               <option value="medium">Sedang (Medium)</option>
@@ -153,7 +152,7 @@ export function NewCardModal({
             <select
               value={columnId}
               onChange={(e) => setColumnId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               {columns.map((col) => (
                 <option key={col.id} value={col.id}>
@@ -167,16 +166,13 @@ export function NewCardModal({
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               Penanggung Jawab (Assignee)
             </label>
-            <select
+            <input
+              type="text"
               value={assigneeName}
               onChange={(e) => setAssigneeName(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
-            >
-              <option value="Rian Developer">Rian Developer</option>
-              <option value="Siti Desainer">Siti Desainer</option>
-              <option value="Putu Project Lead">Putu Project Lead</option>
-              <option value="Budi Stakeholder">Budi Stakeholder</option>
-            </select>
+              placeholder="Nama penanggung jawab (opsional)"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
           </div>
         </div>
 
@@ -189,7 +185,7 @@ export function NewCardModal({
             type="date"
             value={dueDate}
             onChange={(e) => setDueDate(e.target.value)}
-            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
 
@@ -210,7 +206,7 @@ export function NewCardModal({
                   handleAddSubtask();
                 }
               }}
-              className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <button
               type="button"
@@ -251,7 +247,7 @@ export function NewCardModal({
           </button>
           <button
             type="submit"
-            className="px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+            className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" /> Buat Kartu
           </button>

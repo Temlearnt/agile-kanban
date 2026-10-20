@@ -27,7 +27,7 @@ export function ToastContainer({ toasts, onDismiss }: ToastProps) {
       {toasts.map((toast) => {
         let borderClass = 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100';
         let Icon = Info;
-        let iconColor = 'text-sky-500';
+        let iconColor = 'text-indigo-500';
 
         if (toast.type === 'success') {
           Icon = CheckCircle2;

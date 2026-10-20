@@ -33,6 +33,11 @@ Desktop.ini
 .vscode/
 .turbo/
 
+# local design references and database migrations
+/desain/
+/.desain/
+/supabase/migrations/
+
 # debug
 npm-debug.log*
 yarn-debug.log*

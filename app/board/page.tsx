@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Logo } from '../../components/Logo';
@@ -10,16 +10,10 @@ import {
   KanbanColumn,
   CardHistoryItem,
   CardComment,
-  UserRole,
   Priority,
+  UserRole,
 } from '../../lib/types';
-import {
-  INITIAL_COLUMNS,
-  INITIAL_CARDS,
-  INITIAL_HISTORY,
-  INITIAL_COMMENTS,
-} from '../../lib/mockData';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { generateId, getNowIso } from '../../lib/utils';
 import { ToastContainer, ToastMessage } from '../../components/Toast';
 import { CardDetailModal } from '../../components/CardDetailModal';
@@ -32,8 +26,6 @@ import {
   Settings,
   Plus,
   Search,
-  ShieldCheck,
-  Eye,
   LogOut,
   Calendar,
   CheckSquare,
@@ -41,90 +33,89 @@ import {
   MoveRight,
   Menu,
   X,
+  Layers,
+  CircleDashed,
+  CircleCheck,
+  BarChart3,
+  UsersRound,
 } from 'lucide-react';
 
 export default function BoardPage() {
   const router = useRouter();
 
-  // Role & User State
-  const [userRole, setUserRole] = useState<UserRole>(() => {
-    if (typeof window !== 'undefined') {
-      const urlParams = new URLSearchParams(window.location.search);
-      const paramRole = urlParams.get('role');
-      if (paramRole === 'admin' || paramRole === 'viewer') return paramRole;
-      const storedRole = localStorage.getItem('flowboard_role') as UserRole;
-      if (storedRole === 'admin' || storedRole === 'viewer') return storedRole;
-    }
-    return 'admin';
-  });
-
-  const [userName, setUserName] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const urlParams = new URLSearchParams(window.location.search);
-      const paramRole = urlParams.get('role');
-      if (paramRole === 'admin') return 'Rian Developer (Admin)';
-      if (paramRole === 'viewer') return 'Budi Stakeholder (Viewer)';
-      const storedRole = localStorage.getItem('flowboard_role') as UserRole;
-      if (storedRole === 'viewer') return 'Budi Stakeholder';
-    }
-    return 'Rian Developer';
-  });
+  const [userRole, setUserRole] = useState<UserRole>('viewer');
+  const [userName, setUserName] = useState('Pengguna');
+  const [projectName, setProjectName] = useState('Proyek');
+  const [projectKey, setProjectKey] = useState('default');
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAppLoading, setIsAppLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState(35);
 
-  useEffect(() => {
-    const timer1 = setTimeout(() => setLoadingProgress(75), 180);
-    const timer2 = setTimeout(() => setLoadingProgress(100), 400);
-    const timer3 = setTimeout(() => setIsAppLoading(false), 600);
-    return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-      clearTimeout(timer3);
-    };
-  }, []);
-
   // Board Data State
-  const [columns, setColumns] = useState<KanbanColumn[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('flowboard_columns');
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return INITIAL_COLUMNS;
-  });
+  const [columns, setColumns] = useState<KanbanColumn[]>([]);
+  const [cards, setCards] = useState<KanbanCard[]>([]);
+  const [history, setHistory] = useState<CardHistoryItem[]>([]);
+  const [comments, setComments] = useState<CardComment[]>([]);
 
-  const [cards, setCards] = useState<KanbanCard[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('flowboard_cards');
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return INITIAL_CARDS;
-  });
+  const boardRef = useRef({ columns, cards, history, comments });
+  const userIdRef = useRef<string | null>(null);
+  const projectKeyRef = useRef('default');
+  const revisionRef = useRef(0);
+  const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [syncMessage, setSyncMessage] = useState('');
 
-  const [history, setHistory] = useState<CardHistoryItem[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('flowboard_history');
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return INITIAL_HISTORY;
-  });
-
-  const [comments, setComments] = useState<CardComment[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const saved = localStorage.getItem('flowboard_comments');
-        if (saved) return JSON.parse(saved);
-      } catch {}
-    }
-    return INITIAL_COMMENTS;
-  });
+  useEffect(() => {
+    let cancelled = false;
+    const loadBoard = async () => {
+      setLoadingProgress(55);
+      if (!isSupabaseConfigured || !supabase) {
+        setSyncMessage('Supabase belum dikonfigurasi.');
+        setLoadingProgress(100); setIsAppLoading(false); return;
+      }
+      const { data: { session }, error: authError } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (authError || !session) { router.replace('/login'); return; }
+      userIdRef.current = session.user.id;
+      setUserName(session.user.email?.split('@')[0] || 'Pengguna');
+      projectKeyRef.current = new URLSearchParams(window.location.search).get('project') || 'default';
+      setProjectKey(projectKeyRef.current);
+      const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
+      });
+      if (cancelled) return;
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 401) { await supabase.auth.signOut(); router.replace('/login'); return; }
+        setSyncMessage(result.error || 'Gagal memuat proyek.');
+      } else if (!result.project) {
+        setSyncMessage('Proyek tidak ditemukan di akun ini.');
+        router.replace('/dashboard'); return;
+      } else {
+        const data = result.project;
+        const nextBoard = {
+          columns: Array.isArray(data.data?.columns) ? data.data.columns : [],
+          cards: Array.isArray(data.data?.cards) ? data.data.cards : [],
+          history: Array.isArray(data.data?.history) ? data.data.history : [],
+          comments: Array.isArray(data.data?.comments) ? data.data.comments : [],
+        };
+        setProjectName(data.name || 'Proyek');
+        setUserRole(data.role || 'viewer');
+        boardRef.current = nextBoard;
+        revisionRef.current = data.revision;
+        setColumns(nextBoard.columns); setCards(nextBoard.cards);
+        setHistory(nextBoard.history); setComments(nextBoard.comments);
+        setSyncMessage(`Tersinkron ? revision ${data.revision}`);
+      }
+      setLoadingProgress(100); setIsAppLoading(false);
+    };
+    void loadBoard().catch((error: unknown) => {
+      if (cancelled) return;
+      setSyncMessage(error instanceof Error ? error.message : 'Gagal memuat proyek.');
+      setLoadingProgress(100); setIsAppLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [router]);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,33 +136,59 @@ export default function BoardPage() {
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
 
-  // Save to localStorage
+  // Persist a full snapshot so the CLI can pull and push the same board.
+  const saveBoardPart = (patch: Partial<typeof boardRef.current>) => {
+    const next = { ...boardRef.current, ...patch };
+    boardRef.current = next;
+    const supabaseClient = supabase;
+      if (!supabaseClient || !userIdRef.current) return;
+      if (userRole === 'viewer') { setSyncMessage('Mode Viewer: perubahan tidak dapat disimpan.'); return; }
+
+    syncQueueRef.current = syncQueueRef.current.then(async () => {
+      const expectedRevision = revisionRef.current;
+      const { data: { session }, error } = await supabaseClient.auth.getSession();
+      if (error || !session) {
+        setSyncMessage('Sesi habis. Masuk kembali untuk menyimpan perubahan.');
+        return;
+      }
+      const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ data: next, expectedRevision }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setSyncMessage(result.error || 'Versi server berubah. Muat ulang website untuk memuat versi terbaru.');
+        return;
+      }
+      revisionRef.current = result.revision;
+      setSyncMessage(`Tersinkron · revision ${result.revision}`);
+    }).catch((error: unknown) => {
+      setSyncMessage(error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
+    });
+  };
+
   const saveCards = (newCards: KanbanCard[]) => {
     setCards(newCards);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('flowboard_cards', JSON.stringify(newCards));
-    }
+    saveBoardPart({ cards: newCards });
   };
 
   const saveHistory = (newHistory: CardHistoryItem[]) => {
     setHistory(newHistory);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('flowboard_history', JSON.stringify(newHistory));
-    }
+    saveBoardPart({ history: newHistory });
   };
 
   const saveComments = (newComments: CardComment[]) => {
     setComments(newComments);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('flowboard_comments', JSON.stringify(newComments));
-    }
+    saveBoardPart({ comments: newComments });
   };
 
   const saveColumns = (newCols: KanbanColumn[]) => {
     setColumns(newCols);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('flowboard_columns', JSON.stringify(newCols));
-    }
+    saveBoardPart({ columns: newCols });
   };
 
   const addToast = (type: 'success' | 'warning' | 'error' | 'info', title: string, message?: string) => {
@@ -191,34 +208,14 @@ export default function BoardPage() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Toggle user role instantly for testing
-  const toggleRole = () => {
-    const nextRole: UserRole = userRole === 'admin' ? 'viewer' : 'admin';
-    setUserRole(nextRole);
-    const newName = nextRole === 'admin' ? 'Rian Developer' : 'Budi Stakeholder';
-    setUserName(newName);
-    localStorage.setItem('flowboard_role', nextRole);
-    addToast(
-      'info',
-      `Beralih Peran: ${nextRole.toUpperCase()}`,
-      nextRole === 'admin'
-        ? 'Anda sekarang memiliki akses penuh (CRUD, drag-and-drop, pengaturan).'
-        : 'Anda sekarang berada dalam mode Viewer (Hanya melihat papan & memberi komentar).'
-    );
-  };
-
   // Logout
-  const handleLogout = () => {
-    localStorage.removeItem('flowboard_role');
+  const handleLogout = async () => {
+    if (supabase && isSupabaseConfigured) await supabase.auth.signOut();
     router.push('/login');
   };
 
   // --- MOVE CARD LOGIC WITH WIP LIMIT VALIDATION ---
   const handleMoveCard = (cardId: string, targetColId: string) => {
-    if (userRole !== 'admin') {
-      addToast('error', 'Akses Ditolak', 'Peran Viewer tidak memiliki hak untuk memindahkan kartu.');
-      return;
-    }
 
     const card = cards.find((c) => c.id === cardId);
     if (!card || card.columnId === targetColId) return;
@@ -287,17 +284,13 @@ export default function BoardPage() {
 
   // --- HTML5 DRAG & DROP HANDLERS ---
   const handleDragStart = (e: React.DragEvent, cardId: string) => {
-    if (userRole !== 'admin') {
-      e.preventDefault();
-      return;
-    }
     setDraggedCardId(cardId);
     e.dataTransfer.setData('text/plain', cardId);
   };
 
   const handleDragOver = (e: React.DragEvent, columnId: string) => {
     e.preventDefault();
-    if (userRole !== 'admin') return;
+
     setDragOverColumnId(columnId);
   };
 
@@ -385,10 +378,6 @@ export default function BoardPage() {
   };
 
   const handleDeleteCard = (cardId: string) => {
-    if (userRole !== 'admin') {
-      addToast('error', 'Akses Ditolak', 'Hanya Admin yang dapat menghapus kartu.');
-      return;
-    }
 
     const card = cards.find((c) => c.id === cardId);
     const updated = cards.filter((c) => c.id !== cardId);
@@ -412,10 +401,6 @@ export default function BoardPage() {
 
   // --- CHECKLIST HANDLERS ---
   const handleToggleChecklist = (cardId: string, itemId: string) => {
-    if (userRole !== 'admin') {
-      addToast('error', 'Akses Ditolak', 'Viewer tidak dapat mengubah checklist sub-tugas.');
-      return;
-    }
 
     const updatedCards = cards.map((c) => {
       if (c.id === cardId) {
@@ -438,7 +423,7 @@ export default function BoardPage() {
   };
 
   const handleAddChecklistItem = (cardId: string, text: string) => {
-    if (userRole !== 'admin') return;
+
 
     const newItem = {
       id: generateId('cl'),
@@ -465,7 +450,7 @@ export default function BoardPage() {
   };
 
   const handleDeleteChecklistItem = (cardId: string, itemId: string) => {
-    if (userRole !== 'admin') return;
+
 
     const updatedCards = cards.map((c) => {
       if (c.id === cardId) {
@@ -485,7 +470,7 @@ export default function BoardPage() {
     }
   };
 
-  // --- COMMENTS HANDLER (Admin & Viewer) ---
+  // --- COMMENTS HANDLER ---
   const handleAddComment = (cardId: string, text: string) => {
     const newComment: CardComment = {
       id: generateId('comm'),
@@ -552,14 +537,6 @@ export default function BoardPage() {
     reader.readAsText(file);
   };
 
-  const handleResetDemo = () => {
-    saveCards(INITIAL_CARDS);
-    saveColumns(INITIAL_COLUMNS);
-    saveHistory(INITIAL_HISTORY);
-    saveComments(INITIAL_COMMENTS);
-    addToast('info', 'Demo Di-reset', 'Papan telah dikembalikan ke data awal company profile.');
-  };
-
   // Filtered Cards
   const filteredCards = useMemo(() => {
     return cards.filter((card) => {
@@ -581,9 +558,12 @@ export default function BoardPage() {
   const epics = useMemo(() => {
     return Array.from(new Set(cards.map((c) => c.epic)));
   }, [cards]);
+  const doneCount = cards.filter((card) => /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
+  const inProgressCount = cards.filter((card) => /progress|dikerjakan|berjalan/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
+  const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
 
   return (
-    <div className="min-h-screen flex bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
+    <div className="min-h-screen flex bg-[#f6f7fb] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
       {/* Loading Splash Screen */}
       {isAppLoading && <LoadingScreen progress={loadingProgress} />}
 
@@ -592,7 +572,7 @@ export default function BoardPage() {
 
       {/* --- SIDEBAR (Desktop & Mobile Drawer) --- */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-52 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
           isSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
@@ -600,7 +580,7 @@ export default function BoardPage() {
           {/* Logo & Mobile Close */}
           <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <Link href="/">
-              <Logo size={28} showTagline={true} />
+              <Logo size={28} showTagline={false} />
             </Link>
             <button
               onClick={() => setIsSidebarOpen(false)}
@@ -617,17 +597,17 @@ export default function BoardPage() {
               Proyek Aktif
             </span>
             <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              Company Profile Redesign
+              {projectName}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">PT Solusi Digital Mandiri</p>
+            <Link href="/dashboard" className="text-[11px] text-indigo-600 mt-0.5 inline-block">Semua proyek</Link>
           </div>
 
           {/* Nav Links */}
           <nav className="px-3 flex flex-col gap-1 mt-2">
             <button
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300"
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
             >
-              <Kanban className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <Kanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               Papan Kanban
             </button>
 
@@ -640,60 +620,30 @@ export default function BoardPage() {
             </button>
 
             {/* Admin only Settings menu */}
-            {userRole === 'admin' ? (
-              <button
-                onClick={() => setIsSettingsOpen(true)}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <Settings className="w-4 h-4 text-slate-400" />
-                Pengaturan Sistem
-              </button>
-            ) : (
-              <div className="px-3 py-2 text-[11px] text-slate-400 italic">
-                Menu Pengaturan hanya untuk Admin
-              </div>
-            )}
+            {userRole !== 'viewer' && <button
+              onClick={() => setIsSettingsOpen(true)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Settings className="w-4 h-4 text-slate-400" />
+              Pengaturan
+            </button>}
           </nav>
         </div>
 
         {/* Bottom User & Role Switcher */}
         <div className="p-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-          {/* Quick Role Toggle Bar */}
-          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-500 font-medium">Peran Aktif:</span>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 ${
-                  userRole === 'admin'
-                    ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
-                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                }`}
-              >
-                {userRole === 'admin' ? <ShieldCheck className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                {userRole}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={toggleRole}
-              className="text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:underline text-left"
-            >
-              ⇄ Ganti peran ke {userRole === 'admin' ? 'Viewer (Klien)' : 'Admin (Dev)'}
-            </button>
-          </div>
-
           {/* User profile & logout */}
           <div className="flex items-center justify-between pt-1">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-7 h-7 rounded-full bg-slate-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                {userRole === 'admin' ? 'RD' : 'BS'}
+                {userName.slice(0, 2).toUpperCase()}
               </div>
               <div className="truncate text-left">
                 <p className="text-xs font-semibold truncate text-slate-800 dark:text-slate-200">
                   {userName}
                 </p>
                 <p className="text-[10px] text-slate-400 truncate">
-                  {isSupabaseConfigured ? 'Supabase Sync' : 'LocalStorage Sync'}
+                  Sinkronisasi akun
                 </p>
               </div>
             </div>
@@ -734,13 +684,13 @@ export default function BoardPage() {
 
             <div>
               <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                Papan Kanban Proyek
+                {projectName}
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                   {cards.length} kartu
                 </span>
               </h1>
               <p className="text-[11px] text-slate-400 hidden sm:block">
-                Company Profile &bull; 5 Kolom Alur Kerja
+                {projectName} &bull; {syncMessage || 'Menghubungkan ke backend...'}
               </p>
             </div>
           </div>
@@ -755,7 +705,7 @@ export default function BoardPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari tugas / epic..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
@@ -763,7 +713,7 @@ export default function BoardPage() {
             <select
               value={selectedPriority}
               onChange={(e) => setSelectedPriority(e.target.value)}
-              className="hidden sm:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="hidden sm:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">Semua Prioritas</option>
               <option value="high">Tinggi</option>
@@ -775,7 +725,7 @@ export default function BoardPage() {
             <select
               value={selectedEpic}
               onChange={(e) => setSelectedEpic(e.target.value)}
-              className="hidden md:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500"
+              className="hidden md:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="all">Semua Epic</option>
               {epics.map((epic) => (
@@ -785,25 +735,43 @@ export default function BoardPage() {
               ))}
             </select>
 
-            {/* Quick Add Button (Admin only) */}
-            {userRole === 'admin' ? (
-              <button
-                onClick={() => {
-                  setTargetColumnForNewCard('backlog');
-                  setIsNewCardModalOpen(true);
-                }}
-                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Tambah Kartu</span>
-              </button>
-            ) : (
-              <span className="text-[11px] px-2.5 py-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium flex items-center gap-1">
-                <Eye className="w-3.5 h-3.5" /> Mode Viewer
-              </span>
-            )}
+            {userRole === 'admin' && <Link
+              href={`/project-members?project=${encodeURIComponent(projectKey)}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
+            ><UsersRound className="h-3.5 w-3.5" /><span className="hidden sm:inline">Anggota</span></Link>}
+
+            {userRole !== 'viewer' && <button
+              onClick={() => {
+                setTargetColumnForNewCard('backlog');
+                setIsNewCardModalOpen(true);
+              }}
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">Tambah Kartu</span>
+            </button>}
           </div>
         </header>
+
+        <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-3 shrink-0">
+          {[
+            { label: 'Total kartu', value: cards.length, Icon: Layers },
+            { label: 'Dikerjakan', value: inProgressCount, Icon: CircleDashed },
+            { label: 'Selesai', value: doneCount, Icon: CircleCheck },
+            { label: 'Progres proyek', value: `${progressPercent}%`, Icon: BarChart3 },
+          ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500 dark:bg-indigo-950/60"><Icon className="h-4 w-4" /></span>
+            <div><p className="text-lg font-medium leading-none text-slate-800 dark:text-slate-100">{value}</p><p className="mt-1 text-[9px] text-slate-400">{label}</p></div>
+          </div>)}
+        </section>
+
+        <div className="flex items-center justify-between border-b border-slate-200/80 px-4 sm:px-6 shrink-0">
+          <div className="flex items-center gap-5 text-[11px]">
+            <span className="border-b-2 border-indigo-500 py-3 font-semibold text-indigo-600">Papan Kanban</span>
+            <button onClick={() => setIsHistoryDrawerOpen(true)} className="py-3 text-slate-500 hover:text-indigo-600">Histori perpindahan</button>
+          </div>
+          <span className="hidden sm:inline text-[9px] text-slate-400">{syncMessage || 'Perubahan tersimpan di akun Anda'}</span>
+        </div>
 
         {/* --- MOBILE COLUMN QUICK SWITCHER --- */}
         <div className="flex sm:hidden overflow-x-auto gap-1.5 px-4 py-2.5 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 scrollbar-none items-center justify-start shrink-0">
@@ -819,7 +787,7 @@ export default function BoardPage() {
                   const el = document.getElementById(`col-view-${col.id}`);
                   el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
-                className="px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/60 hover:text-sky-600 transition-colors flex items-center gap-1 shrink-0"
+                className="px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 transition-colors flex items-center gap-1 shrink-0"
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full"
@@ -833,7 +801,7 @@ export default function BoardPage() {
         </div>
 
         {/* --- KANBAN COLUMNS CANVAS --- */}
-        <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-slate-100/70 dark:bg-slate-950">
+        <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
           <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
             {columns.map((column) => {
               const columnCards = filteredCards.filter((c) => c.columnId === column.id);
@@ -851,7 +819,7 @@ export default function BoardPage() {
                   onDrop={(e) => handleDrop(e, column.id)}
                   className={`kanban-column flex flex-col h-full max-h-full rounded-2xl bg-slate-50/90 dark:bg-slate-900 border transition-all duration-200 shrink-0 ${
                     isDragTarget
-                      ? 'border-sky-500 ring-2 ring-sky-500/20 bg-sky-50/30 dark:bg-sky-950/20'
+                      ? 'border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20'
                       : 'border-slate-200/80 dark:border-slate-800 shadow-xs'
                   }`}
                 >
@@ -900,7 +868,7 @@ export default function BoardPage() {
                     {columnCards.map((card) => {
                       const completedCount = card.checklist.filter((i) => i.completed).length;
                       const totalChecklist = card.checklist.length;
-                      const isDraggable = userRole === 'admin';
+                      const isDraggable = userRole !== 'viewer';
                       const isDragging = draggedCardId === card.id;
 
                       return (
@@ -909,8 +877,8 @@ export default function BoardPage() {
                           draggable={isDraggable}
                           onDragStart={(e) => handleDragStart(e, card.id)}
                           onClick={() => setActiveCardModal(card)}
-                          className={`group card-3d-subtle p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col gap-2 text-left select-none relative ${
-                            isDragging ? 'card-3d-dragging ring-2 ring-sky-500' : ''
+                          className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-all hover:border-indigo-200 hover:shadow-md flex flex-col gap-2 text-left select-none relative ${
+                            isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
                           } ${
                             isDraggable
                               ? 'cursor-grab active:cursor-grabbing'
@@ -959,7 +927,7 @@ export default function BoardPage() {
                               </div>
                               <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                                 <div
-                                  className="bg-sky-500 h-full rounded-full transition-all duration-300"
+                                  className="bg-indigo-500 h-full rounded-full transition-all duration-300"
                                   style={{ width: `${(completedCount / totalChecklist) * 100}%` }}
                                 />
                               </div>
@@ -975,7 +943,7 @@ export default function BoardPage() {
 
                             <div className="flex items-center gap-1.5">
                               {/* Quick Move Button (Admin Only) */}
-                              {userRole === 'admin' && (
+                              {userRole !== 'viewer' && (
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -986,7 +954,7 @@ export default function BoardPage() {
                                     }
                                   }}
                                   title="Geser ke kolom berikutnya"
-                                  className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-sky-600 transition-opacity"
+                                  className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
                                 >
                                   <MoveRight className="w-3 h-3" />
                                 </button>
@@ -995,7 +963,7 @@ export default function BoardPage() {
                               {/* Assignee Avatar */}
                               <span
                                 title={card.assignee.name}
-                                className="w-5 h-5 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-bold text-[9px] flex items-center justify-center ring-1 ring-white dark:ring-slate-900"
+                                className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[9px] flex items-center justify-center ring-1 ring-white dark:ring-slate-900"
                               >
                                 {card.assignee.initials}
                               </span>
@@ -1012,7 +980,7 @@ export default function BoardPage() {
                           Belum ada kartu
                         </p>
                         <p className="text-[10px] text-slate-400 mt-0.5">
-                          {userRole === 'admin'
+                          {userRole !== 'viewer'
                             ? 'Tarik kartu ke sini atau buat baru'
                             : 'Kolom ini masih kosong'}
                         </p>
@@ -1021,14 +989,14 @@ export default function BoardPage() {
                   </div>
 
                   {/* Column Bottom Quick Add (Admin Only) */}
-                  {userRole === 'admin' && (
+                  {userRole !== 'viewer' && (
                     <div className="p-2 border-t border-slate-200/60 dark:border-slate-800/80">
                       <button
                         onClick={() => {
                           setTargetColumnForNewCard(column.id);
                           setIsNewCardModalOpen(true);
                         }}
-                        className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
+                        className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Tambah Kartu
@@ -1078,7 +1046,7 @@ export default function BoardPage() {
         onUpdateWipLimit={handleUpdateWipLimit}
         onExportData={handleExportData}
         onImportData={handleImportData}
-        onResetDemo={handleResetDemo}
+        projectKey={projectKey}
       />
 
       {/* 4. History Activity Drawer */}

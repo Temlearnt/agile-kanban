@@ -1,0 +1,18 @@
+{
+  "name": "flowboard-cli",
+  "version": "0.1.0",
+  "description": "Sync FlowBoard backlogs from your terminal.",
+  "type": "module",
+  "bin": {
+    "flowboard": "./bin/flowboard.mjs"
+  },
+  "scripts": {
+    "start": "node ./bin/flowboard.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -78,7 +78,7 @@ export function CardDetailModal({
     setNewCommentText('');
   };
 
-  const isAdmin = userRole === 'admin';
+  const canEdit = userRole !== 'viewer';
 
   return (
     <Modal
@@ -149,7 +149,7 @@ export function CardDetailModal({
               <div>
                 <span className="text-slate-400 block mb-1">Assignee</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-sky-100 dark:bg-sky-900 text-sky-700 dark:text-sky-300 font-semibold text-[10px] flex items-center justify-center">
+                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px] flex items-center justify-center">
                     {card.assignee.initials}
                   </span>
                   {card.assignee.name}
@@ -167,9 +167,9 @@ export function CardDetailModal({
               <div>
                 <span className="text-slate-400 block mb-1">Akses Anda</span>
                 <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                  {isAdmin ? (
-                    <span className="text-sky-600 dark:text-sky-400 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" /> Admin
+                  {canEdit ? (
+                    <span className="text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                      <ShieldCheck className="w-3.5 h-3.5" /> Pemilik
                     </span>
                   ) : (
                     <span className="text-slate-500 flex items-center gap-1">
@@ -191,7 +191,7 @@ export function CardDetailModal({
             </div>
 
             {/* Quick Move Selector (Admin Only) */}
-            {isAdmin && (
+            {canEdit && (
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                   Pindahkan Kartu Cepat
@@ -207,7 +207,7 @@ export function CardDetailModal({
                         className={`text-xs px-3 py-1.5 rounded-lg border font-medium flex items-center gap-1.5 transition-all ${
                           isCurrent
                             ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 border-transparent cursor-default'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:text-sky-600'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800 hover:border-indigo-500 hover:text-indigo-600'
                         }`}
                       >
                         <ArrowRight className="w-3 h-3 text-slate-400" />
@@ -238,7 +238,7 @@ export function CardDetailModal({
               {/* Progress Bar */}
               <div className="w-full bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden mb-3">
                 <div
-                  className="bg-sky-600 h-full transition-all duration-300 rounded-full"
+                  className="bg-indigo-600 h-full transition-all duration-300 rounded-full"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -254,9 +254,9 @@ export function CardDetailModal({
                       <input
                         type="checkbox"
                         checked={item.completed}
-                        disabled={!isAdmin}
+                        disabled={!canEdit}
                         onChange={() => onToggleChecklistItem(card.id, item.id)}
-                        className="w-4 h-4 rounded text-sky-600 focus:ring-sky-500 border-slate-300 dark:border-slate-700 disabled:opacity-60 cursor-pointer"
+                        className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-700 disabled:opacity-60 cursor-pointer"
                       />
                       <span
                         className={`text-sm ${
@@ -269,7 +269,7 @@ export function CardDetailModal({
                       </span>
                     </label>
 
-                    {isAdmin && (
+                    {canEdit && (
                       <button
                         onClick={() => onDeleteChecklistItem(card.id, item.id)}
                         className="text-slate-400 hover:text-red-500 p-1 transition-colors"
@@ -290,19 +290,19 @@ export function CardDetailModal({
               </div>
 
               {/* Add checklist input (Admin Only) */}
-              {isAdmin ? (
+              {canEdit ? (
                 <form onSubmit={handleAddChecklist} className="flex gap-2 mt-3">
                   <input
                     type="text"
                     value={newChecklistText}
                     onChange={(e) => setNewChecklistText(e.target.value)}
                     placeholder="Tambah sub-tugas baru..."
-                    className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    className="flex-1 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <button
                     type="submit"
                     disabled={!newChecklistText.trim()}
-                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1 transition-colors"
+                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" /> Tambah
                   </button>
@@ -315,7 +315,7 @@ export function CardDetailModal({
             </div>
 
             {/* Admin Delete Action */}
-            {isAdmin && (
+            {canEdit && (
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
                 <span className="text-xs text-slate-400">Hapus kartu secara permanen</span>
                 <button
@@ -351,11 +351,11 @@ export function CardDetailModal({
                       <span
                         className={`text-[10px] px-1.5 py-0.2 rounded font-medium ${
                           comment.userRole === 'admin'
-                            ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                            ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
                             : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
-                        {comment.userRole === 'admin' ? 'Admin' : 'Viewer'}
+                        {comment.userRole === 'admin' ? 'Pemilik' : 'Pengguna'}
                       </span>
                     </span>
                     <span className="text-[11px] text-slate-400">
@@ -381,22 +381,22 @@ export function CardDetailModal({
             </div>
 
             {/* Add Comment Input */}
-            <form onSubmit={handleAddCommentSubmit} className="flex gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            {canEdit && <form onSubmit={handleAddCommentSubmit} className="flex gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <input
                 type="text"
                 value={newCommentText}
                 onChange={(e) => setNewCommentText(e.target.value)}
-                placeholder={`Tulis komentar sebagai ${userName} (${userRole === 'admin' ? 'Admin' : 'Viewer'})...`}
-                className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                placeholder={`Tulis komentar sebagai ${userName}...`}
+                className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button
                 type="submit"
                 disabled={!newCommentText.trim()}
-                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors"
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors"
               >
                 <Send className="w-3.5 h-3.5" /> Kirim
               </button>
-            </form>
+            </form>}
           </div>
         )}
 
@@ -408,12 +408,12 @@ export function CardDetailModal({
                 key={h.id}
                 className="flex items-start gap-3 p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 text-xs"
               >
-                <div className="w-2 h-2 rounded-full bg-sky-500 mt-1.5 shrink-0" />
+                <div className="w-2 h-2 rounded-full bg-indigo-500 mt-1.5 shrink-0" />
                 <div className="flex-1">
                   <p className="text-slate-800 dark:text-slate-200 font-medium">
                     {h.action}{' '}
                     {h.fromColumn && h.toColumn && (
-                      <span className="font-semibold text-sky-600 dark:text-sky-400">
+                      <span className="font-semibold text-indigo-600 dark:text-indigo-400">
                         dari {h.fromColumn} ke {h.toColumn}
                       </span>
                     )}

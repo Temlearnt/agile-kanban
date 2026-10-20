@@ -13,13 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FlowBoard — Alur Kerja yang Terlihat, Perubahan yang Terkendali",
-  description:
-    "Sistem manajemen proyek sederhana berbasis Kanban untuk proyek company profile dengan batas WIP dan pemisahan peran Admin & Viewer.",
+  title: "FlowBoard ? Backlog Proyek Anda",
+  description: "Kelola proyek dan backlog Kanban Anda, lalu sinkronkan snapshot melalui CLI.",
   openGraph: {
-    title: "FlowBoard — Alur Kerja yang Terlihat, Perubahan yang Terkendali",
-    description:
-      "Sistem manajemen proyek sederhana berbasis Kanban untuk proyek company profile dengan batas WIP dan pemisahan peran Admin & Viewer.",
+    title: "FlowBoard ? Backlog Proyek Anda",
+    description: "Kelola proyek dan backlog Kanban Anda, lalu sinkronkan snapshot melalui CLI.",
   },
 };
 
@@ -30,7 +28,7 @@ export default function RootLayout({
 }) {
   return (
     <html
-      lang="en"
+      lang="id"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">{children}</body>
