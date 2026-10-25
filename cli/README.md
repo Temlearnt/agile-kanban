@@ -20,7 +20,9 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 - CLI berkomunikasi dengan backend website; service role key tidak diperlukan di CLI.
 - File konfigurasi koneksi dan sesi login disimpan lokal di komputer pengguna.
 
-Untuk menjalankan CLI diperlukan Node.js. Detail perintah tersedia dengan menjalankan CLI tanpa argumen.
+Untuk menjalankan CLI diperlukan Node.js. `flowboard` tanpa argumen menampilkan menu login jika belum masuk. Setelah login, CLI langsung membuka menu utama untuk cek daftar project, menautkan project terpilih ke folder, atau logout. Saat project ditautkan, menu project menampilkan revision lokal dan server serta menyediakan pemantauan revision server yang diperbarui setiap 3 detik (tekan Ctrl+C untuk berhenti).
+
+Push memakai revision yang terakhir di-pull. Jika pengguna lain lebih dulu push, server menolak push lama dengan konflik revision (HTTP 409); snapshot lokal tetap tersimpan. Periksa status, cadangkan edit lokal bila perlu, lalu pull perubahan server sebelum menggabungkan dan push lagi.
 
 ## Membuat file `.exe` Windows
 
@@ -58,6 +60,8 @@ npm run flowboard -- link primeteam-wahana-459f7b20
 npm run flowboard -- pull
 npm run flowboard -- status
 npm run flowboard -- push
+npm run flowboard
+npm run flowboard -- watch
 ```
 
 Jalankan `link`, `pull`, `status`, dan `push` dari root folder source code yang ingin ditautkan. File sinkronisasi akan dibuat di folder tersebut.

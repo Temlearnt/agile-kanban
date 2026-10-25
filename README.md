@@ -18,6 +18,8 @@ Website hanya mengelola data backlog. Source code proyek tetap berada di kompute
 - **CLI:** alat terminal terpisah untuk sinkronisasi backlog dengan folder proyek lokal.
 - **Hosting:** website dapat dijalankan lokal atau di-deploy sebagai aplikasi serverless di Vercel.
 
+Arsitektur, dokumentasi CLI, dan konfigurasi email tersedia di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [cli/README.md](cli/README.md), dan [docs/GMAIL-SMTP.md](docs/GMAIL-SMTP.md). Undangan proyek dan pemulihan password dikirim oleh Supabase Auth; setup Gmail SMTP dilakukan di Authentication → SMTP Settings pada Supabase Dashboard.
+
 ## Menjalankan lokal
 
 Siapkan konfigurasi Supabase di environment lokal, lalu jalankan:

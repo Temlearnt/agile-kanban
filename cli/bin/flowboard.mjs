@@ -14,7 +14,7 @@ const cliVersion = '0.1.0';
 const githubRepo = 'Temlearnt/agile-kanban';
 const projectPath = path.join(process.cwd(), '.kanban', 'project.json');
 const backlogPath = path.join(process.cwd(), '.kanban', 'backlog.json');
-const [command, ...args] = process.argv.slice(2);
+let [command, ...args] = process.argv.slice(2);
 
 function prompt(question) {
   const rl = createInterface({ input: stdin, output: stdout });
@@ -111,6 +111,131 @@ async function requireProject() {
   return project;
 }
 
+async function printStatus(auth = null, project = null) {
+  project ||= await requireProject();
+  const snapshot = await readJson(backlogPath);
+  console.log(`Project: ${project.key}`);
+  console.log(`Revision lokal: ${Number.isInteger(snapshot?.revision) ? snapshot.revision : 'belum ada snapshot'}`);
+  if (auth) {
+    const { project: remote } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
+    console.log(`Revision server: ${remote?.revision ?? 'belum dibuat'}`);
+    if (remote && snapshot?.revision !== remote.revision) console.log('Status: server berubah; pull dulu untuk melihat revision terbaru.');
+    else if (remote) console.log('Status: revision lokal dan server sama.');
+  }
+}
+
+async function watchStatus() {
+  const auth = await requireAuth();
+  const project = await requireProject();
+  let stopped = false;
+  const stop = () => { stopped = true; };
+  process.once('SIGINT', stop);
+  console.log(`Memantau revision '${project.key}' setiap 3 detik. Tekan Ctrl+C untuk berhenti.`);
+  try {
+    while (!stopped) {
+      const { project: remote } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
+      const snapshot = await readJson(backlogPath);
+      const now = new Date().toLocaleTimeString();
+      console.log(`[${now}] Server: ${remote?.revision ?? 'belum dibuat'} | Lokal: ${snapshot?.revision ?? 'belum ada snapshot'}`);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
+  } finally {
+    process.removeListener('SIGINT', stop);
+  }
+}
+
+async function listProjects(auth) {
+  const { projects } = await apiRequest(auth, '/api/projects');
+  return projects || [];
+}
+
+async function chooseProject(auth) {
+  const projects = await listProjects(auth);
+  if (!projects.length) {
+    console.log('Belum ada project yang bisa diakses akun ini. Buat project dari website FlowBoard terlebih dahulu.');
+    return null;
+  }
+  console.log('\nProject yang bisa diakses:');
+  projects.forEach((project, index) => {
+    console.log(`  ${index + 1}. ${project.name} (${project.project_key}) — revision ${project.revision} — ${project.role}`);
+  });
+  const choice = Number(await prompt('Pilih nomor project (0 untuk kembali): '));
+  if (choice === 0) return null;
+  if (!Number.isInteger(choice) || choice < 1 || choice > projects.length) throw new Error('Nomor project tidak valid.');
+  const selected = projects[choice - 1];
+  await writeJson(projectPath, { key: selected.project_key, name: selected.name });
+  console.log(`Project '${selected.name}' ditautkan ke folder ini.`);
+  return selected;
+}
+
+async function projectMenu(auth) {
+  while (true) {
+    const localProject = await readJson(projectPath);
+    if (!localProject?.key) return;
+    const { project } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(localProject.key)}`);
+    if (!project) {
+      console.log(`Project '${localProject.key}' tidak ditemukan atau tidak dapat diakses.`);
+      return;
+    }
+    console.log(`\nProject: ${project.name} (${project.project_key})`);
+    console.log(`Revision server: ${project.revision} | Revision lokal: ${(await readJson(backlogPath))?.revision ?? 'belum ada'}`);
+    console.log('  1. Pantau revision real-time');
+    console.log('  2. Pull backlog');
+    console.log('  3. Push backlog');
+    console.log('  4. Pilih project lain');
+    console.log('  0. Kembali ke menu utama');
+    const choice = await prompt('Pilihan: ');
+    if (choice === '0') return;
+    if (choice === '4') {
+      const next = await chooseProject(auth);
+      if (!next) continue;
+      continue;
+    }
+    const selectedCommand = { '1': 'watch', '2': 'pull', '3': 'push' }[choice];
+    if (!selectedCommand) {
+      console.log('Pilihan tidak dikenal. Pilih 0–4.');
+      continue;
+    }
+    command = selectedCommand;
+    args = [];
+    await executeSelectedCommand();
+    process.exitCode = 0;
+  }
+}
+
+async function showMenu() {
+  const auth = await requireAuth();
+  while (true) {
+    console.log('\n================================');
+    console.log('       Welcome to FlowBoard');
+    console.log('================================');
+    console.log('  1. Cek daftar project');
+    console.log('  2. Link project ke folder ini');
+    console.log('  3. Logout');
+    console.log('  0. Keluar');
+    const choice = await prompt('Pilihan: ');
+    if (choice === '0') return;
+    if (choice === '1') {
+      const projects = await listProjects(auth);
+      if (!projects.length) {
+        console.log('Belum ada project yang bisa diakses akun ini.');
+      } else {
+        console.log('\nProject yang bisa diakses:');
+        projects.forEach((project, index) => console.log(`  ${index + 1}. ${project.name} (${project.project_key}) | revision ${project.revision} | ${project.role}`));
+      }
+    } else if (choice === '2') {
+      const selected = await chooseProject(auth);
+      if (selected) await projectMenu(auth);
+    } else if (choice === '3') {
+      command = 'logout';
+      await executeSelectedCommand();
+      return;
+    } else {
+      console.log('Pilihan tidak dikenal. Pilih 0–3.');
+    }
+  }
+}
+
 function fail(message) {
   console.error(`FlowBoard: ${message}`);
   process.exitCode = 1;
@@ -151,6 +276,7 @@ async function updateExecutable() {
   console.log(`Versi ${release.tag_name} sudah diunduh. CLI akan menutup untuk mengganti file; buka kembali flowboard.exe setelah beberapa detik.`);
 }
 
+async function executeSelectedCommand() {
 try {
   if (command === 'update') {
     await updateExecutable();
@@ -167,6 +293,7 @@ try {
     await mkdir(appDir, { recursive: true });
     await writeJson(authPath, { siteUrl, session: result.session });
     console.log(`Login berhasil sebagai ${result.user?.email || email}.`);
+    await showMenu();
   } else if (command === 'logout') {
     const auth = await readJson(authPath);
     if (auth) {
@@ -209,23 +336,53 @@ try {
     if (snapshot?.format !== 'flowboard-backlog/v1' || !Number.isInteger(snapshot.revision) || !snapshot.board) {
       throw new Error('.kanban/backlog.json tidak valid. Jalankan `flowboard pull` terlebih dahulu.');
     }
-    const result = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: snapshot.board, expectedRevision: snapshot.revision }),
-    });
+    let result;
+    try {
+      result = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: snapshot.board, expectedRevision: snapshot.revision }),
+      });
+    } catch (error) {
+      if (error.message.includes('Konflik revision')) {
+        throw new Error(`${error.message} File lokal tetap aman; jalankan 'flowboard status', lalu 'flowboard pull' setelah perubahan lokal dicadangkan.`);
+      }
+      throw error;
+    }
     snapshot.revision = result.revision;
     snapshot.pushedAt = new Date().toISOString();
     snapshot.baseBoard = snapshot.board;
     await writeJson(backlogPath, snapshot);
-    console.log(`Backlog berhasil di-push (revision ${data.revision}).`);
+    console.log(`Backlog berhasil di-push (revision ${result.revision}).`);
   } else if (command === 'status') {
-    const project = await requireProject();
-    const snapshot = await readJson(backlogPath);
-    console.log(`Project: ${project.key}`);
-    console.log(`Snapshot: ${snapshot ? `.kanban/backlog.json (revision ${snapshot.revision})` : 'belum ada; jalankan pull'}`);
+    const auth = await requireAuth();
+    await printStatus(auth);
+  } else if (command === 'watch') {
+    await watchStatus();
   } else {
-    console.log(`FlowBoard CLI\n\nPerintah:\n  login              Login akun FlowBoard\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat status snapshot\n  update             Perbarui CLI ke versi terbaru\n\nContoh:\n  flowboard login\n  flowboard link default\n  flowboard pull\n  flowboard update`);
+    console.log(`FlowBoard CLI\n\nPerintah:\n  (tanpa argumen)    Buka menu interaktif (perlu login)\n  login              Login akun FlowBoard\n  logout             Hapus sesi lokal\n  link [project-key] Tautkan folder ini (default: default)\n  pull [--force]     Unduh backlog; --force mengganti edit lokal\n  push               Kirim perubahan dengan pemeriksaan konflik\n  status             Lihat revision lokal dan server\n  watch              Pantau revision server setiap 3 detik\n  update             Perbarui CLI ke versi terbaru\n\nContoh:\n  flowboard login\n  flowboard\n  flowboard link default\n  flowboard pull\n  flowboard update`);
+  }
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
+}
+
+try {
+  if (!command || command === 'menu') {
+    const auth = await readJson(authPath);
+    if (auth?.session?.access_token) {
+      await showMenu();
+    } else {
+      console.log('\nWelcome to FlowBoard');
+      console.log('  1. Login');
+      console.log('  0. Keluar');
+      if (await prompt('Pilihan: ') === '1') {
+        command = 'login';
+        await executeSelectedCommand();
+      }
+    }
+  } else {
+    await executeSelectedCommand();
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

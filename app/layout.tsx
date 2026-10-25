@@ -13,11 +13,11 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FlowBoard ? Backlog Proyek Anda",
-  description: "Kelola proyek dan backlog Kanban Anda, lalu sinkronkan snapshot melalui CLI.",
+  title: "FlowBoard | Backlog Proyek Anda",
+  description: "Kelola proyek dan backlog Kanban, lalu sinkronkan snapshot melalui CLI FlowBoard.",
   openGraph: {
-    title: "FlowBoard ? Backlog Proyek Anda",
-    description: "Kelola proyek dan backlog Kanban Anda, lalu sinkronkan snapshot melalui CLI.",
+    title: "FlowBoard | Backlog Proyek Anda",
+    description: "Kelola proyek dan backlog Kanban, lalu sinkronkan snapshot melalui CLI FlowBoard.",
   },
 };
 
