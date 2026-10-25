@@ -1,29 +1,42 @@
 import { authenticate, getAdminClient, json } from '../../../lib/api-auth';
 
+const PRODUCTION_SITE_ORIGIN = 'https://agilekanban.vercel.app';
+
+function isLocalUrl(url: URL) {
+  return url.hostname === 'localhost'
+    || url.hostname === '127.0.0.1'
+    || url.hostname === '[::1]'
+    || url.hostname.endsWith('.localhost');
+}
+
 function getPublicOrigin(request: Request) {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
   if (siteUrl) {
     try {
       const url = new URL(siteUrl);
-      if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin;
+      if ((url.protocol === 'https:' || (process.env.NODE_ENV !== 'production' && url.protocol === 'http:'))
+        && (process.env.NODE_ENV !== 'production' || !isLocalUrl(url))) {
+        return url.origin;
+      }
     } catch {
-      return null;
+      // Fall back to the configured Vercel deployment URL.
     }
-    return null;
   }
 
   const deploymentHost = process.env.VERCEL_ENV === 'production'
-    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || PRODUCTION_SITE_ORIGIN
     : process.env.VERCEL_URL;
   if (deploymentHost) {
     try {
-      return new URL(`https://${deploymentHost}`).origin;
+      const url = new URL(deploymentHost.startsWith('http') ? deploymentHost : `https://${deploymentHost}`);
+      if (url.protocol === 'https:' && !isLocalUrl(url)) return url.origin;
     } catch {
-      return null;
+      // Fall back to the known production domain or local request origin.
     }
   }
 
-  return process.env.NODE_ENV === 'production' ? null : new URL(request.url).origin;
+  if (process.env.NODE_ENV === 'production') return PRODUCTION_SITE_ORIGIN;
+  return new URL(request.url).origin;
 }
 
 async function getOwnedProject(request: Request, projectKey: string) {
@@ -72,7 +85,12 @@ export async function POST(request: Request) {
   const admin = getAdminClient();
   if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
 
-  let matchedUser: { id: string; email?: string } | undefined;
+  let matchedUser: {
+    id: string;
+    email?: string;
+    email_confirmed_at?: string | null;
+    user_metadata?: Record<string, unknown>;
+  } | undefined;
   for (let page = 1; page <= 20; page += 1) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) return json({ error: `Gagal memeriksa akun email: ${error.message}` }, 500);
@@ -81,21 +99,34 @@ export async function POST(request: Request) {
   }
 
   let invited = false;
+  const origin = getPublicOrigin(request);
+  const redirectTo = `${origin}/auth/callback?next=/set-password`;
+  const userMetadata = {
+    ...(matchedUser?.user_metadata || {}),
+    invited_project: projectKey,
+    invited_project_name: result.project.name,
+    project_role: role,
+  };
+
   if (!matchedUser) {
-    const origin = getPublicOrigin(request);
-    if (!origin) {
-      return json({ error: 'URL publik aplikasi belum dikonfigurasi. Atur NEXT_PUBLIC_SITE_URL di environment deployment.' }, 503);
-    }
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-      redirectTo: `${origin}/auth/callback?next=/set-password`,
-      data: {
-        invited_project: projectKey,
-        invited_project_name: result.project.name,
-        project_role: role,
-      },
+      redirectTo,
+      data: userMetadata,
     });
     if (error || !data.user) return json({ error: error?.message || 'Gagal mengirim email undangan.' }, 502);
     matchedUser = data.user;
+    invited = true;
+  } else if (!matchedUser.email_confirmed_at) {
+    const { error: updateError } = await admin.auth.admin.updateUserById(matchedUser.id, {
+      user_metadata: userMetadata,
+    });
+    if (updateError) return json({ error: `Gagal memperbarui data undangan: ${updateError.message}` }, 502);
+    const { error } = await admin.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: redirectTo },
+    });
+    if (error) return json({ error: `Gagal mengirim ulang undangan: ${error.message}` }, 502);
     invited = true;
   }
 

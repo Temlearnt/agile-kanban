@@ -11,6 +11,8 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -25,13 +27,25 @@ export default function LoginPage() {
     event.preventDefault(); setError(''); setSuccess('');
     if (!isSupabaseConfigured || !supabase) { setError('Supabase belum dikonfigurasi. Atur URL dan anon key pada environment website.'); return; }
     if (password.length < 8) { setError('Kata sandi minimal 8 karakter.'); return; }
+    if (mode === 'signup' && password !== confirmPassword) { setError('Konfirmasi kata sandi tidak sama.'); return; }
     setLoading(true);
     try {
-      const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
-      if (authError) throw authError;
-      router.replace('/dashboard');
+      if (mode === 'signup') {
+        const { data, error: authError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+        });
+        if (authError) throw authError;
+        if (data.session) router.replace('/dashboard');
+        else setSuccess('Pendaftaran berhasil. Periksa email Anda untuk memverifikasi akun sebelum masuk.');
+      } else {
+        const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+        if (authError) throw authError;
+        router.replace('/dashboard');
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Autentikasi gagal. Periksa email dan kata sandi.');
+      setError(cause instanceof Error ? cause.message : mode === 'signup' ? 'Pendaftaran gagal.' : 'Autentikasi gagal. Periksa email dan kata sandi.');
     } finally { setLoading(false); }
   };
 
@@ -70,13 +84,13 @@ export default function LoginPage() {
       <section className="min-h-screen flex flex-col px-5 sm:px-10 lg:px-16 xl:px-24 py-6 sm:py-9">
         <div className="flex items-center justify-between lg:justify-end text-xs text-slate-500">
           <Link href="/" className="lg:hidden inline-flex items-center gap-2"><FlowBoardIcon size={27} /><span className="font-semibold text-slate-800">flowboard</span></Link>
-          <span className="text-right">Akun hanya dibuat melalui undangan email admin.</span>
+          <span className="text-right">Kelola proyek Anda di satu tempat.</span>
         </div>
 
         <div className="w-full max-w-[560px] mx-auto my-auto py-10">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">Selamat datang kembali</p>
-          <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">Lanjutkan alur Anda.</h1>
-          <p className="mt-2 text-sm text-slate-500">Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">{mode === 'signup' ? 'Mulai bersama FlowBoard' : 'Selamat datang kembali'}</p>
+          <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">{mode === 'signup' ? 'Buat akun Anda.' : 'Lanjutkan alur Anda.'}</h1>
+          <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk mulai membuat dan mengelola proyek.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
 
           {!isSupabaseConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs">Supabase belum dikonfigurasi. Atur <code>NEXT_PUBLIC_SUPABASE_URL</code> dan <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> di environment website.</div>}
           {error && <div className="mt-5 p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
@@ -89,17 +103,31 @@ export default function LoginPage() {
             <label className="text-xs font-semibold text-slate-800">Kata sandi
               <span className="relative block mt-2"><input required autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Masukkan kata sandi" className="w-full pl-4 pr-11 py-3 rounded-lg border border-slate-200 bg-white text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 p-0.5 text-slate-400" aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}>{showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button></span>
             </label>
-            <div className="flex items-center justify-between text-[11px] text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Ingat saya</label><button type="button" onClick={async () => {
+            {mode === 'signup' && <label className="text-xs font-semibold text-slate-800">Konfirmasi kata sandi
+              <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi kata sandi" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+            </label>}
+            {mode === 'signin' && <div className="flex items-center justify-between text-[11px] text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Ingat saya</label><button type="button" onClick={async () => {
               if (!supabase || !email) { setError('Masukkan email untuk menerima tautan pemulihan.'); return; }
-              const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/login` });
+              const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth/callback?next=/set-password` });
               setError(resetError?.message || ''); setSuccess(resetError ? '' : 'Tautan pemulihan dikirim jika email terdaftar.');
             }} className="font-semibold text-indigo-600 hover:underline">Lupa kata sandi?</button></div>
+            }
             <button disabled={loading || !isSupabaseConfigured} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm py-3.5 transition disabled:opacity-50">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>Masuk<ArrowRight className="w-4 h-4" /></>}
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>{mode === 'signup' ? 'Buat akun' : 'Masuk'}<ArrowRight className="w-4 h-4" /></>}
             </button>
           </form>
 
-          <div className="mt-6 rounded-xl bg-slate-50 px-4 py-3.5 flex items-start gap-3 text-[11px] leading-relaxed text-slate-500"><LockKeyhole className="w-4 h-4 shrink-0 text-indigo-500 mt-0.5" /><span>Belum punya akun? Minta admin proyek mengundang email Anda.</span></div>
+          <p className="mt-6 text-center text-xs text-slate-500">
+            {mode === 'signup' ? 'Sudah punya akun?' : 'Belum punya akun?'}{' '}
+            <button type="button" onClick={() => {
+              setMode(mode === 'signup' ? 'signin' : 'signup');
+              setError('');
+              setSuccess('');
+            }} className="font-semibold text-indigo-600 hover:underline">
+              {mode === 'signup' ? 'Masuk' : 'Daftar'}
+            </button>
+          </p>
+          {mode === 'signup' && <div className="mt-4 rounded-xl bg-indigo-50 px-4 py-3.5 flex items-start gap-3 text-[11px] leading-relaxed text-indigo-800"><LockKeyhole className="w-4 h-4 shrink-0 text-indigo-500 mt-0.5" /><span>Setelah mendaftar, verifikasi email Anda. Anda dapat membuat proyek sendiri atau bergabung ke proyek melalui undangan.</span></div>}
         </div>
         <div className="hidden lg:flex justify-between text-[10px] text-slate-400"><span>Kebijakan privasi</span><span>FlowBoard · Backlog proyek Anda</span></div>
       </section>

@@ -55,7 +55,9 @@ export default function ProjectMembersPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Undangan gagal diproses.');
-      setNotice(result.invited ? `Undangan sudah dikirim ke ${email}.` : `${email} ditambahkan ke proyek. Pengguna yang sudah memiliki akun dapat langsung masuk.`);
+      setNotice(result.invited
+        ? `Undangan dikirim ke ${email}. Jika belum terlihat, periksa folder Spam/Promosi. Supabase membatasi pengiriman ulang dalam waktu singkat.`
+        : `${email} ditambahkan ke proyek. Jika lupa kata sandi, gunakan “Lupa kata sandi?” di halaman masuk.`);
       setEmail('');
       await load(projectKey);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Undangan gagal diproses.'); }
