@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="x-apple-disable-message-reformatting">
+    <title>Undangan FlowBoard</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+      Anda diundang untuk berkolaborasi di proyek FlowBoard.
+    </div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f1f5f9;">
+      <tr>
+        <td align="center" style="padding:40px 16px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="padding:28px 36px;background-color:#111827;">
+                <p style="margin:0;font-size:22px;line-height:30px;font-weight:700;letter-spacing:-0.4px;color:#ffffff;">
+                  Flow<span style="color:#a5a0ff;">Board</span>
+                </p>
+                <p style="margin:5px 0 0;font-size:13px;line-height:20px;color:#cbd5e1;">
+                  Alur kerja terlihat, terkendali
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:36px;">
+                <p style="margin:0 0 12px;font-size:13px;line-height:20px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#5b55ea;">
+                  Undangan proyek
+                </p>
+                <h1 style="margin:0 0 16px;font-size:28px;line-height:36px;font-weight:700;letter-spacing:-0.6px;color:#0f172a;">
+                  Mari berkolaborasi
+                </h1>
+                <p style="margin:0 0 24px;font-size:16px;line-height:26px;color:#475569;">
+                  Anda diundang untuk bergabung dengan proyek di FlowBoard. Terima undangan ini untuk mulai melihat dan berkolaborasi di board proyek.
+                </p>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 28px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+                  <tr>
+                    <td style="padding:16px 18px;">
+                      <p style="margin:0 0 6px;font-size:12px;line-height:18px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:#64748b;">
+                        Proyek
+                      </p>
+                      <p style="margin:0;font-size:15px;line-height:22px;font-weight:600;color:#0f172a;">
+                        {{ .Data.invited_project_name }}
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;">
+                  <tr>
+                    <td align="center" style="border-radius:8px;background-color:#5b55ea;">
+                      <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;border:1px solid #5b55ea;border-radius:8px;font-size:15px;line-height:20px;font-weight:700;color:#ffffff;text-decoration:none;">
+                        Terima undangan
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 8px;font-size:13px;line-height:21px;color:#64748b;">
+                  Jika tombol tidak berfungsi, salin dan buka tautan berikut di browser:
+                </p>
+                <p style="margin:0;overflow-wrap:anywhere;font-size:13px;line-height:21px;">
+                  <a href="{{ .ConfirmationURL }}" style="color:#4f46e5;text-decoration:underline;">{{ .ConfirmationURL }}</a>
+                </p>
+                <hr style="height:1px;margin:28px 0;border:0;background-color:#e2e8f0;">
+                <p style="margin:0;font-size:13px;line-height:21px;color:#64748b;">
+                  Jika Anda tidak mengharapkan undangan ini, abaikan email ini. Akun Anda tidak akan berubah sampai undangan diterima.
+                </p>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:20px 0 0;font-size:12px;line-height:18px;color:#94a3b8;">
+            Email otomatis dari FlowBoard. Mohon tidak membalas email ini.
+          </p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

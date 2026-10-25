@@ -1,5 +1,31 @@
 import { authenticate, getAdminClient, json } from '../../../lib/api-auth';
 
+function getPublicOrigin(request: Request) {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  if (siteUrl) {
+    try {
+      const url = new URL(siteUrl);
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const deploymentHost = process.env.VERCEL_ENV === 'production'
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+    : process.env.VERCEL_URL;
+  if (deploymentHost) {
+    try {
+      return new URL(`https://${deploymentHost}`).origin;
+    } catch {
+      return null;
+    }
+  }
+
+  return process.env.NODE_ENV === 'production' ? null : new URL(request.url).origin;
+}
+
 async function getOwnedProject(request: Request, projectKey: string) {
   const result = await authenticate(request);
   if ('response' in result) return result;
@@ -56,10 +82,17 @@ export async function POST(request: Request) {
 
   let invited = false;
   if (!matchedUser) {
-    const origin = new URL(request.url).origin;
+    const origin = getPublicOrigin(request);
+    if (!origin) {
+      return json({ error: 'URL publik aplikasi belum dikonfigurasi. Atur NEXT_PUBLIC_SITE_URL di environment deployment.' }, 503);
+    }
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
       redirectTo: `${origin}/auth/callback?next=/set-password`,
-      data: { invited_project: projectKey, project_role: role },
+      data: {
+        invited_project: projectKey,
+        invited_project_name: result.project.name,
+        project_role: role,
+      },
     });
     if (error || !data.user) return json({ error: error?.message || 'Gagal mengirim email undangan.' }, 502);
     matchedUser = data.user;
