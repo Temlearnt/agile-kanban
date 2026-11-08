@@ -30,3 +30,22 @@ npm run dev
 ```
 
 Untuk gambaran penggunaan CLI, lihat [cli/README.md](cli/README.md). Konfigurasi database dan environment diperlukan agar login, kolaborasi, dan sinkronisasi dapat digunakan.
+
+### Environment variables
+
+Atur variabel berikut di `.env.local` dan di Vercel Project Settings → Environment Variables:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SECRET_KEY=sb_secret_...
+NEXT_PUBLIC_SITE_URL=https://<domain-aplikasi>
+```
+
+`NEXT_PUBLIC_SITE_URL` opsional jika memakai domain Vercel default. `SUPABASE_SECRET_KEY` hanya untuk server dan tidak boleh memakai awalan `NEXT_PUBLIC_`. Kode masih menerima nama key lama `NEXT_PUBLIC_SUPABASE_ANON_KEY` dan `SUPABASE_SERVICE_ROLE_KEY` selama migrasi.
+
+### Alur undangan
+
+Jika email belum memiliki akun, FlowBoard mengirim undangan Supabase. Penerima membuka tautan, membuat kata sandi, lalu masuk dengan email tersebut; proyek yang mengundang akan muncul di dashboard. Jika email sudah memiliki akun, akses proyek langsung ditambahkan dan penerima dapat membukanya setelah masuk. Atur URL aplikasi di Supabase Authentication → URL Configuration, dan izinkan URL callback `/auth/callback` pada redirect URLs.
+
+Pengguna yang sudah masuk dapat mengirim laporan bug atau saran lewat tombol **Masukan** di kanan bawah. Laporan dan lampiran disimpan privat. Jalankan migrasi terbaru di `supabase/migrations` pada Supabase SQL Editor sebelum memakai fitur ini.

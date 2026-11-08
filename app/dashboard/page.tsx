@@ -29,7 +29,7 @@ export default function DashboardPage() {
 
   const loadProjects = async () => {
     if (!supabase || !isSupabaseConfigured) {
-      setError('Backend belum dikonfigurasi. Isi NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_ANON_KEY.');
+      setError('Backend belum dikonfigurasi. Isi NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.');
       setLoading(false); return;
     }
     const { data: { session }, error: sessionError } = await supabase.auth.getSession();

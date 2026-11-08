@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
+import { getPublishableKey, getSupabaseUrl } from '../../../../lib/api-auth';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }
 
 export async function POST(request: Request) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = getSupabaseUrl();
+  const anonKey = getPublishableKey();
   if (!url || !anonKey) return json({ error: 'Layanan login belum dikonfigurasi.' }, 503);
 
   let body: { email?: unknown; password?: unknown; refreshToken?: unknown };

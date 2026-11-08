@@ -2,13 +2,23 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 export type ApiAuth = { client: SupabaseClient; userId: string; email: string };
 
+export function getSupabaseUrl() {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+}
+
+export function getPublishableKey() {
+  return process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    || '';
+}
+
 export function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }
 
 export async function authenticate(request: Request): Promise<{ auth: ApiAuth } | { response: Response }> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = getSupabaseUrl();
+  const key = getPublishableKey();
   if (!url || !key) return { response: json({ error: 'Supabase belum dikonfigurasi.' }, 503) };
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!token) return { response: json({ error: 'Login diperlukan.' }, 401) };
@@ -22,8 +32,8 @@ export async function authenticate(request: Request): Promise<{ auth: ApiAuth } 
 }
 
 export function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = getSupabaseUrl();
+  const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 }

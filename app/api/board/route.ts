@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { getPublishableKey, getSupabaseUrl } from '../../../lib/api-auth';
 
 type BoardSnapshot = {
   columns: unknown[];
@@ -27,8 +28,8 @@ function getProjectKey(request: Request) {
 }
 
 async function getUserClient(request: Request) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = getSupabaseUrl();
+  const anonKey = getPublishableKey();
   if (!url || !anonKey) {
     return { error: json({ error: 'Supabase belum dikonfigurasi di environment server.' }, 503) };
   }

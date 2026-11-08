@@ -60,7 +60,7 @@ export async function GET(request: Request) {
   const result = await getOwnedProject(request, projectKey);
   if ('response' in result) return result.response;
   const admin = getAdminClient();
-  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  if (!admin) return json({ error: 'SUPABASE_SECRET_KEY belum diatur pada environment server.' }, 503);
   const { data, error } = await admin.from('flowboard_project_members')
     .select('user_id,email,role,created_at')
     .eq('owner_id', result.project.owner_id).eq('project_key', projectKey)
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
   if ('response' in result) return result.response;
   if (email === result.auth.email.toLowerCase()) return json({ error: 'Email tersebut adalah akun admin proyek.' }, 400);
   const admin = getAdminClient();
-  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  if (!admin) return json({ error: 'SUPABASE_SECRET_KEY belum diatur pada environment server.' }, 503);
 
   let matchedUser: {
     id: string;
@@ -150,7 +150,7 @@ export async function DELETE(request: Request) {
   const result = await getOwnedProject(request, projectKey);
   if ('response' in result) return result.response;
   const admin = getAdminClient();
-  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  if (!admin) return json({ error: 'SUPABASE_SECRET_KEY belum diatur pada environment server.' }, 503);
   const { error } = await admin.from('flowboard_project_members')
     .delete().eq('owner_id', result.project.owner_id).eq('project_key', projectKey).eq('user_id', userId);
   if (error) return json({ error: error.message }, 500);

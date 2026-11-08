@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
-import { getAdminClient } from '../../../lib/api-auth';
+import { getAdminClient, getPublishableKey, getSupabaseUrl } from '../../../lib/api-auth';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store, max-age=0' } });
@@ -14,8 +14,8 @@ function databaseError(error: { code?: string; message: string }) {
 }
 
 async function getUserClient(request: Request) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const url = getSupabaseUrl();
+  const anonKey = getPublishableKey();
   if (!url || !anonKey) return { error: json({ error: 'Supabase belum dikonfigurasi.' }, 503) };
   const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!token) return { error: json({ error: 'Login diperlukan.' }, 401) };
@@ -98,7 +98,7 @@ export async function PATCH(request: Request) {
   if (!project) return json({ error: 'Proyek tidak ditemukan.' }, 404);
   if (project.owner_id !== auth.userId) return json({ error: 'Hanya admin/pemilik proyek yang dapat mengubah nama.' }, 403);
   const admin = getAdminClient();
-  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  if (!admin) return json({ error: 'SUPABASE_SECRET_KEY belum diatur pada environment server.' }, 503);
   const { data, error } = await admin.from('flowboard_projects').update({ name, updated_at: new Date().toISOString() })
     .eq('owner_id', auth.userId).eq('project_key', projectKey)
     .select('project_key,name,data,revision,updated_at').single();
@@ -120,7 +120,7 @@ export async function DELETE(request: Request) {
   if (!project) return json({ error: 'Proyek tidak ditemukan.' }, 404);
   if (project.owner_id !== auth.userId) return json({ error: 'Hanya admin/pemilik proyek yang dapat menghapus.' }, 403);
   const admin = getAdminClient();
-  if (!admin) return json({ error: 'SUPABASE_SERVICE_ROLE_KEY belum diatur pada environment server.' }, 503);
+  if (!admin) return json({ error: 'SUPABASE_SECRET_KEY belum diatur pada environment server.' }, 503);
   const { error } = await admin.from('flowboard_projects').delete()
     .eq('owner_id', auth.userId).eq('project_key', projectKey);
   if (error) return databaseError(error);

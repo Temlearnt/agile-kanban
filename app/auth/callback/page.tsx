@@ -19,8 +19,26 @@ export default function InviteCallbackPage() {
     const client = supabase;
     let active = true;
     const check = async () => {
+      const code = new URLSearchParams(window.location.search).get('code');
+      if (code) {
+        const { error: exchangeError } = await client.auth.exchangeCodeForSession(code);
+        if (exchangeError) {
+          if (active) setError('Tautan undangan tidak valid atau sudah kedaluwarsa. Minta pemilik proyek mengirim undangan baru.');
+          return;
+        }
+      }
       const { data: { session } } = await client.auth.getSession();
-      if (active) { setReady(Boolean(session)); if (!session) setError('Tautan undangan tidak valid atau sudah kedaluwarsa.'); }
+      if (active && session) {
+        const next = new URLSearchParams(window.location.search).get('next');
+        if (next && next !== '/set-password' && next.startsWith('/') && !next.startsWith('//')) {
+          router.replace(next);
+          return;
+        }
+        setReady(true);
+        setError('');
+      } else if (active) {
+        setError('Tautan undangan tidak valid atau sudah kedaluwarsa. Minta pemilik proyek mengirim undangan baru.');
+      }
     };
     void check();
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {

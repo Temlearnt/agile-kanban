@@ -34,7 +34,7 @@ export default function LoginPage() {
         const { data, error: authError } = await supabase.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/dashboard` },
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard` },
         });
         if (authError) throw authError;
         if (data.session) router.replace('/dashboard');
@@ -92,7 +92,7 @@ export default function LoginPage() {
           <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">{mode === 'signup' ? 'Buat akun Anda.' : 'Lanjutkan alur Anda.'}</h1>
           <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk mulai membuat dan mengelola proyek.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
 
-          {!isSupabaseConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs">Supabase belum dikonfigurasi. Atur <code>NEXT_PUBLIC_SUPABASE_URL</code> dan <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code> di environment website.</div>}
+          {!isSupabaseConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs">Supabase belum dikonfigurasi. Atur <code>NEXT_PUBLIC_SUPABASE_URL</code> dan <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> di environment website.</div>}
           {error && <div className="mt-5 p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
           {success && <div className="mt-5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{success}</div>}
 
@@ -127,7 +127,7 @@ export default function LoginPage() {
               {mode === 'signup' ? 'Masuk' : 'Daftar'}
             </button>
           </p>
-          {mode === 'signup' && <div className="mt-4 rounded-xl bg-indigo-50 px-4 py-3.5 flex items-start gap-3 text-[11px] leading-relaxed text-indigo-800"><LockKeyhole className="w-4 h-4 shrink-0 text-indigo-500 mt-0.5" /><span>Setelah mendaftar, verifikasi email Anda. Anda dapat membuat proyek sendiri atau bergabung ke proyek melalui undangan.</span></div>}
+          {mode === 'signup' && <div className="mt-4 rounded-xl bg-indigo-50 px-4 py-3.5 flex items-start gap-3 text-[11px] leading-relaxed text-indigo-800"><LockKeyhole className="w-4 h-4 shrink-0 text-indigo-500 mt-0.5" /><span>Sudah diundang lewat email? Buka tautan undangan untuk membuat kata sandi. Setelah itu, masuk dengan email yang menerima undangan. Verifikasi email mungkin diperlukan.</span></div>}
         </div>
         <div className="hidden lg:flex justify-between text-[10px] text-slate-400"><span>Kebijakan privasi</span><span>FlowBoard · Backlog proyek Anda</span></div>
       </section>
