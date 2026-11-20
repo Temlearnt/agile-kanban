@@ -13,7 +13,7 @@ import {
   Priority,
   UserRole,
 } from '../../lib/types';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
 import { ToastContainer, ToastMessage } from '../../components/Toast';
 import { CardDetailModal } from '../../components/CardDetailModal';
@@ -69,11 +69,11 @@ export default function BoardPage() {
     let cancelled = false;
     const loadBoard = async () => {
       setLoadingProgress(55);
-      if (!isSupabaseConfigured || !supabase) {
-        setSyncMessage('Supabase belum dikonfigurasi.');
+      if (!isNeonConfigured || !neon) {
+        setSyncMessage('Neon belum dikonfigurasi.');
         setLoadingProgress(100); setIsAppLoading(false); return;
       }
-      const { data: { session }, error: authError } = await supabase.auth.getSession();
+      const { data: { session }, error: authError } = await neon.auth.getSession();
       if (cancelled) return;
       if (authError || !session) { router.replace('/login'); return; }
       userIdRef.current = session.user.id;
@@ -86,7 +86,7 @@ export default function BoardPage() {
       if (cancelled) return;
       const result = await response.json();
       if (!response.ok) {
-        if (response.status === 401) { await supabase.auth.signOut(); router.replace('/login'); return; }
+        if (response.status === 401) { await neon.auth.signOut(); router.replace('/login'); return; }
         setSyncMessage(result.error || 'Gagal memuat proyek.');
       } else if (!result.project) {
         setSyncMessage('Proyek tidak ditemukan di akun ini.');
@@ -140,13 +140,13 @@ export default function BoardPage() {
   const saveBoardPart = (patch: Partial<typeof boardRef.current>) => {
     const next = { ...boardRef.current, ...patch };
     boardRef.current = next;
-    const supabaseClient = supabase;
-      if (!supabaseClient || !userIdRef.current) return;
+    const neonClient = neon;
+      if (!neonClient || !userIdRef.current) return;
       if (userRole === 'viewer') { setSyncMessage('Mode Viewer: perubahan tidak dapat disimpan.'); return; }
 
     syncQueueRef.current = syncQueueRef.current.then(async () => {
       const expectedRevision = revisionRef.current;
-      const { data: { session }, error } = await supabaseClient.auth.getSession();
+      const { data: { session }, error } = await neonClient.auth.getSession();
       if (error || !session) {
         setSyncMessage('Sesi habis. Masuk kembali untuk menyimpan perubahan.');
         return;
@@ -210,7 +210,7 @@ export default function BoardPage() {
 
   // Logout
   const handleLogout = async () => {
-    if (supabase && isSupabaseConfigured) await supabase.auth.signOut();
+    if (neon && isNeonConfigured) await neon.auth.signOut();
     router.push('/login');
   };
 

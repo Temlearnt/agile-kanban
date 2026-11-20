@@ -1,21 +1,18 @@
-import { createClient } from '@supabase/supabase-js';
-import { getPublishableKey, getSupabaseUrl } from '../../../../lib/api-auth';
+import { createClient } from '@neon/neon-js/supabase';
+import { getNeonUrl } from '../../../../lib/api-auth';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store, max-age=0' } });
 }
 
 export async function POST(request: Request) {
-  const url = getSupabaseUrl();
-  const anonKey = getPublishableKey();
-  if (!url || !anonKey) return json({ error: 'Layanan login belum dikonfigurasi.' }, 503);
+  const url = getNeonUrl();
+  if (!url) return json({ error: 'Neon Auth belum dikonfigurasi.' }, 503);
 
   let body: { email?: unknown; password?: unknown; refreshToken?: unknown };
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
 
-  const client = createClient(url, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  const client = createClient(url);
 
   if (typeof body.refreshToken === 'string' && body.refreshToken) {
     const { data, error } = await client.auth.refreshSession({ refresh_token: body.refreshToken });

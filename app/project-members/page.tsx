@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, MailPlus, Shield, Trash2, UsersRound } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isNeonConfigured, neon } from '../../lib/neon';
 
 type Member = { user_id: string; email: string; role: 'developer' | 'viewer'; created_at: string };
 
@@ -22,8 +22,8 @@ export default function ProjectMembersPage() {
   const [notice, setNotice] = useState('');
 
   const load = async (key: string) => {
-    if (!supabase || !isSupabaseConfigured) { setError('Supabase belum dikonfigurasi.'); setLoading(false); return; }
-    const { data: { session } } = await supabase.auth.getSession();
+    if (!neon || !isNeonConfigured) { setError('Neon belum dikonfigurasi.'); setLoading(false); return; }
+    const { data: { session } } = await neon.auth.getSession();
     if (!session) { router.replace('/login'); return; }
     const response = await fetch(`/api/project-members?project=${encodeURIComponent(key)}`, {
       headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
@@ -43,10 +43,10 @@ export default function ProjectMembersPage() {
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();
-    if (!supabase || !projectKey) return;
+    if (!neon || !projectKey) return;
     setSaving(true); setError(''); setNotice('');
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await neon.auth.getSession();
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/project-members', {
         method: 'POST',
@@ -55,9 +55,7 @@ export default function ProjectMembersPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Undangan gagal diproses.');
-      setNotice(result.invited
-        ? `Undangan dikirim ke ${email}. Jika belum terlihat, periksa folder Spam/Promosi. Supabase membatasi pengiriman ulang dalam waktu singkat.`
-        : `${email} ditambahkan ke proyek. Jika lupa kata sandi, gunakan “Lupa kata sandi?” di halaman masuk.`);
+      setNotice(`${email} diberi akses. Minta anggota tersebut mendaftar atau masuk memakai email ini.`);
       setEmail('');
       await load(projectKey);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Undangan gagal diproses.'); }
@@ -65,9 +63,9 @@ export default function ProjectMembersPage() {
   };
 
   const remove = async (member: Member) => {
-    if (!supabase || !projectKey) return;
+    if (!neon || !projectKey) return;
     setError(''); setNotice('');
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session } } = await neon.auth.getSession();
     if (!session) { router.replace('/login'); return; }
     const response = await fetch('/api/project-members', {
       method: 'DELETE',

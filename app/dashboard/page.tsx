@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, BarChart3, Check, CircleCheck, CircleDashed, FolderKanban, Layers, Loader2, LogOut, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isNeonConfigured, neon } from '../../lib/neon';
 
 type Project = {
   project_key: string;
@@ -28,17 +28,17 @@ export default function DashboardPage() {
   const [savingProjectKey, setSavingProjectKey] = useState<string | null>(null);
 
   const loadProjects = async () => {
-    if (!supabase || !isSupabaseConfigured) {
-      setError('Backend belum dikonfigurasi. Isi NEXT_PUBLIC_SUPABASE_URL dan NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.');
+    if (!neon || !isNeonConfigured) {
+      setError('Neon belum dikonfigurasi. Isi NEXT_PUBLIC_NEON_URL.');
       setLoading(false); return;
     }
-    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+    const { data: { session }, error: sessionError } = await neon.auth.getSession();
     if (sessionError || !session) { router.replace('/login'); return; }
     setEmail(session.user.email || '');
     const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) {
-      if (response.status === 401) { await supabase.auth.signOut(); router.replace('/login'); return; }
+      if (response.status === 401) { await neon.auth.signOut(); router.replace('/login'); return; }
       setError(result.error || 'Gagal memuat proyek.');
     } else { setProjects(result.projects || []); setError(''); }
     setLoading(false);
@@ -48,10 +48,10 @@ export default function DashboardPage() {
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || !supabase) return;
+    if (!name.trim() || !neon) return;
     setCreating(true); setError('');
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await neon.auth.getSession();
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'POST',
@@ -67,10 +67,10 @@ export default function DashboardPage() {
 
   const saveProjectName = async (event: FormEvent, projectKey: string) => {
     event.preventDefault();
-    if (!supabase || !editingProjectName.trim()) return;
+    if (!neon || !editingProjectName.trim()) return;
     setSavingProjectKey(projectKey); setError('');
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await neon.auth.getSession();
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'PATCH',
@@ -86,10 +86,10 @@ export default function DashboardPage() {
   };
 
   const deleteProject = async (project: Project) => {
-    if (!supabase || !window.confirm(`Hapus proyek "${project.name}" beserta seluruh backlog dan akses anggotanya? Tindakan ini tidak dapat dibatalkan.`)) return;
+    if (!neon || !window.confirm(`Hapus proyek "${project.name}" beserta seluruh backlog dan akses anggotanya? Tindakan ini tidak dapat dibatalkan.`)) return;
     setSavingProjectKey(project.project_key); setError('');
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      const { data: { session } } = await neon.auth.getSession();
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'DELETE',
@@ -103,7 +103,7 @@ export default function DashboardPage() {
     finally { setSavingProjectKey(null); }
   };
 
-  const logout = async () => { await supabase?.auth.signOut(); router.replace('/login'); };
+  const logout = async () => { await neon?.auth.signOut(); router.replace('/login'); };
   const allCards = projects.flatMap((project) => project.data?.cards || []);
   const doneCount = allCards.filter((card) => card.columnId === 'done').length;
   const activeCount = allCards.length - doneCount;
@@ -127,7 +127,7 @@ export default function DashboardPage() {
         <header className="flex h-[68px] items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-7"><p className="text-[10px] text-slate-400">FlowBoard <span className="mx-2">›</span><b className="font-semibold text-slate-700">Workspace</b></p><div className="flex items-center gap-3"><span className="hidden max-w-56 truncate text-[10px] text-slate-400 sm:inline">{email}</span><span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-50 text-[10px] font-bold text-indigo-600">{initials}</span><button onClick={logout} className="text-[10px] text-slate-500 hover:text-red-500 lg:hidden">Keluar</button></div></header>
 
         <div className="mx-auto max-w-[1440px] px-5 py-7 sm:px-7 sm:py-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><h1 className="text-2xl font-bold tracking-tight text-[#202747] sm:text-[28px]">Ruang kerja Anda</h1><p className="mt-1.5 text-[11px] text-slate-500">Proyek milik Anda dan proyek yang dibagikan kepada Anda.</p></div><form onSubmit={createProject} className="flex w-full gap-2 sm:w-auto"><input value={name} onChange={(event) => setName(event.target.value)} required maxLength={120} placeholder="Nama proyek baru" className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[11px] outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 sm:w-52" /><button disabled={creating || !isSupabaseConfigured} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2.5 text-[10px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} Buat proyek</button></form></div>
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><h1 className="text-2xl font-bold tracking-tight text-[#202747] sm:text-[28px]">Ruang kerja Anda</h1><p className="mt-1.5 text-[11px] text-slate-500">Proyek milik Anda dan proyek yang dibagikan kepada Anda.</p></div><form onSubmit={createProject} className="flex w-full gap-2 sm:w-auto"><input value={name} onChange={(event) => setName(event.target.value)} required maxLength={120} placeholder="Nama proyek baru" className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-[11px] outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 sm:w-52" /><button disabled={creating || !isNeonConfigured} className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2.5 text-[10px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} Buat proyek</button></form></div>
 
           {error && <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-800">{error}</div>}
 

@@ -2,7 +2,7 @@
 
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { CheckCircle2, ImagePlus, Loader2, MessageSquareText, Paperclip, Send, X } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { neon } from '../lib/neon';
 
 type Category = 'bug' | 'suggestion' | 'other';
 
@@ -19,11 +19,11 @@ export function FeedbackWidget() {
 
   useEffect(() => {
     let active = true;
-    if (!supabase) return;
-    void supabase.auth.getSession().then(({ data }) => {
+    if (!neon) return;
+    void neon.auth.getSession().then(({ data }) => {
       if (active) setEmail(data.session?.user.email || '');
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = neon.auth.onAuthStateChange((_event, session) => {
       if (active) setEmail(session?.user.email || '');
     });
     return () => { active = false; subscription.unsubscribe(); };
@@ -52,10 +52,10 @@ export function FeedbackWidget() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
-    if (!supabase) { setError('Layanan masukan belum dikonfigurasi.'); return; }
+    if (!neon) { setError('Layanan masukan belum dikonfigurasi.'); return; }
     setBusy(true);
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await neon.auth.getSession();
       if (sessionError || !session) throw new Error('Sesi Anda berakhir. Masuk kembali untuk mengirim masukan.');
       const form = new FormData();
       form.set('category', category);

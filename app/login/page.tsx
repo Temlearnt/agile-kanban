@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
-import { isSupabaseConfigured, supabase } from '../../lib/supabase';
+import { isNeonConfigured, neon } from '../../lib/neon';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -25,13 +25,13 @@ export default function LoginPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError(''); setSuccess('');
-    if (!isSupabaseConfigured || !supabase) { setError('Supabase belum dikonfigurasi. Atur URL dan anon key pada environment website.'); return; }
+    if (!isNeonConfigured || !neon) { setError('Neon belum dikonfigurasi. Atur NEXT_PUBLIC_NEON_URL pada environment website.'); return; }
     if (password.length < 8) { setError('Kata sandi minimal 8 karakter.'); return; }
     if (mode === 'signup' && password !== confirmPassword) { setError('Konfirmasi kata sandi tidak sama.'); return; }
     setLoading(true);
     try {
       if (mode === 'signup') {
-        const { data, error: authError } = await supabase.auth.signUp({
+        const { data, error: authError } = await neon.auth.signUp({
           email,
           password,
           options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard` },
@@ -40,7 +40,7 @@ export default function LoginPage() {
         if (data.session) router.replace('/dashboard');
         else setSuccess('Pendaftaran berhasil. Periksa email Anda untuk memverifikasi akun sebelum masuk.');
       } else {
-        const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
+        const { error: authError } = await neon.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
         router.replace('/dashboard');
       }
@@ -92,7 +92,7 @@ export default function LoginPage() {
           <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">{mode === 'signup' ? 'Buat akun Anda.' : 'Lanjutkan alur Anda.'}</h1>
           <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk mulai membuat dan mengelola proyek.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
 
-          {!isSupabaseConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs">Supabase belum dikonfigurasi. Atur <code>NEXT_PUBLIC_SUPABASE_URL</code> dan <code>NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code> di environment website.</div>}
+          {!isNeonConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">Neon belum dikonfigurasi. Atur <code>NEXT_PUBLIC_NEON_URL</code> di environment website.</div>}
           {error && <div className="mt-5 p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
           {success && <div className="mt-5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{success}</div>}
 
@@ -107,12 +107,12 @@ export default function LoginPage() {
               <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi kata sandi" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
             </label>}
             {mode === 'signin' && <div className="flex items-center justify-between text-[11px] text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Ingat saya</label><button type="button" onClick={async () => {
-              if (!supabase || !email) { setError('Masukkan email untuk menerima tautan pemulihan.'); return; }
-              const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth/callback?next=/set-password` });
+              if (!neon || !email) { setError('Masukkan email untuk menerima tautan pemulihan.'); return; }
+              const { error: resetError } = await neon.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth/callback?next=/set-password` });
               setError(resetError?.message || ''); setSuccess(resetError ? '' : 'Tautan pemulihan dikirim jika email terdaftar.');
             }} className="font-semibold text-indigo-600 hover:underline">Lupa kata sandi?</button></div>
             }
-            <button disabled={loading || !isSupabaseConfigured} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm py-3.5 transition disabled:opacity-50">
+            <button disabled={loading || !isNeonConfigured} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm py-3.5 transition disabled:opacity-50">
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>{mode === 'signup' ? 'Buat akun' : 'Masuk'}<ArrowRight className="w-4 h-4" /></>}
             </button>
           </form>
