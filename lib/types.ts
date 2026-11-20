@@ -61,3 +61,19 @@ export interface KanbanColumn {
   color: string;
   description: string;
 }
+
+export interface ProjectMember {
+  user_id: string;
+  email: string;
+  role: 'developer' | 'viewer';
+  created_at: string;
+}
+
+export interface BoardSnapshot {
+  schemaVersion: number;
+  columns: KanbanColumn[];
+  cards: KanbanCard[];
+  history: CardHistoryItem[];
+  comments: CardComment[];
+  [key: string]: unknown;
+}

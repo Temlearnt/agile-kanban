@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, MailPlus, Shield, Trash2, UsersRound } from 'lucide-react';
@@ -21,7 +21,7 @@ export default function ProjectMembersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const load = async (key: string) => {
+  const load = useCallback(async (key: string) => {
     if (!neon || !isNeonConfigured) { setError('Neon belum dikonfigurasi.'); setLoading(false); return; }
     const { data: { session } } = await neon.auth.getSession();
     if (!session) { router.replace('/login'); return; }
@@ -32,14 +32,17 @@ export default function ProjectMembersPage() {
     if (!response.ok) setError(result.error || 'Gagal memuat anggota proyek.');
     else { setProjectName(result.project.name); setMembers(result.members); }
     setLoading(false);
-  };
+  }, [router]);
 
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('project') || '';
-    setProjectKey(key);
-    if (!key) { setError('Project key tidak ditemukan.'); setLoading(false); return; }
-    void load(key);
-  }, []);
+    const timer = window.setTimeout(() => {
+      const key = new URLSearchParams(window.location.search).get('project') || '';
+      setProjectKey(key);
+      if (!key) { setError('Project key tidak ditemukan.'); setLoading(false); return; }
+      void load(key);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   const invite = async (event: FormEvent) => {
     event.preventDefault();

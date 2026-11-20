@@ -1,7 +1,8 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
+import { normalizeBoardSnapshot } from '../../../lib/board-schema';
 
-type Snapshot = { columns: unknown[]; cards: unknown[]; history: unknown[]; comments: unknown[] };
+type Snapshot = { schemaVersion?: number; columns: unknown[]; cards: unknown[]; history: unknown[]; comments: unknown[] };
 type Release = { major: number; minor: number; patch: number; revision: number };
 
 function completedCardIds(snapshot: Partial<Snapshot> | null | undefined) {
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
   if (!project) return json({ project: null });
   const [member] = await sql`SELECT role FROM flowboard_project_members WHERE owner_id = ${project.owner_id} AND project_key = ${key} AND (user_id = ${result.auth.userId} OR LOWER(email) = LOWER(${result.auth.email}))`;
   if (project.owner_id !== result.auth.userId && !member) return json({ error: 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, 404);
-  return json({ project: { ...project, role: project.owner_id === result.auth.userId ? 'admin' : member?.role || 'viewer' } });
+  return json({ project: { ...project, data: normalizeBoardSnapshot(project.data), role: project.owner_id === result.auth.userId ? 'admin' : member?.role || 'viewer' } });
 }
 
 export async function PUT(request: Request) {
@@ -79,19 +80,20 @@ export async function PUT(request: Request) {
     const [member] = await sql`SELECT role FROM flowboard_project_members WHERE owner_id = ${current.owner_id} AND project_key = ${key} AND (user_id = ${result.auth.userId} OR LOWER(email) = LOWER(${result.auth.email}))`;
     if (member?.role !== 'developer') return json({ error: 'Role Viewer hanya memiliki akses baca.' }, 403);
   }
+  const normalizedSnapshot = normalizeBoardSnapshot(snapshot);
   if (revision === 0) {
     try {
-      const completedCount = completedCardIds(snapshot).size;
+      const completedCount = completedCardIds(normalizedSnapshot).size;
       const release = releaseAfterCompletions({ major: 1, minor: 0, patch: 0, revision: 0 }, completedCount);
-      const [created] = await sql`INSERT INTO flowboard_projects (owner_id, project_key, name, data, release_major, release_minor, release_patch, release_revision) VALUES (${result.auth.userId}, ${key}, ${typeof body.name === 'string' ? body.name.slice(0, 120) : 'Proyek baru'}, ${JSON.stringify(snapshot)}::jsonb, ${release.major}, ${release.minor}, ${release.patch}, ${release.revision}) RETURNING revision, release_major, release_minor, release_patch, release_revision`;
+      const [created] = await sql`INSERT INTO flowboard_projects (owner_id, project_key, name, data, release_major, release_minor, release_patch, release_revision) VALUES (${result.auth.userId}, ${key}, ${typeof body.name === 'string' ? body.name.slice(0, 120) : 'Proyek baru'}, ${JSON.stringify(normalizedSnapshot)}::jsonb, ${release.major}, ${release.minor}, ${release.patch}, ${release.revision}) RETURNING revision, release_major, release_minor, release_patch, release_revision`;
       return json({ revision: created.revision, release: releaseFromRow(created), releasesCreated: completedCount }, 201);
     } catch (error) { if ((error as { code?: string }).code === '23505') return json({ error: 'Board sudah dibuat di sesi lain. Muat ulang halaman.' }, 409); throw error; }
   }
   const previousDoneIds = completedCardIds(current.data as Partial<Snapshot> | null);
-  const nextDoneIds = completedCardIds(snapshot);
+  const nextDoneIds = completedCardIds(normalizedSnapshot);
   const completedCount = [...nextDoneIds].filter((id) => !previousDoneIds.has(id)).length;
   const release = releaseAfterCompletions(releaseFromRow(current), completedCount);
-  const updated = await sql`UPDATE flowboard_projects SET data = ${JSON.stringify(snapshot)}::jsonb, revision = revision + 1, release_major = ${release.major}, release_minor = ${release.minor}, release_patch = ${release.patch}, release_revision = ${release.revision}, updated_at = NOW() WHERE project_key = ${key} AND revision = ${revision} RETURNING revision, release_major, release_minor, release_patch, release_revision`;
+  const updated = await sql`UPDATE flowboard_projects SET data = ${JSON.stringify(normalizedSnapshot)}::jsonb, revision = revision + 1, release_major = ${release.major}, release_minor = ${release.minor}, release_patch = ${release.patch}, release_revision = ${release.revision}, updated_at = NOW() WHERE project_key = ${key} AND revision = ${revision} RETURNING revision, release_major, release_minor, release_patch, release_revision`;
   if (!updated[0]) return json({ error: 'Konflik revision. Muat ulang board untuk mengambil perubahan terbaru.' }, 409);
   return json({ revision: updated[0].revision, release: releaseFromRow(updated[0]), releasesCreated: completedCount });
 }

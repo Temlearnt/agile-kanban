@@ -40,7 +40,9 @@ export function NewCardModal({
   const [newSubtask, setNewSubtask] = useState('');
 
   useEffect(() => {
-    if (isOpen) setColumnId(defaultColumnId);
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => setColumnId(defaultColumnId), 0);
+    return () => window.clearTimeout(timer);
   }, [defaultColumnId, isOpen]);
 
   const handleAddSubtask = () => {

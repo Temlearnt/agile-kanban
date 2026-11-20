@@ -1,9 +1,9 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BarChart3, Check, CircleCheck, CircleDashed, FolderKanban, Layers, Loader2, LogOut, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { ArrowRight, BarChart3, Check, CircleDashed, FolderKanban, Layers, Loader2, LogOut, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
@@ -34,7 +34,7 @@ export default function DashboardPage() {
   const [editingProjectName, setEditingProjectName] = useState('');
   const [savingProjectKey, setSavingProjectKey] = useState<string | null>(null);
 
-  const loadProjects = async () => {
+  const loadProjects = useCallback(async () => {
     if (!neon || !isNeonConfigured) {
       setError('Neon belum dikonfigurasi. Isi NEXT_PUBLIC_NEON_URL.');
       setLoading(false); return;
@@ -48,9 +48,12 @@ export default function DashboardPage() {
       setError(result.error || 'Gagal memuat proyek.');
     } else { setProjects(result.projects || []); setError(''); }
     setLoading(false);
-  };
+  }, [router]);
 
-  useEffect(() => { void loadProjects(); }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void loadProjects(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProjects]);
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
