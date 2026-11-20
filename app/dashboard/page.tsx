@@ -43,7 +43,7 @@ export default function DashboardPage() {
     if (sessionError || !session) { router.replace('/login'); return; }
     setEmail(session.user.email || '');
     const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
-    const result = await response.json();
+    const result = await response.json().catch(() => ({ error: `Server mengembalikan respons tidak valid (HTTP ${response.status}).` }));
     if (!response.ok) {
       setError(result.error || 'Gagal memuat proyek.');
     } else { setProjects(result.projects || []); setError(''); }
