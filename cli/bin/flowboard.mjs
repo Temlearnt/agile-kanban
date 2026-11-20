@@ -10,7 +10,7 @@ import path from 'node:path';
 const appDir = path.join(homedir(), '.flowboard');
 const authPath = path.join(appDir, 'auth.json');
 const siteUrl = (process.env.FLOWBOARD_SITE_URL || 'https://agilekanban.vercel.app').replace(/\/+$/, '');
-const cliVersion = '0.1.0';
+const cliVersion = '0.1.1';
 const githubRepo = 'Temlearnt/agile-kanban';
 const projectPath = path.join(process.cwd(), '.kanban', 'project.json');
 const backlogPath = path.join(process.cwd(), '.kanban', 'backlog.json');
@@ -22,6 +22,37 @@ function prompt(question) {
     rl.close();
     resolve(answer.trim());
   }));
+}
+
+const isInteractive = stdin.isTTY && stdout.isTTY;
+const ansi = (code, value) => isInteractive ? `\u001b[${code}m${value}\u001b[0m` : value;
+const color = {
+  title: (value) => ansi('1;36', value),
+  muted: (value) => ansi('90', value),
+  success: (value) => ansi('32', value),
+  warning: (value) => ansi('33', value),
+};
+
+function showHeader(title, subtitle = '') {
+  console.log(`\n${color.title(`FlowBoard · ${title}`)}`);
+  if (subtitle) console.log(color.muted(subtitle));
+  console.log(color.muted('─'.repeat(48)));
+}
+
+function showChoices(choices) {
+  for (const [key, label] of choices) console.log(`  ${color.title(key)}  ${label}`);
+}
+
+async function choose(question, validChoices) {
+  while (true) {
+    const answer = await prompt(question);
+    if (validChoices.includes(answer)) return answer;
+    console.log(color.warning(`Pilihan tidak tersedia. Masukkan ${validChoices.join(', ')}.`));
+  }
+}
+
+async function pause() {
+  if (isInteractive) await prompt(color.muted('Tekan Enter untuk kembali... '));
 }
 
 function promptSecret(question) {
@@ -119,6 +150,7 @@ async function printStatus(auth = null, project = null) {
   if (auth) {
     const { project: remote } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
     console.log(`Revision server: ${remote?.revision ?? 'belum dibuat'}`);
+    if (remote) console.log(`Rilis: v${remote.release_major ?? 1}.${remote.release_minor ?? 0}.${remote.release_patch ?? 0} (revisi ${remote.release_revision ?? 0})`);
     if (remote && snapshot?.revision !== remote.revision) console.log('Status: server berubah; pull dulu untuk melihat revision terbaru.');
     else if (remote) console.log('Status: revision lokal dan server sama.');
   }
@@ -136,7 +168,8 @@ async function watchStatus() {
       const { project: remote } = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
       const snapshot = await readJson(backlogPath);
       const now = new Date().toLocaleTimeString();
-      console.log(`[${now}] Server: ${remote?.revision ?? 'belum dibuat'} | Lokal: ${snapshot?.revision ?? 'belum ada snapshot'}`);
+      const release = remote ? ` | Rilis: v${remote.release_major ?? 1}.${remote.release_minor ?? 0}.${remote.release_patch ?? 0} #${remote.release_revision ?? 0}` : '';
+      console.log(`[${now}] Server: ${remote?.revision ?? 'belum dibuat'} | Lokal: ${snapshot?.revision ?? 'belum ada snapshot'}${release}`);
       await new Promise((resolve) => setTimeout(resolve, 3000));
     }
   } finally {
@@ -152,19 +185,20 @@ async function listProjects(auth) {
 async function chooseProject(auth) {
   const projects = await listProjects(auth);
   if (!projects.length) {
-    console.log('Belum ada project yang bisa diakses akun ini. Buat project dari website FlowBoard terlebih dahulu.');
+    console.log(color.warning('Belum ada project yang bisa diakses. Buat project di FlowBoard, lalu coba lagi.'));
     return null;
   }
-  console.log('\nProject yang bisa diakses:');
+  showHeader('Pilih project', 'Pilih project yang ingin ditautkan ke folder ini.');
   projects.forEach((project, index) => {
-    console.log(`  ${index + 1}. ${project.name} (${project.project_key}) — revision ${project.revision} — ${project.role}`);
+    console.log(`  ${color.title(String(index + 1))}  ${project.name}`);
+    console.log(`     ${color.muted(`${project.project_key} · revision ${project.revision} · ${project.role}`)}`);
   });
-  const choice = Number(await prompt('Pilih nomor project (0 untuk kembali): '));
-  if (choice === 0) return null;
-  if (!Number.isInteger(choice) || choice < 1 || choice > projects.length) throw new Error('Nomor project tidak valid.');
-  const selected = projects[choice - 1];
+  console.log(`  ${color.title('0')}  Kembali`);
+  const answer = await choose('Nomor pilihan: ', ['0', ...projects.map((_, index) => String(index + 1))]);
+  if (answer === '0') return null;
+  const selected = projects[Number(answer) - 1];
   await writeJson(projectPath, { key: selected.project_key, name: selected.name });
-  console.log(`Project '${selected.name}' ditautkan ke folder ini.`);
+  console.log(color.success(`Project '${selected.name}' ditautkan ke folder ini.`));
   return selected;
 }
 
@@ -177,67 +211,72 @@ async function projectMenu(auth) {
       console.log(`Project '${localProject.key}' tidak ditemukan atau tidak dapat diakses.`);
       return;
     }
-    console.log(`\nProject: ${project.name} (${project.project_key})`);
-    console.log(`Revision server: ${project.revision} | Revision lokal: ${(await readJson(backlogPath))?.revision ?? 'belum ada'}`);
-    console.log('  1. Pantau revision real-time');
-    console.log('  2. Pull backlog');
-    console.log('  3. Push backlog');
-    console.log('  4. Pilih project lain');
-    console.log('  0. Kembali ke menu utama');
-    const choice = await prompt('Pilihan: ');
+    const localRevision = (await readJson(backlogPath))?.revision ?? 'belum ada';
+    showHeader(project.name, `${project.project_key} · server r${project.revision} · lokal r${localRevision}`);
+    showChoices([
+      ['1', 'Tarik backlog dari server (pull)'],
+      ['2', 'Kirim backlog lokal ke server (push)'],
+      ['3', 'Pantau perubahan revision'],
+      ['4', 'Ganti project yang ditautkan'],
+      ['0', 'Kembali'],
+    ]);
+    const choice = await choose('Pilihan: ', ['0', '1', '2', '3', '4']);
     if (choice === '0') return;
     if (choice === '4') {
       const next = await chooseProject(auth);
       if (!next) continue;
       continue;
     }
-    const selectedCommand = { '1': 'watch', '2': 'pull', '3': 'push' }[choice];
-    if (!selectedCommand) {
-      console.log('Pilihan tidak dikenal. Pilih 0–4.');
-      continue;
-    }
+    const selectedCommand = { '1': 'pull', '2': 'push', '3': 'watch' }[choice];
     command = selectedCommand;
     args = [];
-    await executeSelectedCommand();
     process.exitCode = 0;
+    await executeSelectedCommand();
+    if (selectedCommand !== 'watch') await pause();
   }
 }
 
 async function showMenu() {
   const auth = await requireAuth();
   while (true) {
-    console.log('\n================================');
-    console.log('       Welcome to FlowBoard');
-    console.log('================================');
-    console.log('  1. Cek daftar project');
-    console.log('  2. Link project ke folder ini');
-    console.log('  3. Logout');
-    console.log('  0. Keluar');
-    const choice = await prompt('Pilihan: ');
+    const linked = await readJson(projectPath);
+    showHeader('Menu utama', linked?.name
+      ? `Folder ini terhubung ke ${linked.name} (${linked.key}).`
+      : `Folder aktif: ${process.cwd()}`);
+    showChoices([
+      ['1', 'Lihat project yang tersedia'],
+      ['2', 'Tautkan project ke folder ini'],
+      ...(linked?.key ? [['3', 'Kelola project yang tertaut']] : []),
+      ['L', 'Logout'],
+      ['0', 'Keluar dari CLI'],
+    ]);
+    const available = linked?.key ? ['0', '1', '2', '3', 'L', 'l'] : ['0', '1', '2', 'L', 'l'];
+    const choice = (await choose('Pilihan: ', available)).toUpperCase();
     if (choice === '0') return;
     if (choice === '1') {
       const projects = await listProjects(auth);
       if (!projects.length) {
-        console.log('Belum ada project yang bisa diakses akun ini.');
+        console.log(color.warning('Belum ada project yang bisa diakses. Buat project di FlowBoard, lalu coba lagi.'));
       } else {
-        console.log('\nProject yang bisa diakses:');
-        projects.forEach((project, index) => console.log(`  ${index + 1}. ${project.name} (${project.project_key}) | revision ${project.revision} | ${project.role}`));
+        showHeader('Project tersedia');
+        projects.forEach((project) => console.log(`  ${color.title(project.name)}\n  ${color.muted(`${project.project_key} · revision ${project.revision} · ${project.role}`)}`));
       }
+      await pause();
     } else if (choice === '2') {
       const selected = await chooseProject(auth);
       if (selected) await projectMenu(auth);
-    } else if (choice === '3') {
+    } else if (choice === '3' && linked?.key) {
+      await projectMenu(auth);
+    } else if (choice === 'L') {
       command = 'logout';
       await executeSelectedCommand();
       return;
-    } else {
-      console.log('Pilihan tidak dikenal. Pilih 0–3.');
     }
   }
 }
 
 function fail(message) {
-  console.error(`FlowBoard: ${message}`);
+  console.error(`${ansi('31;1', 'FlowBoard · error')}: ${message}`);
   process.exitCode = 1;
 }
 
@@ -292,7 +331,7 @@ try {
     if (!response.ok || !result.session) throw new Error(result.error || `Login gagal (${response.status}).`);
     await mkdir(appDir, { recursive: true });
     await writeJson(authPath, { siteUrl, session: result.session });
-    console.log(`Login berhasil sebagai ${result.user?.email || email}.`);
+    console.log(color.success(`Login berhasil sebagai ${result.user?.email || email}.`));
     await showMenu();
   } else if (command === 'logout') {
     const auth = await readJson(authPath);
@@ -373,10 +412,9 @@ try {
     if (auth?.session?.access_token) {
       await showMenu();
     } else {
-      console.log('\nWelcome to FlowBoard');
-      console.log('  1. Login');
-      console.log('  0. Keluar');
-      if (await prompt('Pilihan: ') === '1') {
+      showHeader('Selamat datang', 'Login untuk mengelola backlog FlowBoard dari folder proyek ini.');
+      showChoices([['1', 'Login ke FlowBoard'], ['0', 'Keluar dari CLI']]);
+      if (await choose('Pilihan: ', ['0', '1']) === '1') {
         command = 'login';
         await executeSelectedCommand();
       }

@@ -20,7 +20,7 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 - CLI berkomunikasi dengan backend website; service role key tidak diperlukan di CLI.
 - File konfigurasi koneksi dan sesi login disimpan lokal di komputer pengguna.
 
-Untuk menjalankan CLI diperlukan Node.js. `flowboard` tanpa argumen menampilkan menu login jika belum masuk. Setelah login, CLI langsung membuka menu utama untuk cek daftar project, menautkan project terpilih ke folder, atau logout. Saat project ditautkan, menu project menampilkan revision lokal dan server serta menyediakan pemantauan revision server yang diperbarui setiap 3 detik (tekan Ctrl+C untuk berhenti).
+Untuk menjalankan CLI diperlukan Node.js. `flowboard` tanpa argumen menampilkan menu login jika belum masuk. Setelah login, menu utama menunjukkan folder aktif dan project yang tertaut, serta menyediakan pilihan untuk melihat project, menautkan project, mengelola project tertaut, logout, atau keluar. Menu project menampilkan revision lokal dan server, lalu menyediakan pull, push, pemantauan revision server setiap 3 detik, dan pergantian project. Tekan Ctrl+C untuk menghentikan pemantauan. Menu interaktif menggunakan warna saat dijalankan di terminal.
 
 Push memakai revision yang terakhir di-pull. Jika pengguna lain lebih dulu push, server menolak push lama dengan konflik revision (HTTP 409); snapshot lokal tetap tersimpan. Periksa status, cadangkan edit lokal bila perlu, lalu pull perubahan server sebelum menggabungkan dan push lagi.
 

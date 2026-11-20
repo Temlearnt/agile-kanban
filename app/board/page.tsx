@@ -47,6 +47,8 @@ export default function BoardPage() {
   const [userName, setUserName] = useState('Pengguna');
   const [projectName, setProjectName] = useState('Proyek');
   const [projectKey, setProjectKey] = useState('default');
+  const [releaseVersion, setReleaseVersion] = useState('1.0.0');
+  const [releaseRevision, setReleaseRevision] = useState(0);
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAppLoading, setIsAppLoading] = useState(true);
@@ -99,6 +101,9 @@ export default function BoardPage() {
           comments: Array.isArray(data.data?.comments) ? data.data.comments : [],
         };
         setProjectName(data.name || 'Proyek');
+        const initialReleaseVersion = `${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`;
+        setReleaseVersion(initialReleaseVersion);
+        setReleaseRevision(data.release_revision ?? 0);
         setUserRole(data.role || 'viewer');
         boardRef.current = nextBoard;
         revisionRef.current = data.revision;
@@ -164,6 +169,12 @@ export default function BoardPage() {
         return;
       }
       revisionRef.current = result.revision;
+      if (result.release) {
+        const version = `${result.release.major}.${result.release.minor}.${result.release.patch}`;
+        setReleaseVersion(version);
+        setReleaseRevision(result.release.revision);
+        if (result.releasesCreated > 0) addToast('success', 'Task selesai di-deploy', `Versi proyek sekarang v${version} · revisi ${result.release.revision}.`);
+      }
       setSyncMessage(`Tersinkron · revision ${result.revision}`);
     }).catch((error: unknown) => {
       setSyncMessage(error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
@@ -595,9 +606,7 @@ export default function BoardPage() {
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
               Proyek Aktif
             </span>
-            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-              {projectName}
-            </p>
+            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{projectName}</p><p className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{releaseRevision > 0 ? `v${releaseVersion} · rilis #${releaseRevision}` : 'Belum deploy · v1.0.0'}</p>
             <Link href="/dashboard" className="text-[11px] text-indigo-600 mt-0.5 inline-block">Semua proyek</Link>
           </div>
 
@@ -684,9 +693,7 @@ export default function BoardPage() {
             <div>
               <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 {projectName}
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  {cards.length} kartu
-                </span>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{cards.length} kartu</span><span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">{releaseRevision > 0 ? `v${releaseVersion} · rilis #${releaseRevision}` : 'Belum deploy · v1.0.0'}</span>
               </h1>
               <p className="text-[11px] text-slate-400 hidden sm:block">
                 {projectName} &bull; {syncMessage || 'Menghubungkan ke backend...'}

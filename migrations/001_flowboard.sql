@@ -4,6 +4,10 @@ CREATE TABLE IF NOT EXISTS flowboard_projects (
   name varchar(120) NOT NULL,
   data jsonb NOT NULL DEFAULT '{}'::jsonb,
   revision integer NOT NULL DEFAULT 1,
+  release_major integer NOT NULL DEFAULT 1 CHECK (release_major >= 0),
+  release_minor integer NOT NULL DEFAULT 0 CHECK (release_minor >= 0),
+  release_patch integer NOT NULL DEFAULT 0 CHECK (release_patch >= 0),
+  release_revision integer NOT NULL DEFAULT 0 CHECK (release_revision >= 0),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
