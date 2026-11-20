@@ -1,6 +1,7 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { normalizeBoardSnapshot } from '../../../lib/board-schema';
+import { getAccountRole } from '../../../lib/account-role';
 
 type Snapshot = { schemaVersion?: number; columns: unknown[]; cards: unknown[]; history: unknown[]; comments: unknown[] };
 type Release = { major: number; minor: number; patch: number; revision: number };
@@ -55,11 +56,14 @@ export async function GET(request: Request) {
   const result = await authenticate(request);
   if ('response' in result) return result.response;
   if (!sql) return databaseUnavailable();
+  let accountRole: Awaited<ReturnType<typeof getAccountRole>>;
+  try { accountRole = await getAccountRole(result.auth); } catch { return json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql.' }, 503); }
   const [project] = await sql`SELECT owner_id, project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at FROM flowboard_projects WHERE project_key = ${key}`;
   if (!project) return json({ project: null });
-  const [member] = await sql`SELECT role FROM flowboard_project_members WHERE owner_id = ${project.owner_id} AND project_key = ${key} AND (user_id = ${result.auth.userId} OR LOWER(email) = LOWER(${result.auth.email}))`;
-  if (project.owner_id !== result.auth.userId && !member) return json({ error: 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, 404);
-  return json({ project: { ...project, data: normalizeBoardSnapshot(project.data), role: project.owner_id === result.auth.userId ? 'admin' : member?.role || 'viewer' } });
+  const [member] = accountRole === 'superadmin' || project.owner_id === result.auth.userId ? [] : await sql`SELECT role FROM flowboard_project_members WHERE owner_id = ${project.owner_id} AND project_key = ${key} AND (user_id = ${result.auth.userId} OR LOWER(email) = LOWER(${result.auth.email}))`;
+  if (accountRole !== 'superadmin' && project.owner_id !== result.auth.userId && !member) return json({ error: 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, 404);
+  const projectRole = accountRole === 'superadmin' ? 'superadmin' : project.owner_id === result.auth.userId ? accountRole : accountRole === 'viewer' ? 'viewer' : member?.role || 'viewer';
+  return json({ project: { ...project, data: normalizeBoardSnapshot(project.data), role: projectRole } });
 }
 
 export async function PUT(request: Request) {
@@ -68,6 +72,8 @@ export async function PUT(request: Request) {
   const result = await authenticate(request);
   if ('response' in result) return result.response;
   if (!sql) return databaseUnavailable();
+  let accountRole: Awaited<ReturnType<typeof getAccountRole>>;
+  try { accountRole = await getAccountRole(result.auth); } catch { return json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql.' }, 503); }
   if (Number(request.headers.get('content-length') || 0) > 1_000_000) return json({ error: 'Snapshot melebihi batas 1 MB.' }, 413);
   let body: { data?: Snapshot; expectedRevision?: number; name?: string };
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON yang valid.' }, 400); }
@@ -76,12 +82,14 @@ export async function PUT(request: Request) {
   if (!snapshot || !['columns', 'cards', 'history', 'comments'].every((k) => Array.isArray(snapshot[k as keyof Snapshot])) || !Number.isSafeInteger(revision) || (revision as number) < 0) return json({ error: 'Format snapshot atau revision tidak valid.' }, 400);
   const [current] = await sql`SELECT owner_id, revision, data, release_major, release_minor, release_patch, release_revision FROM flowboard_projects WHERE project_key = ${key}`;
   if ((revision !== 0 && !current) || (revision === 0 && current)) return json({ error: current ? 'Board sudah ada. Muat ulang halaman.' : 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, current ? 409 : 404);
-  if (current && current.owner_id !== result.auth.userId) {
+  if (current && current.owner_id !== result.auth.userId && accountRole !== 'superadmin') {
     const [member] = await sql`SELECT role FROM flowboard_project_members WHERE owner_id = ${current.owner_id} AND project_key = ${key} AND (user_id = ${result.auth.userId} OR LOWER(email) = LOWER(${result.auth.email}))`;
-    if (member?.role !== 'developer') return json({ error: 'Role Viewer hanya memiliki akses baca.' }, 403);
+    if (accountRole === 'viewer' || member?.role !== 'developer') return json({ error: 'Role Viewer hanya memiliki akses baca.' }, 403);
   }
   const normalizedSnapshot = normalizeBoardSnapshot(snapshot);
-  if (revision === 0) {
+  if (revision === 0 && accountRole !== 'admin' && accountRole !== 'superadmin') return json({ error: 'Hanya Admin yang dapat memulai proyek baru.' }, 403);
+  if (current?.owner_id === result.auth.userId && accountRole === 'viewer') return json({ error: 'Role Viewer hanya memiliki akses baca.' }, 403);
+    if (revision === 0) {
     try {
       const completedCount = completedCardIds(normalizedSnapshot).size;
       const release = releaseAfterCompletions({ major: 1, minor: 0, patch: 0, revision: 0 }, completedCount);

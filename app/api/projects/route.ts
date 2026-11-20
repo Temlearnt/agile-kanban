@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { BOARD_SCHEMA_VERSION, normalizeBoardSnapshot } from '../../../lib/board-schema';
+import { getAccountRole } from '../../../lib/account-role';
 
 
 function isMissingReleaseColumns(error: unknown) {
@@ -32,7 +33,10 @@ async function auth(request: Request) {
 export async function GET(request: Request) {
   const a = await auth(request); if ('response' in a) return a.response;
   try {
-    const rows = await sql!`SELECT p.owner_id, p.project_key, p.name, p.data, p.revision, p.release_major, p.release_minor, p.release_patch, p.release_revision, p.updated_at, CASE WHEN p.owner_id = ${a.userId} THEN 'admin' ELSE COALESCE(m.role, 'viewer') END AS role FROM flowboard_projects p LEFT JOIN flowboard_project_members m ON m.owner_id = p.owner_id AND m.project_key = p.project_key AND (m.user_id = ${a.userId} OR LOWER(m.email) = LOWER(${a.email})) WHERE p.owner_id = ${a.userId} OR m.user_id = ${a.userId} OR LOWER(m.email) = LOWER(${a.email}) ORDER BY p.updated_at DESC`;
+    const accountRole = await getAccountRole({ userId: a.userId, email: a.email });
+    const rows = accountRole === 'superadmin'
+      ? await sql!`SELECT p.owner_id, p.project_key, p.name, p.data, p.revision, p.release_major, p.release_minor, p.release_patch, p.release_revision, p.updated_at, 'superadmin' AS role FROM flowboard_projects p ORDER BY p.updated_at DESC`
+      : await sql!`SELECT p.owner_id, p.project_key, p.name, p.data, p.revision, p.release_major, p.release_minor, p.release_patch, p.release_revision, p.updated_at, CASE WHEN p.owner_id = ${a.userId} THEN ${accountRole} ELSE COALESCE(m.role, 'viewer') END AS role FROM flowboard_projects p LEFT JOIN flowboard_project_members m ON m.owner_id = p.owner_id AND m.project_key = p.project_key AND (m.user_id = ${a.userId} OR LOWER(m.email) = LOWER(${a.email})) WHERE p.owner_id = ${a.userId} OR m.user_id = ${a.userId} OR LOWER(m.email) = LOWER(${a.email}) ORDER BY p.updated_at DESC`;
     const projects = rows.map((project) => ({ ...project, data: normalizeBoardSnapshot(project.data) }));
     return json({ projects });
   } catch (error) {
@@ -42,6 +46,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const a = await auth(request); if ('response' in a) return a.response;
+  try { const role = await getAccountRole({ userId: a.userId, email: a.email }); if (role !== 'admin' && role !== 'superadmin') return json({ error: 'Hanya akun Admin yang dapat membuat proyek.' }, 403); }
+  catch { return json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql di Neon SQL Editor.' }, 503); }
   let body: { name?: unknown }; try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
   if (!name) return json({ error: 'Nama proyek wajib diisi.' }, 400);
@@ -58,11 +64,16 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const a = await auth(request); if ('response' in a) return a.response;
+  let accountRole: Awaited<ReturnType<typeof getAccountRole>>;
+  try { accountRole = await getAccountRole({ userId: a.userId, email: a.email }); }
+  catch { return json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql di Neon SQL Editor.' }, 503); }
   let body: { projectKey?: unknown; name?: unknown }; try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const key = typeof body.projectKey === 'string' ? body.projectKey : '', name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(key) || !name) return json({ error: 'Project key atau nama tidak valid.' }, 400);
   try {
-    const rows = await sql!`UPDATE flowboard_projects SET name = ${name}, updated_at = NOW() WHERE project_key = ${key} AND owner_id = ${a.userId} RETURNING project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at`;
+    const rows = accountRole === 'superadmin'
+      ? await sql!`UPDATE flowboard_projects SET name = ${name}, updated_at = NOW() WHERE project_key = ${key} RETURNING project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at`
+      : await sql!`UPDATE flowboard_projects SET name = ${name}, updated_at = NOW() WHERE project_key = ${key} AND owner_id = ${a.userId} AND ${accountRole === 'admin'} RETURNING project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at`;
     if (!rows[0]) return json({ error: 'Proyek tidak ditemukan atau Anda bukan pemilik.' }, 404);
     return json({ project: rows[0] });
   } catch (error) {
@@ -72,11 +83,16 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const a = await auth(request); if ('response' in a) return a.response;
+  let accountRole: Awaited<ReturnType<typeof getAccountRole>>;
+  try { accountRole = await getAccountRole({ userId: a.userId, email: a.email }); }
+  catch { return json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql di Neon SQL Editor.' }, 503); }
   let body: { projectKey?: unknown }; try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const key = typeof body.projectKey === 'string' ? body.projectKey : '';
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(key)) return json({ error: 'Project key tidak valid.' }, 400);
   try {
-    const rows = await sql!`DELETE FROM flowboard_projects WHERE project_key = ${key} AND owner_id = ${a.userId} RETURNING project_key`;
+    const rows = accountRole === 'superadmin'
+      ? await sql!`DELETE FROM flowboard_projects WHERE project_key = ${key} RETURNING project_key`
+      : await sql!`DELETE FROM flowboard_projects WHERE project_key = ${key} AND owner_id = ${a.userId} AND ${accountRole === 'admin'} RETURNING project_key`;
     if (!rows[0]) return json({ error: 'Proyek tidak ditemukan atau Anda bukan pemilik.' }, 404);
     return json({ ok: true });
   } catch (error) {

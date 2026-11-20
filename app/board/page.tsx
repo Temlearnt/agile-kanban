@@ -741,7 +741,7 @@ export default function BoardPage() {
               ))}
             </select>
 
-            {userRole === 'admin' && <Link
+            {(userRole === 'admin' || userRole === 'superadmin') && <Link
               href={`/project-members?project=${encodeURIComponent(projectKey)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
             ><UsersRound className="h-3.5 w-3.5" /><span className="hidden sm:inline">Anggota</span></Link>}

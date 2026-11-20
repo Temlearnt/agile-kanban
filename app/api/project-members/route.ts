@@ -1,5 +1,6 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
+import { getAccountRole } from '../../../lib/account-role';
 
 async function owned(request: Request, key: string) {
   const result = await authenticate(request);
@@ -7,7 +8,11 @@ async function owned(request: Request, key: string) {
   if (!sql) return { response: databaseUnavailable() };
   const [project] = await sql`SELECT owner_id, project_key, name FROM flowboard_projects WHERE project_key = ${key}`;
   if (!project) return { response: json({ error: 'Proyek tidak ditemukan.' }, 404) };
-  if (project.owner_id !== result.auth.userId) return { response: json({ error: 'Hanya pemilik proyek yang dapat mengelola anggota.' }, 403) };
+  try {
+    const role = await getAccountRole(result.auth);
+    if (project.owner_id !== result.auth.userId && role !== 'superadmin') return { response: json({ error: 'Hanya pemilik proyek atau superadmin yang dapat mengelola anggota.' }, 403) };
+    if (project.owner_id === result.auth.userId && role !== 'admin' && role !== 'superadmin') return { response: json({ error: 'Role akun tidak dapat mengelola anggota proyek.' }, 403) };
+  } catch { return { response: json({ error: 'Role akun belum tersedia. Jalankan migrations/003_account_roles.sql.' }, 503) }; }
   return { auth: result.auth, project };
 }
 
