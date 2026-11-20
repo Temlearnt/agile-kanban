@@ -1,6 +1,6 @@
 # FlowBoard
 
-FlowBoard adalah website Kanban untuk menyusun backlog dan berkolaborasi dalam pengerjaan proyek. Neon menangani autentikasi dan menyimpan data aplikasi. Backlog dapat disinkronkan dengan folder proyek lokal melalui CLI
+FlowBoard adalah website Kanban untuk menyusun backlog dan berkolaborasi dalam pengerjaan proyek. Neon menangani autentikasi dan menyimpan data aplikasi. Backlog dapat disinkronkan dengan folder proyek lokal melalui CLI.
 
 ## Gambaran alur kerja
 
