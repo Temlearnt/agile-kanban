@@ -41,7 +41,6 @@ export default function DashboardPage() {
     const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) {
-      if (response.status === 401) { await neon.auth.signOut(); router.replace('/login'); return; }
       setError(result.error || 'Gagal memuat proyek.');
     } else { setProjects(result.projects || []); setError(''); }
     setLoading(false);

@@ -86,7 +86,6 @@ export default function BoardPage() {
       if (cancelled) return;
       const result = await response.json();
       if (!response.ok) {
-        if (response.status === 401) { await neon.auth.signOut(); router.replace('/login'); return; }
         setSyncMessage(result.error || 'Gagal memuat proyek.');
       } else if (!result.project) {
         setSyncMessage('Proyek tidak ditemukan di akun ini.');

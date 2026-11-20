@@ -44,7 +44,11 @@ export async function authenticate(request: Request): Promise<{ auth: ApiAuth } 
         email: typeof payload.email === 'string' ? payload.email : '',
       },
     };
-  } catch {
+  } catch (cause) {
+    console.error('[api-auth] Neon JWT verification failed', {
+      errorName: cause instanceof Error ? cause.name : 'UnknownError',
+      errorMessage: cause instanceof Error ? cause.message : 'Unknown error',
+    });
     return { response: json({ error: 'Sesi tidak valid atau sudah kedaluwarsa.' }, 401) };
   }
 }
