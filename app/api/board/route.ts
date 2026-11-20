@@ -37,11 +37,11 @@ function releaseAfterCompletions(current: Release, count: number): Release {
   return { major, minor, patch, revision: current.revision + count };
 }
 
-const releaseFromRow = (row: { release_major: number; release_minor: number; release_patch: number; release_revision: number }): Release => ({
-  major: row.release_major,
-  minor: row.release_minor,
-  patch: row.release_patch,
-  revision: row.release_revision,
+const releaseFromRow = (row: Record<string, unknown>): Release => ({
+  major: Number(row.release_major),
+  minor: Number(row.release_minor),
+  patch: Number(row.release_patch),
+  revision: Number(row.release_revision),
 });
 const projectKey = (request: Request) => {
   const key = new URL(request.url).searchParams.get('project') || 'default';
