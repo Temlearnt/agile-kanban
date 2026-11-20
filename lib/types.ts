@@ -54,6 +54,14 @@ export interface KanbanCard {
   updatedAt: string;
 }
 
+export interface CardBugReport {
+  cardId: string;
+  description: string;
+  imageDataUrl: string | null;
+  reporterEmail: string;
+  updatedAt: string;
+}
+
 export interface KanbanColumn {
   id: string;
   name: string;

@@ -10,6 +10,7 @@ import {
   KanbanColumn,
   CardHistoryItem,
   CardComment,
+  CardBugReport,
   Priority,
   UserRole,
 } from '../../lib/types';
@@ -59,6 +60,7 @@ export default function BoardPage() {
   const [cards, setCards] = useState<KanbanCard[]>([]);
   const [history, setHistory] = useState<CardHistoryItem[]>([]);
   const [comments, setComments] = useState<CardComment[]>([]);
+  const [bugReports, setBugReports] = useState<Record<string, CardBugReport>>({});
 
   const boardRef = useRef({ columns, cards, history, comments });
   const userIdRef = useRef<string | null>(null);
@@ -109,6 +111,11 @@ export default function BoardPage() {
         revisionRef.current = data.revision;
         setColumns(nextBoard.columns); setCards(nextBoard.cards);
         setHistory(nextBoard.history); setComments(nextBoard.comments);
+        const bugResponse = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
+        if (bugResponse.ok) {
+          const bugData = await bugResponse.json();
+          setBugReports(Object.fromEntries((bugData.reports || []).map((report: CardBugReport) => [report.cardId, report])));
+        }
         setSyncMessage(`Tersinkron ? revision ${data.revision}`);
       }
       setLoadingProgress(100); setIsAppLoading(false);
@@ -194,6 +201,33 @@ export default function BoardPage() {
   const saveComments = (newComments: CardComment[]) => {
     setComments(newComments);
     saveBoardPart({ comments: newComments });
+  };
+
+  const saveBugReport = async (cardId: string, description: string, image: File | null) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const form = new FormData();
+    form.set('project', projectKeyRef.current); form.set('cardId', cardId); form.set('description', description);
+    if (image) form.set('image', image);
+    const response = await fetch('/api/card-bugs', { method: 'POST', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: form });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal menyimpan temuan bug.');
+    setBugReports((current) => ({ ...current, [cardId]: body.report }));
+  };
+
+  const clearBugReport = async (cardId: string) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const response = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` } });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal menghapus temuan bug.');
+    setBugReports((current) => { const next = { ...current }; delete next[cardId]; return next; });
+  };
+
+  const loadBugImage = async (cardId: string) => {
+    if (!neon) return null;
+    const response = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
+    if (!response.ok) return null;
+    const body = await response.json();
+    return body.reports?.[0]?.imageDataUrl || null;
   };
 
   const saveColumns = (newCols: KanbanColumn[]) => {
@@ -913,6 +947,7 @@ export default function BoardPage() {
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
                             {card.title}
                           </h3>
+                          {bugReports[card.id] && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-[9px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> Bug ditemukan</span>}
 
                           {/* Card Description Snippet */}
                           {card.description && (
@@ -1033,6 +1068,10 @@ export default function BoardPage() {
         onAddComment={handleAddComment}
         history={history}
         onDeleteCard={handleDeleteCard}
+        bugReport={activeCardModal ? bugReports[activeCardModal.id] || null : null}
+        onSaveBugReport={saveBugReport}
+        onClearBugReport={clearBugReport}
+        onLoadBugImage={loadBugImage}
       />
 
       {/* 2. New Card Modal */}

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { KanbanCard, KanbanColumn, CardComment, CardHistoryItem, UserRole } from '../lib/types';
+import { KanbanCard, KanbanColumn, CardComment, CardHistoryItem, CardBugReport, UserRole } from '../lib/types';
 import { Modal } from './Modal';
 import {
   Calendar,
@@ -32,6 +32,10 @@ interface CardDetailModalProps {
   onAddComment: (cardId: string, text: string) => void;
   history: CardHistoryItem[];
   onDeleteCard: (cardId: string) => void;
+  bugReport: CardBugReport | null;
+  onSaveBugReport: (cardId: string, description: string, image: File | null) => Promise<void>;
+  onClearBugReport: (cardId: string) => Promise<void>;
+  onLoadBugImage: (cardId: string) => Promise<string | null>;
 }
 
 export function CardDetailModal({
@@ -49,10 +53,26 @@ export function CardDetailModal({
   onAddComment,
   history,
   onDeleteCard,
+  bugReport,
+  onSaveBugReport,
+  onClearBugReport,
+  onLoadBugImage,
 }: CardDetailModalProps) {
   const [newChecklistText, setNewChecklistText] = useState('');
   const [newCommentText, setNewCommentText] = useState('');
   const [activeTab, setActiveTab] = useState<'detail' | 'comments' | 'history'>('detail');
+  const [bugDescription, setBugDescription] = useState('');
+  const [bugImage, setBugImage] = useState<File | null>(null);
+  const [bugImageUrl, setBugImageUrl] = useState<string | null>(null);
+  const [bugSaving, setBugSaving] = useState(false);
+  const [bugError, setBugError] = useState('');
+
+  React.useEffect(() => {
+    setBugDescription(bugReport?.description || '');
+    setBugImage(null);
+    setBugImageUrl(null);
+    if (isOpen && card && bugReport) void onLoadBugImage(card.id).then(setBugImageUrl);
+  }, [isOpen, card?.id, bugReport?.updatedAt]);
 
   if (!card) return null;
 
@@ -79,6 +99,14 @@ export function CardDetailModal({
   };
 
   const canEdit = userRole !== 'viewer';
+
+  const submitBug = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBugSaving(true); setBugError('');
+    try { await onSaveBugReport(card.id, bugDescription, bugImage); setBugImage(null); }
+    catch (error) { setBugError(error instanceof Error ? error.message : 'Gagal menyimpan temuan bug.'); }
+    finally { setBugSaving(false); }
+  };
 
   return (
     <Modal
@@ -179,6 +207,34 @@ export function CardDetailModal({
                 </span>
               </div>
             </div>
+
+            <section className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-semibold text-rose-800 dark:text-rose-300">Temuan bug</h4>
+                  <p className="mt-1 text-xs text-slate-500">Tandai jika task ini memiliki bug dan sertakan bukti gambar.</p>
+                </div>
+                {bugReport && <span className="rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:bg-rose-900/60 dark:text-rose-200">Bug ditemukan</span>}
+              </div>
+              {bugReport?.imageDataUrl && <img src={bugReport.imageDataUrl} alt="Bukti bug" className="mb-3 max-h-56 rounded-lg border border-rose-200 object-contain dark:border-rose-900" />}
+              {bugReport && !bugReport.imageDataUrl && bugImageUrl && <img src={bugImageUrl} alt="Bukti bug" className="mb-3 max-h-56 rounded-lg border border-rose-200 object-contain dark:border-rose-900" />}
+              {bugReport && <p className="mb-3 whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">{bugReport.description}</p>}
+              <form onSubmit={(event) => void submitBug(event)} className="space-y-2">
+                <textarea value={bugDescription} onChange={(event) => setBugDescription(event.target.value)} maxLength={3000} required rows={3} placeholder="Jelaskan bug yang ditemukan pada task ini..." className="w-full rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-rose-300 dark:border-rose-900 dark:bg-slate-900" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="cursor-pointer rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-slate-200">
+                    {bugImage ? bugImage.name : 'Pilih gambar bukti'}
+                    <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => setBugImage(event.target.files?.[0] || null)} />
+                  </label>
+                  <div className="flex gap-2">
+                    {bugReport && <button type="button" disabled={bugSaving} onClick={async () => { setBugSaving(true); try { await onClearBugReport(card.id); setBugDescription(''); setBugImageUrl(null); } catch (error) { setBugError(error instanceof Error ? error.message : 'Gagal menghapus temuan.'); } finally { setBugSaving(false); } }} className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-700 disabled:opacity-50">Hapus tanda</button>}
+                    <button type="submit" disabled={bugSaving || !bugDescription.trim()} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{bugSaving ? 'Menyimpan…' : bugReport ? 'Perbarui temuan' : 'Tandai ada bug'}</button>
+                  </div>
+                </div>
+                {bugImage && <p className="text-[11px] text-slate-500">{(bugImage.size / 1024 / 1024).toFixed(2)} MB · Maksimal 1,5 MB</p>}
+                {bugError && <p role="alert" className="text-xs text-rose-700">{bugError}</p>}
+              </form>
+            </section>
 
             {/* Description */}
             <div>
