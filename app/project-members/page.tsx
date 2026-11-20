@@ -26,7 +26,7 @@ export default function ProjectMembersPage() {
     const { data: { session } } = await neon.auth.getSession();
     if (!session) { router.replace('/login'); return; }
     const response = await fetch(`/api/project-members?project=${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
+      headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
     });
     const result = await response.json();
     if (!response.ok) setError(result.error || 'Gagal memuat anggota proyek.');
@@ -50,7 +50,7 @@ export default function ProjectMembersPage() {
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/project-members', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
         body: JSON.stringify({ project: projectKey, email, role }),
       });
       const result = await response.json();
@@ -69,7 +69,7 @@ export default function ProjectMembersPage() {
     if (!session) { router.replace('/login'); return; }
     const response = await fetch('/api/project-members', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
       body: JSON.stringify({ project: projectKey, userId: member.user_id }),
     });
     const result = await response.json();

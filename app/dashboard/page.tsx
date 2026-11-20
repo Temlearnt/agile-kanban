@@ -38,7 +38,7 @@ export default function DashboardPage() {
     const { data: { session }, error: sessionError } = await neon.auth.getSession();
     if (sessionError || !session) { router.replace('/login'); return; }
     setEmail(session.user.email || '');
-    const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
+    const response = await fetch('/api/projects', { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) {
       if (response.status === 401) { await neon.auth.signOut(); router.replace('/login'); return; }
@@ -58,7 +58,7 @@ export default function DashboardPage() {
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
         body: JSON.stringify({ name }),
       });
       const result = await response.json();
@@ -77,7 +77,7 @@ export default function DashboardPage() {
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
         body: JSON.stringify({ projectKey, name: editingProjectName }),
       });
       const result = await response.json();
@@ -96,7 +96,7 @@ export default function DashboardPage() {
       if (!session) { router.replace('/login'); return; }
       const response = await fetch('/api/projects', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
         body: JSON.stringify({ projectKey: project.project_key }),
       });
       const result = await response.json();

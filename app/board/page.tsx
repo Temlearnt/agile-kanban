@@ -81,7 +81,7 @@ export default function BoardPage() {
       projectKeyRef.current = new URLSearchParams(window.location.search).get('project') || 'default';
       setProjectKey(projectKeyRef.current);
       const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
-        headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store',
+        headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
       });
       if (cancelled) return;
       const result = await response.json();
@@ -155,7 +155,7 @@ export default function BoardPage() {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${await neonClient.auth.getJWTToken(false)}`,
         },
         body: JSON.stringify({ data: next, expectedRevision }),
       });
