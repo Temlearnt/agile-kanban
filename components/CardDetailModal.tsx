@@ -36,6 +36,7 @@ interface CardDetailModalProps {
   onSaveBugReport: (cardId: string, description: string, image: File | null) => Promise<void>;
   onClearBugReport: (cardId: string) => Promise<void>;
   onLoadBugImage: (cardId: string) => Promise<string | null>;
+  onBugWorkflowAction: (cardId: string, action: 'submit_fix' | 'verify' | 'reopen' | 'comment', message?: string) => Promise<void>;
 }
 
 export function CardDetailModal({
@@ -57,6 +58,7 @@ export function CardDetailModal({
   onSaveBugReport,
   onClearBugReport,
   onLoadBugImage,
+  onBugWorkflowAction,
 }: CardDetailModalProps) {
   const [newChecklistText, setNewChecklistText] = useState('');
   const [newCommentText, setNewCommentText] = useState('');
@@ -66,9 +68,12 @@ export function CardDetailModal({
   const [bugImageUrl, setBugImageUrl] = useState<string | null>(null);
   const [bugSaving, setBugSaving] = useState(false);
   const [bugError, setBugError] = useState('');
+  const [fixDescription, setFixDescription] = useState('');
+  const [bugReply, setBugReply] = useState('');
 
   React.useEffect(() => {
     setBugDescription(bugReport?.description || '');
+    setFixDescription(bugReport?.fixDescription || '');
     setBugImage(null);
     setBugImageUrl(null);
     if (isOpen && card && bugReport) void onLoadBugImage(card.id).then(setBugImageUrl);
@@ -105,6 +110,16 @@ export function CardDetailModal({
     setBugSaving(true); setBugError('');
     try { await onSaveBugReport(card.id, bugDescription, bugImage); setBugImage(null); }
     catch (error) { setBugError(error instanceof Error ? error.message : 'Gagal menyimpan temuan bug.'); }
+    finally { setBugSaving(false); }
+  };
+
+  const submitWorkflowAction = async (action: 'submit_fix' | 'verify' | 'reopen' | 'comment', message?: string) => {
+    setBugSaving(true); setBugError('');
+    try {
+      await onBugWorkflowAction(card.id, action, message);
+      if (action === 'submit_fix') setFixDescription('');
+      if (action === 'comment') setBugReply('');
+    } catch (error) { setBugError(error instanceof Error ? error.message : 'Gagal memperbarui laporan bug.'); }
     finally { setBugSaving(false); }
   };
 
@@ -234,6 +249,47 @@ export function CardDetailModal({
                 {bugImage && <p className="text-[11px] text-slate-500">{(bugImage.size / 1024 / 1024).toFixed(2)} MB · Maksimal 1,5 MB</p>}
                 {bugError && <p role="alert" className="text-xs text-rose-700">{bugError}</p>}
               </form>
+              {bugReport && <div className="mt-4 space-y-4 border-t border-rose-200 pt-4 dark:border-rose-900/60">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">Status:</span>
+                  <span className={`rounded-full px-2.5 py-1 font-semibold ${bugReport.status === 'verified' ? 'bg-emerald-100 text-emerald-700' : bugReport.status === 'fix_submitted' ? 'bg-indigo-100 text-indigo-700' : bugReport.status === 'reopened' ? 'bg-amber-100 text-amber-700' : 'bg-rose-100 text-rose-700'}`}>
+                    {bugReport.status === 'verified' ? 'Fix terverifikasi' : bugReport.status === 'fix_submitted' ? 'Menunggu verifikasi' : bugReport.status === 'reopened' ? 'Perlu diperbaiki lagi' : 'Belum diperbaiki'}
+                  </span>
+                  {bugReport.fixedByEmail && <span className="text-slate-500">Fix dari {bugReport.fixedByEmail}</span>}
+                </div>
+
+                {bugReport.fixDescription && <div className="rounded-lg border border-indigo-200 bg-white p-3 dark:border-indigo-900 dark:bg-slate-900">
+                  <p className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Catatan perbaikan developer</p>
+                  <p className="mt-1 whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">{bugReport.fixDescription}</p>
+                </div>}
+
+                {canEdit && bugReport.status !== 'verified' && <form onSubmit={(event) => { event.preventDefault(); void submitWorkflowAction('submit_fix', fixDescription); }} className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">Kirim fix dari developer</label>
+                  <textarea value={fixDescription} onChange={(event) => setFixDescription(event.target.value)} maxLength={3000} rows={2} required placeholder="Jelaskan perubahan yang sudah dibuat dan cara mengeceknya..." className="w-full rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-indigo-300 dark:border-indigo-900 dark:bg-slate-900" />
+                  <button disabled={bugSaving || !fixDescription.trim()} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{bugSaving ? 'Mengirim…' : 'Kirim perbaikan untuk ditinjau'}</button>
+                </form>}
+
+                {bugReport.status === 'fix_submitted' && bugReport.canVerify && <div className="flex flex-wrap gap-2">
+                  <button disabled={bugSaving} onClick={() => void submitWorkflowAction('verify')} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Fix sudah benar</button>
+                  <button disabled={bugSaving} onClick={() => void submitWorkflowAction('reopen')} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 disabled:opacity-50">Masih ada bug</button>
+                  <span className="self-center text-[11px] text-slate-500">Hanya pelapor yang bisa mengonfirmasi hasil fix.</span>
+                </div>}
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Diskusi ({bugReport.messages?.length || 0})</p>
+                  <div className="max-h-40 space-y-2 overflow-y-auto">
+                    {(bugReport.messages || []).map((entry) => <div key={entry.id} className="rounded-lg bg-white px-3 py-2 dark:bg-slate-900">
+                      <p className="text-[10px] font-semibold text-slate-500">{entry.userEmail} · {new Date(entry.createdAt).toLocaleString('id-ID')}</p>
+                      <p className="mt-1 whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">{entry.message}</p>
+                    </div>)}
+                    {!bugReport.messages?.length && <p className="text-[11px] italic text-slate-500">Belum ada balasan.</p>}
+                  </div>
+                  <form onSubmit={(event) => { event.preventDefault(); void submitWorkflowAction('comment', bugReply); }} className="mt-2 flex gap-2">
+                    <input value={bugReply} onChange={(event) => setBugReply(event.target.value)} maxLength={3000} placeholder="Tulis balasan..." className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900" />
+                    <button disabled={bugSaving || !bugReply.trim()} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Balas</button>
+                  </form>
+                </div>
+              </div>}
             </section>
 
             {/* Description */}

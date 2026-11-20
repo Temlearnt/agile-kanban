@@ -59,7 +59,22 @@ export interface CardBugReport {
   description: string;
   imageDataUrl: string | null;
   reporterEmail: string;
+  reporterUserId: string | null;
+  canVerify: boolean;
+  status: 'open' | 'fix_submitted' | 'verified' | 'reopened';
+  fixDescription: string | null;
+  fixedByEmail: string | null;
+  fixedAt: string | null;
   updatedAt: string;
+  messages: CardBugMessage[];
+}
+
+export interface CardBugMessage {
+  id: number;
+  userId: string;
+  userEmail: string;
+  message: string;
+  createdAt: string;
 }
 
 export interface KanbanColumn {

@@ -211,7 +211,7 @@ export default function BoardPage() {
     const response = await fetch('/api/card-bugs', { method: 'POST', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: form });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Gagal menyimpan temuan bug.');
-    setBugReports((current) => ({ ...current, [cardId]: body.report }));
+    setBugReports((current) => ({ ...current, [cardId]: { ...body.report, messages: current[cardId]?.messages || [] } }));
   };
 
   const clearBugReport = async (cardId: string) => {
@@ -228,6 +228,23 @@ export default function BoardPage() {
     if (!response.ok) return null;
     const body = await response.json();
     return body.reports?.[0]?.imageDataUrl || null;
+  };
+
+  const handleBugWorkflowAction = async (cardId: string, action: 'submit_fix' | 'verify' | 'reopen' | 'comment', message?: string) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const response = await fetch('/api/card-bugs', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+      body: JSON.stringify({ project: projectKeyRef.current, cardId, action, message }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal memperbarui laporan bug.');
+    const refreshed = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, {
+      headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
+    });
+    const refreshedBody = await refreshed.json();
+    if (!refreshed.ok || !refreshedBody.reports?.[0]) throw new Error(refreshedBody.error || 'Laporan berhasil diperbarui, tetapi gagal memuat ulang detailnya.');
+    setBugReports((current) => ({ ...current, [cardId]: refreshedBody.reports[0] }));
   };
 
   const saveColumns = (newCols: KanbanColumn[]) => {
@@ -1072,6 +1089,7 @@ export default function BoardPage() {
         onSaveBugReport={saveBugReport}
         onClearBugReport={clearBugReport}
         onLoadBugImage={loadBugImage}
+        onBugWorkflowAction={handleBugWorkflowAction}
       />
 
       {/* 2. New Card Modal */}
