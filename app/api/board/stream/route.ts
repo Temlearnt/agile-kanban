@@ -2,8 +2,6 @@ import { authenticate, json } from '../../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../../lib/db';
 import { can } from '../../../../lib/permissions';
 
-export const dynamic = 'force-dynamic';
-
 const validProjectKey = (value: string | null) => value && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 
 /** Server-sent board revision stream. The client reconnects after the short lifetime. */
@@ -71,7 +69,7 @@ export async function GET(request: Request) {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
+      'Cache-Control': 'private, no-store, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     },

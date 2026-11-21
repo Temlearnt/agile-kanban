@@ -2,8 +2,6 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { databaseUnavailable, sql } from '../../../../lib/db';
 import { extractItemKeys, pullRequestStatus } from '../../../../lib/git-utils.mjs';
 
-export const dynamic = 'force-dynamic';
-
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
