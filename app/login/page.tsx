@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
 import { isNeonConfigured, neon } from '../../lib/neon';
-import type { SelfSelectableRole } from '../../lib/account-role';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -14,11 +13,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
-  const [signupRole, setSignupRole] = useState<SelfSelectableRole>('admin');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const nextPath = () => {
+    const value = new URLSearchParams(window.location.search).get('next') || '/dashboard';
+    return value.startsWith('/') && !value.startsWith('//') ? value : '/dashboard';
+  };
   const previewColumns = [
     { name: 'Rencana', color: 'bg-indigo-300', cards: ['Susun halaman beranda', 'Tulis konten layanan'] },
     { name: 'Dikerjakan', color: 'bg-violet-300', cards: ['Integrasi formulir kontak', 'Optimalkan tampilan mobile'] },
@@ -36,44 +38,31 @@ export default function LoginPage() {
         const { data, error: authError } = await neon.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard` },
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}` },
         });
         if (authError) throw authError;
         if (data.session) {
           const roleResponse = await fetch('/api/account/role', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-            body: JSON.stringify({ role: signupRole }),
+            body: JSON.stringify({}),
           });
           if (!roleResponse.ok) throw new Error((await roleResponse.json()).error || 'Role akun gagal disimpan.');
-          router.replace('/dashboard');
+          router.replace(nextPath());
         } else {
-          localStorage.setItem('flowboard.pendingRole', JSON.stringify({ email: email.trim().toLowerCase(), role: signupRole }));
           setSuccess('Pendaftaran berhasil. Periksa email Anda untuk memverifikasi akun sebelum masuk.');
         }
       } else {
         const { error: authError } = await neon.auth.signInWithPassword({ email, password });
         if (authError) throw authError;
-        const pendingRole = localStorage.getItem('flowboard.pendingRole');
-        if (pendingRole) {
-          try {
-            const pending = JSON.parse(pendingRole) as { email?: string; role?: SelfSelectableRole };
-            if (pending.email === email.trim().toLowerCase() && (pending.role === 'admin' || pending.role === 'developer' || pending.role === 'viewer')) {
-
-              const roleResponse = await fetch('/api/account/role', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-                body: JSON.stringify({ role: pending.role }),
-              });
-              if (!roleResponse.ok) throw new Error((await roleResponse.json()).error || 'Role akun gagal disimpan.');
-              localStorage.removeItem('flowboard.pendingRole');
-            }
-          } catch (cause) {
-            if (cause instanceof Error) throw cause;
-            localStorage.removeItem('flowboard.pendingRole');
-          }
-        }
-        router.replace('/dashboard');
+        localStorage.removeItem('flowboard.pendingRole');
+        const roleResponse = await fetch('/api/account/role', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+          body: JSON.stringify({}),
+        });
+        if (!roleResponse.ok) throw new Error((await roleResponse.json()).error || 'Role akun gagal disimpan.');
+        router.replace(nextPath());
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : mode === 'signup' ? 'Pendaftaran gagal.' : 'Autentikasi gagal. Periksa email dan kata sandi.');
@@ -121,7 +110,7 @@ export default function LoginPage() {
         <div className="w-full max-w-[560px] mx-auto my-auto py-10">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">{mode === 'signup' ? 'Mulai bersama FlowBoard' : 'Selamat datang kembali'}</p>
           <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">{mode === 'signup' ? 'Buat akun Anda.' : 'Lanjutkan alur Anda.'}</h1>
-          <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk mulai membuat dan mengelola proyek.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
+          <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk bergabung ke proyek FlowBoard.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
 
           {!isNeonConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">Neon belum dikonfigurasi. Atur <code>NEXT_PUBLIC_NEON_URL</code> di environment website.</div>}
           {error && <div className="mt-5 p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
@@ -136,13 +125,6 @@ export default function LoginPage() {
             </label>
             {mode === 'signup' && <label className="text-xs font-semibold text-slate-800">Konfirmasi kata sandi
               <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi kata sandi" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
-            </label>}
-            {mode === 'signup' && <label className="text-xs font-semibold text-slate-800">Peran akun
-              <select value={signupRole} onChange={(event) => setSignupRole(event.target.value as SelfSelectableRole)} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100">
-                <option value="admin">Admin — mengelola proyek sendiri</option>
-                <option value="developer">Developer — mengerjakan proyek yang dibagikan</option>
-                <option value="viewer">Viewer — melihat proyek yang dibagikan</option>
-              </select>
             </label>}
             {mode === 'signin' && <div className="flex items-center justify-between text-[11px] text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Ingat saya</label><button type="button" onClick={async () => {
               if (!neon || !email) { setError('Masukkan email untuk menerima tautan pemulihan.'); return; }

@@ -10,6 +10,21 @@ FlowBoard CLI adalah alat terminal untuk menghubungkan backlog di website dengan
 4. AI di VS Code dapat membaca snapshot sebagai konteks pengerjaan.
 5. Setelah perubahan ditinjau, CLI mengirim backlog yang diperbarui kembali ke website.
 
+### Context pack per peran
+
+Jalankan dari folder proyek yang sudah ditautkan:
+
+```bash
+npm run flowboard -- init --role developer
+npm run flowboard -- pull
+npm run flowboard -- context FB-123 --budget 4000 --role qa
+npm run flowboard -- context --stats
+npm run flowboard -- role qa
+npm run flowboard -- doctor
+```
+
+`init` membuat `.flowboard/INDEX.md`, brief/glossary lokal, konteks peran, folder task, `.state.json`, serta `AGENTS.md`/`CLAUDE.md` jika file tersebut belum ada. `context` meminta satu item berdasarkan key stabil ke API; server menerapkan permission dan visibility sebelum mengembalikan detail, relasi, dan komentar. Output disimpan satu item pada `.flowboard/tasks/` dan estimasi token memakai pendekatan karakter/4. Isi brief dan konteks peran tetap lokal. Role CLI tidak menambah izin akun.
+
 CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan tidak dikirim ke website.
 
 ## Akses dan keamanan
@@ -19,6 +34,7 @@ CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan ti
 - Login memakai email dan kata sandi FlowBoard melalui domain `https://agilekanban.vercel.app`; URL database dan API key tidak perlu dimasukkan.
 - CLI berkomunikasi dengan backend website; service role key tidak diperlukan di CLI.
 - File konfigurasi koneksi dan sesi login disimpan lokal di komputer pengguna.
+- Context pack hanya meminta metadata backlog item yang diizinkan server; source code tidak dikirim. Saat ini kredensial CLI tetap memakai file lokal `~/.flowboard/auth.json`; integrasi keychain OS dan token CLI project-scoped belum selesai.
 
 Untuk menjalankan CLI diperlukan Node.js. `flowboard` tanpa argumen menampilkan menu login jika belum masuk. Setelah login, menu utama menunjukkan folder aktif dan project yang tertaut, serta menyediakan pilihan untuk melihat project, menautkan project, mengelola project tertaut, logout, atau keluar. Menu project menampilkan revision lokal dan server, lalu menyediakan pull, push, pemantauan revision server setiap 3 detik, dan pergantian project. Tekan Ctrl+C untuk menghentikan pemantauan. Menu interaktif menggunakan warna saat dijalankan di terminal.
 

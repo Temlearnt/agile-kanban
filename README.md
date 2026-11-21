@@ -5,9 +5,9 @@ FlowBoard adalah website Kanban untuk menyusun backlog dan berkolaborasi dalam p
 
 ## Gambaran alur kerja
 
-1. Admin membuat proyek dan memberi akses anggota berdasarkan email.
+1. User membuat proyek dan otomatis menjadi Pemilik.
 2. Anggota mendaftar atau masuk dengan email yang diberi akses.
-3. Developer dapat mengubah backlog; Viewer hanya dapat membacanya.
+3. Pemilik mengatur tingkat akses proyek dan peran fungsional anggota.
 4. Developer dapat menarik backlog ke folder kerja, mengerjakannya dengan AI di VS Code, lalu mengirim pembaruannya kembali melalui CLI.
 
 Website hanya mengelola data backlog. Source code proyek tetap berada di komputer pengguna; CLI hanya menyinkronkan snapshot backlog.
@@ -26,14 +26,19 @@ Di Neon Console, aktifkan **Managed Better Auth** dan **Data API** pada branch y
 ```env
 NEXT_PUBLIC_NEON_URL=https://ep-xxxx.neon.build/neondb
 DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+RESEND_API_KEY=re_...
+FLOWBOARD_EMAIL_FROM=FlowBoard <undangan@domain-terverifikasi.example>
 ```
 
 `NEXT_PUBLIC_NEON_URL` dipakai Neon SDK untuk Auth dan Data API. `DATABASE_URL` dipakai server untuk query PostgreSQL langsung dan tidak boleh diekspos ke browser. Tambahkan domain deployment ke trusted domains Neon Auth.
 
-Jalankan [migrations/001_flowboard.sql](migrations/001_flowboard.sql) di Neon SQL Editor, lalu jalankan:
+Untuk instalasi baru, jalankan migration 001 sampai 007 secara berurutan pada branch pengembangan. Sebelum menggunakan migration 006 dan 007 pada data yang sudah ada, ikuti [rencana rollout Fase 1](docs/PHASE1_REVIEW.md) dan verifikasi hasilnya di salinan database. Migration 007 bersifat aditif dan tidak menghapus data snapshot/bug lama.
+
+Setelah migration yang diperlukan diterapkan, jalankan:
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
@@ -43,6 +48,6 @@ Laporan feedback dan lampirannya disimpan di Neon PostgreSQL. Lampiran dibatasi 
 
 Akun email/password perlu dibuat ulang melalui halaman daftar Neon Auth karena hash kata sandi dari sistem sebelumnya tidak dapat digunakan Neon Auth. Data proyek lama memerlukan pemetaan ID pemilik ke ID akun Neon setelah akun baru dibuat. Lihat [arsitektur](docs/ARCHITECTURE.md) dan [panduan autentikasi Neon](https://neon.com/docs/auth/quick-start/nextjs-api-only).
 
-Email anggota yang diberi akses bisa digunakan untuk mendaftar atau masuk. Aplikasi belum mengirim email undangan proyek secara otomatis; pemilik perlu membagikan email akun yang harus digunakan.
+Undangan proyek dikirim melalui Resend. Konfigurasikan `RESEND_API_KEY`, `FLOWBOARD_EMAIL_FROM`, dan `NEXT_PUBLIC_APP_URL` seperti dijelaskan pada [panduan email](docs/EMAIL.md). Jangan pernah mengekspos API key ke browser.
 
 Untuk gambaran penggunaan CLI, lihat [cli/README.md](cli/README.md).

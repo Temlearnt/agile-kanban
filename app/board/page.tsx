@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Logo } from '../../components/Logo';
@@ -11,6 +11,9 @@ import {
   CardHistoryItem,
   CardComment,
   CardBugReport,
+  CardBugDraft,
+  DesignLink,
+  NotificationRow,
   Priority,
   UserRole,
 } from '../../lib/types';
@@ -39,6 +42,7 @@ import {
   CircleCheck,
   BarChart3,
   UsersRound,
+  Bell,
 } from 'lucide-react';
 
 export default function BoardPage() {
@@ -60,14 +64,85 @@ export default function BoardPage() {
   const [cards, setCards] = useState<KanbanCard[]>([]);
   const [history, setHistory] = useState<CardHistoryItem[]>([]);
   const [comments, setComments] = useState<CardComment[]>([]);
-  const [bugReports, setBugReports] = useState<Record<string, CardBugReport>>({});
+  const [bugReports, setBugReports] = useState<Record<string, CardBugReport[]>>({});
+  const [designLinks, setDesignLinks] = useState<Record<string, DesignLink[]>>({});
+  const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
 
   const boardRef = useRef({ columns, cards, history, comments });
   const userIdRef = useRef<string | null>(null);
   const projectKeyRef = useRef('default');
   const revisionRef = useRef(0);
+  const itemRevisionsRef = useRef<Record<string, number>>({});
+  const pendingSavesRef = useRef(0);
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [syncMessage, setSyncMessage] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault(); setIsCommandPaletteOpen((open) => !open); setCommandQuery('');
+      } else if (event.key === 'Escape') setIsCommandPaletteOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const authHeader = useCallback(async () => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    return `Bearer ${await neon.auth.getJWTToken(false)}`;
+  }, []);
+
+  const loadBugReports = useCallback(async (key: string) => {
+    if (!neon) return;
+    const response = await fetch(`/api/item-bugs?project=${encodeURIComponent(key)}`, { headers: { Authorization: await authHeader() }, cache: 'no-store' });
+    if (!response.ok) return;
+    const body = await response.json();
+    const grouped: Record<string, CardBugReport[]> = {};
+    for (const bug of (body.bugs || []) as CardBugReport[]) {
+      if (!bug.cardId) continue;
+      (grouped[bug.cardId] ||= []).push(bug);
+    }
+    setBugReports(grouped);
+  }, [authHeader]);
+
+  const loadDesignLinks = useCallback(async (key: string) => {
+    if (!neon) return;
+    const response = await fetch(`/api/design-links?project=${encodeURIComponent(key)}`, { headers: { Authorization: await authHeader() }, cache: 'no-store' });
+    if (!response.ok) return;
+    const body = await response.json();
+    const grouped: Record<string, DesignLink[]> = {};
+    for (const link of (body.links || []) as DesignLink[]) {
+      const cardId = link.cardId || '';
+      if (!cardId) continue;
+      (grouped[cardId] ||= []).push(link);
+    }
+    setDesignLinks(grouped);
+  }, [authHeader]);
+
+  const loadNotifications = useCallback(async () => {
+    if (!neon) return;
+    const response = await fetch('/api/notifications', { headers: { Authorization: await authHeader() }, cache: 'no-store' });
+    if (!response.ok) return;
+    const body = await response.json();
+    setNotifications(Array.isArray(body.notifications) ? body.notifications : []);
+    setUnreadNotifications(Number(body.unread) || 0);
+  }, [authHeader]);
+
+  const markNotificationsRead = async (id?: number) => {
+    if (!neon) return;
+    try {
+      await fetch('/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: await authHeader() },
+        body: JSON.stringify(id ? { id } : { markAllRead: true }),
+      });
+      await loadNotifications();
+    } catch { /* notifikasi akan dimuat ulang pada pemeriksaan berikutnya */ }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -109,13 +184,14 @@ export default function BoardPage() {
         setUserRole(data.role || 'viewer');
         boardRef.current = nextBoard;
         revisionRef.current = data.revision;
+        itemRevisionsRef.current = data.itemRevisions || {};
         setColumns(nextBoard.columns); setCards(nextBoard.cards);
         setHistory(nextBoard.history); setComments(nextBoard.comments);
-        const bugResponse = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
-        if (bugResponse.ok) {
-          const bugData = await bugResponse.json();
-          setBugReports(Object.fromEntries((bugData.reports || []).map((report: CardBugReport) => [report.cardId, report])));
-        }
+        await Promise.all([
+          loadBugReports(projectKeyRef.current),
+          loadDesignLinks(projectKeyRef.current),
+          loadNotifications(),
+        ]);
         setSyncMessage(`Tersinkron ? revision ${data.revision}`);
       }
       setLoadingProgress(100); setIsAppLoading(false);
@@ -126,7 +202,81 @@ export default function BoardPage() {
       setLoadingProgress(100); setIsAppLoading(false);
     });
     return () => { cancelled = true; };
-  }, [router]);
+  }, [router, loadBugReports, loadDesignLinks, loadNotifications]);
+
+  useEffect(() => {
+    if (!projectKey) return;
+    let stopped = false;
+    let controller: AbortController | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const refresh = async () => {
+      if (!neon || pendingSavesRef.current > 0) return;
+      try {
+        const response = await fetch(`/api/board?project=${encodeURIComponent(projectKey)}`, {
+          headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
+        });
+        if (!response.ok || stopped) return;
+        const result = await response.json();
+        const data = result.project;
+        if (!data || Number(data.revision) <= revisionRef.current || stopped || pendingSavesRef.current > 0) return;
+        const nextBoard = { columns: data.data?.columns || [], cards: data.data?.cards || [], history: data.data?.history || [], comments: data.data?.comments || [] };
+        boardRef.current = nextBoard;
+        revisionRef.current = Number(data.revision);
+        itemRevisionsRef.current = data.itemRevisions || {};
+        setColumns(nextBoard.columns); setCards(nextBoard.cards); setHistory(nextBoard.history); setComments(nextBoard.comments);
+        setReleaseVersion(`${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`);
+        setReleaseRevision(data.release_revision ?? 0);
+        setSyncMessage(`Board diperbarui · revision ${data.revision}`);
+        await Promise.all([loadBugReports(projectKey), loadDesignLinks(projectKey), loadNotifications()]);
+      } catch { /* jaringan sementara tidak tersedia; percobaan berikutnya mencoba kembali */ }
+    };
+
+    // Authenticated SSE. EventSource cannot send the Authorization header, so the
+    // stream is read with fetch and reconnected manually when the runtime ends it.
+    const connect = async () => {
+      if (stopped || !neon) return;
+      controller = new AbortController();
+      try {
+        const response = await fetch(`/api/board/stream?project=${encodeURIComponent(projectKey)}`, {
+          headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) throw new Error('Stream board tidak tersedia.');
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (!stopped) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split('\n\n');
+          buffer = blocks.pop() || '';
+          for (const block of blocks) {
+            const event = block.match(/^event: (.+)$/m)?.[1];
+            const raw = block.match(/^data: (.+)$/m)?.[1];
+            if (event !== 'revision' || !raw) continue;
+            try {
+              const payload = JSON.parse(raw) as { revision?: number };
+              if (typeof payload.revision === 'number' && payload.revision > revisionRef.current) await refresh();
+            } catch { /* abaikan frame yang tidak lengkap */ }
+          }
+        }
+      } catch { /* koneksi ditutup; jadwalkan ulang */ }
+      if (!stopped) retryTimer = setTimeout(() => void connect(), 5000);
+    };
+
+    void connect();
+    // Safety net if SSE is blocked by a proxy or the tab slept for a long time.
+    const fallback = window.setInterval(() => void refresh(), 30_000);
+    return () => {
+      stopped = true;
+      controller?.abort();
+      if (retryTimer) clearTimeout(retryTimer);
+      window.clearInterval(fallback);
+    };
+  }, [projectKey, loadBugReports, loadDesignLinks, loadNotifications]);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -148,7 +298,10 @@ export default function BoardPage() {
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
 
   // Persist a full snapshot so the CLI can pull and push the same board.
-  const saveBoardPart = (patch: Partial<typeof boardRef.current>) => {
+  const saveBoardPart = (patch: Partial<typeof boardRef.current>, changedCardIds: string[] = []) => {
+    const baseItemRevisions = { ...itemRevisionsRef.current };
+    const expectedRevision = revisionRef.current;
+    pendingSavesRef.current += 1;
     const next = { ...boardRef.current, ...patch };
     boardRef.current = next;
     const neonClient = neon;
@@ -156,7 +309,6 @@ export default function BoardPage() {
       if (userRole === 'viewer') { setSyncMessage('Mode Viewer: perubahan tidak dapat disimpan.'); return; }
 
     syncQueueRef.current = syncQueueRef.current.then(async () => {
-      const expectedRevision = revisionRef.current;
       const { data: { session }, error } = await neonClient.auth.getSession();
       if (error || !session) {
         setSyncMessage('Sesi habis. Masuk kembali untuk menyimpan perubahan.');
@@ -168,14 +320,22 @@ export default function BoardPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${await neonClient.auth.getJWTToken(false)}`,
         },
-        body: JSON.stringify({ data: next, expectedRevision }),
+        body: JSON.stringify({ data: next, expectedRevision, changedCardIds, baseItemRevisions }),
       });
       const result = await response.json();
       if (!response.ok) {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
         setSyncMessage(result.error || 'Versi server berubah. Muat ulang website untuk memuat versi terbaru.');
         return;
       }
       revisionRef.current = result.revision;
+      if (result.itemRevisions) itemRevisionsRef.current = result.itemRevisions;
+      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+      if (pendingSavesRef.current === 0 && result.data) {
+        const latest = { columns: result.data.columns || [], cards: result.data.cards || [], history: result.data.history || [], comments: result.data.comments || [] };
+        boardRef.current = latest;
+        setColumns(latest.columns); setCards(latest.cards); setHistory(latest.history); setComments(latest.comments);
+      }
       if (result.release) {
         const version = `${result.release.major}.${result.release.minor}.${result.release.patch}`;
         setReleaseVersion(version);
@@ -184,13 +344,21 @@ export default function BoardPage() {
       }
       setSyncMessage(`Tersinkron · revision ${result.revision}`);
     }).catch((error: unknown) => {
+      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
       setSyncMessage(error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
     });
   };
 
   const saveCards = (newCards: KanbanCard[]) => {
+    const previous = new Map(boardRef.current.cards.map((card) => [card.id, JSON.stringify(card)]));
+    const incoming = new Map(newCards.map((card) => [card.id, JSON.stringify(card)]));
+    const changed = [...new Set([...previous.keys(), ...incoming.keys()])].filter((id) => previous.get(id) !== incoming.get(id));
     setCards(newCards);
-    saveBoardPart({ cards: newCards });
+    saveBoardPart({ cards: newCards }, changed);
+  };
+
+  const setCardVisibility = (cardId: string, visibility: 'internal' | 'shared' | 'confidential') => {
+    saveCards(cards.map((card) => card.id === cardId ? { ...card, visibility } : card));
   };
 
   const saveHistory = (newHistory: CardHistoryItem[]) => {
@@ -203,49 +371,71 @@ export default function BoardPage() {
     saveBoardPart({ comments: newComments });
   };
 
-  const saveBugReport = async (cardId: string, description: string, image: File | null) => {
+  const saveBugReport = async (cardId: string, draft: CardBugDraft, image: File | null) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
     const form = new FormData();
-    form.set('project', projectKeyRef.current); form.set('cardId', cardId); form.set('description', description);
+    form.set('project', projectKeyRef.current);
+    form.set('cardId', cardId);
+    for (const [key, value] of Object.entries(draft)) form.set(key, value ?? '');
     if (image) form.set('image', image);
-    const response = await fetch('/api/card-bugs', { method: 'POST', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: form });
+    const response = await fetch('/api/item-bugs', { method: 'POST', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: form });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Gagal menyimpan temuan bug.');
-    setBugReports((current) => ({ ...current, [cardId]: { ...body.report, messages: current[cardId]?.messages || [] } }));
+    await loadBugReports(projectKeyRef.current);
   };
 
-  const clearBugReport = async (cardId: string) => {
+  const deleteBugReport = async (bugId: string) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
-    const response = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` } });
+    const response = await fetch(`/api/item-bugs?project=${encodeURIComponent(projectKeyRef.current)}&bugId=${encodeURIComponent(bugId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` } });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Gagal menghapus temuan bug.');
-    setBugReports((current) => { const next = { ...current }; delete next[cardId]; return next; });
+    await loadBugReports(projectKeyRef.current);
   };
 
-  const loadBugImage = async (cardId: string) => {
-    if (!neon) return null;
-    const response = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' });
-    if (!response.ok) return null;
-    const body = await response.json();
-    return body.reports?.[0]?.imageDataUrl || null;
-  };
-
-  const handleBugWorkflowAction = async (cardId: string, action: 'submit_fix' | 'verify' | 'reopen' | 'comment', message?: string) => {
+  const handleBugWorkflowAction = async (bugId: string, action: 'submit_fix' | 'verify' | 'reopen' | 'comment', message?: string) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
-    const response = await fetch('/api/card-bugs', {
+    const response = await fetch('/api/item-bugs', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-      body: JSON.stringify({ project: projectKeyRef.current, cardId, action, message }),
+      body: JSON.stringify({ project: projectKeyRef.current, bugId, action, message }),
     });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || 'Gagal memperbarui laporan bug.');
-    const refreshed = await fetch(`/api/card-bugs?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`, {
-      headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
-    });
-    const refreshedBody = await refreshed.json();
-    if (!refreshed.ok || !refreshedBody.reports?.[0]) throw new Error(refreshedBody.error || 'Laporan berhasil diperbarui, tetapi gagal memuat ulang detailnya.');
-    setBugReports((current) => ({ ...current, [cardId]: refreshedBody.reports[0] }));
+    await loadBugReports(projectKeyRef.current);
   };
+
+  const addDesignLink = async (cardId: string, url: string, title: string) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const response = await fetch('/api/design-links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+      body: JSON.stringify({ project: projectKeyRef.current, cardId, url, title }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal menambahkan tautan desain.');
+    await loadDesignLinks(projectKeyRef.current);
+  };
+
+  const updateDesignLink = async (linkId: string, reviewStatus: DesignLink['review_status']) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const response = await fetch('/api/design-links', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+      body: JSON.stringify({ project: projectKeyRef.current, id: linkId, reviewStatus }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal memperbarui review desain.');
+    await loadDesignLinks(projectKeyRef.current);
+  };
+
+  const deleteDesignLink = async (linkId: string) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const response = await fetch(`/api/design-links?project=${encodeURIComponent(projectKeyRef.current)}&id=${encodeURIComponent(linkId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` } });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Gagal menghapus tautan desain.');
+    await loadDesignLinks(projectKeyRef.current);
+  };
+
 
   const saveColumns = (newCols: KanbanColumn[]) => {
     setColumns(newCols);
@@ -418,6 +608,7 @@ export default function BoardPage() {
       })),
       createdAt: getNowIso(),
       updatedAt: getNowIso(),
+      visibility: 'internal',
     };
 
     saveCards([newCard, ...cards]);
@@ -532,18 +723,17 @@ export default function BoardPage() {
   };
 
   // --- COMMENTS HANDLER ---
-  const handleAddComment = (cardId: string, text: string) => {
-    const newComment: CardComment = {
-      id: generateId('comm'),
-      cardId,
-      userName,
-      userRole,
-      text,
-      createdAt: getNowIso(),
-    };
-
-    saveComments([...comments, newComment]);
-    addToast('success', 'Komentar Terkirim', 'Komentar Anda telah ditambahkan.');
+  const handleAddComment = async (cardId: string, text: string) => {
+    if (!neon) return;
+    try {
+      const response = await fetch('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: JSON.stringify({ project: projectKeyRef.current, cardId, text }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Komentar gagal dikirim.');
+      const saved = result.comment as CardComment;
+      setComments((current) => [...current, saved]);
+      boardRef.current.comments = [...boardRef.current.comments, saved];
+      addToast('success', 'Komentar Terkirim', 'Komentar Anda telah ditambahkan.');
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Komentar gagal dikirim.'); }
   };
 
   // --- SETTINGS WIP LIMIT HANDLER ---
@@ -678,6 +868,16 @@ export default function BoardPage() {
               Histori Perpindahan ({history.length})
             </button>
 
+            <Link href={`/operations?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+              <Layers className="w-4 h-4 text-slate-400" />
+              Sprint, QA, dan rilis
+            </Link>
+
+            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+              <Search className="w-4 h-4 text-slate-400" />
+              Dokumen, diagram, dan Git
+            </Link>
+
             {/* Admin only Settings menu */}
             {userRole !== 'viewer' && <button
               onClick={() => setIsSettingsOpen(true)}
@@ -754,6 +954,39 @@ export default function BoardPage() {
 
           {/* Right: Search, Filter & New Card Action */}
           <div className="flex items-center gap-2 sm:gap-3">
+            {/* Notifications inbox */}
+            <div className="relative">
+              <button
+                onClick={() => setIsNotificationsOpen((open) => !open)}
+                className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label={`Notifikasi${unreadNotifications ? `, ${unreadNotifications} belum dibaca` : ''}`}
+                aria-expanded={isNotificationsOpen}
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotifications > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}
+              </button>
+              {isNotificationsOpen && <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Notifikasi</p>
+                  {unreadNotifications > 0 && <button onClick={() => void markNotificationsRead()} className="text-[11px] font-semibold text-indigo-600 hover:underline">Tandai semua dibaca</button>}
+                </div>
+                <div className="max-h-72 space-y-1 overflow-y-auto">
+                  {notifications.map((notification) => (
+                    <button
+                      key={notification.id}
+                      onClick={() => void markNotificationsRead(notification.id)}
+                      className={`block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${notification.read_at ? 'opacity-60' : ''}`}
+                    >
+                      <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{notification.item_key ? `${notification.item_key} · ` : ''}{notification.kind.replace(/[._]/g, ' ')}</p>
+                      {notification.item_title && <p className="truncate text-[11px] text-slate-500">{notification.item_title}</p>}
+                      <p className="text-[10px] text-slate-400">{new Date(notification.created_at).toLocaleString('id-ID')}</p>
+                    </button>
+                  ))}
+                  {!notifications.length && <p className="py-6 text-center text-[11px] italic text-slate-400">Belum ada notifikasi.</p>}
+                </div>
+              </div>}
+            </div>
+
             {/* Search Input */}
             <div className="relative hidden md:block w-48 lg:w-60">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -796,6 +1029,8 @@ export default function BoardPage() {
               href={`/project-members?project=${encodeURIComponent(projectKey)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
             ><UsersRound className="h-3.5 w-3.5" /><span className="hidden sm:inline">Anggota</span></Link>}
+
+            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"><span>Dokumen & Diagram</span></Link>
 
             {userRole !== 'viewer' && <button
               onClick={() => {
@@ -964,7 +1199,7 @@ export default function BoardPage() {
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
                             {card.title}
                           </h3>
-                          {bugReports[card.id] && <span className="inline-flex w-fit items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-[9px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> Bug ditemukan</span>}
+                          {bugReports[card.id]?.length ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-[9px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} bug</span> : null}
 
                           {/* Card Description Snippet */}
                           {card.description && (
@@ -1081,15 +1316,19 @@ export default function BoardPage() {
         onAddChecklistItem={handleAddChecklistItem}
         onDeleteChecklistItem={handleDeleteChecklistItem}
         onMoveCard={handleMoveCard}
+        onSetVisibility={setCardVisibility}
         comments={comments}
         onAddComment={handleAddComment}
         history={history}
         onDeleteCard={handleDeleteCard}
-        bugReport={activeCardModal ? bugReports[activeCardModal.id] || null : null}
+        bugReports={activeCardModal ? bugReports[activeCardModal.id] || [] : []}
         onSaveBugReport={saveBugReport}
-        onClearBugReport={clearBugReport}
-        onLoadBugImage={loadBugImage}
+        onDeleteBugReport={deleteBugReport}
         onBugWorkflowAction={handleBugWorkflowAction}
+        designLinks={activeCardModal ? designLinks[activeCardModal.id] || [] : []}
+        onAddDesignLink={addDesignLink}
+        onUpdateDesignLink={updateDesignLink}
+        onDeleteDesignLink={deleteDesignLink}
       />
 
       {/* 2. New Card Modal */}
@@ -1118,6 +1357,24 @@ export default function BoardPage() {
         onClose={() => setIsHistoryDrawerOpen(false)}
         history={history}
       />
+
+      {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>
+        <section role="dialog" aria-modal="true" aria-labelledby="command-palette-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+          <h2 id="command-palette-title" className="sr-only">Command palette FlowBoard</h2>
+          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Cari tugas atau perintah…" aria-label="Cari tugas atau perintah" className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400">ESC</kbd></label>
+          <div className="max-h-[50vh] overflow-y-auto p-2">
+            {[
+              { label: 'Cari item di board', run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },
+              { label: 'Buat item baru', run: () => { setTargetColumnForNewCard(columns[0]?.id || 'backlog'); setIsNewCardModalOpen(true); setIsCommandPaletteOpen(false); } },
+              { label: 'Buka sprint, QA, dan rilis', run: () => router.push(`/operations?project=${encodeURIComponent(projectKey)}`) },
+              { label: 'Buka dokumen, diagram, dan Git', run: () => router.push(`/project-content?project=${encodeURIComponent(projectKey)}`) },
+              { label: 'Buka histori aktivitas', run: () => { setIsHistoryDrawerOpen(true); setIsCommandPaletteOpen(false); } },
+            ].filter((item) => !commandQuery || item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button key={item.label} onClick={item.run} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"><Search className="h-4 w-4 text-slate-400" />{item.label}<span className="ml-auto text-[10px] text-slate-400">Enter</span></button>)}
+            {commandQuery && !['Cari item di board','Buat item baru','Buka sprint, QA, dan rilis','Buka dokumen, diagram, dan Git','Buka histori aktivitas'].some((label) => label.toLowerCase().includes(commandQuery.toLowerCase())) && <button onClick={() => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 hover:bg-indigo-50 dark:text-slate-200"><Search className="h-4 w-4 text-slate-400" />Cari “{commandQuery}” di item board</button>}
+            {!commandQuery && <p className="px-3 py-2 text-[10px] text-slate-400">Gunakan Ctrl/Cmd+K untuk membuka panel ini dari board.</p>}
+          </div>
+        </section>
+      </div>}
     </div>
   );
 }

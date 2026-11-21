@@ -56,7 +56,7 @@ export default function InviteCallbackPage() {
       if (active && session) { setReady(true); setError(''); }
     });
     return () => { active = false; subscription.unsubscribe(); };
-  }, []);
+  }, [router]);
 
   const setAccountPassword = async (event: FormEvent) => {
     event.preventDefault(); setError('');

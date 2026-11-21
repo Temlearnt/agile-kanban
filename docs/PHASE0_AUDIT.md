@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This phase documents the current application model, routes, authorization rules, migration behavior, and the board snapshot compatibility layer. No Phase 1 work has started.
+This phase documents the original application model, routes, authorization rules, migration behavior, and the board snapshot compatibility layer. Phase 1 changes are tracked in [PHASE1_REVIEW.md](PHASE1_REVIEW.md) and migration 006.
 
 ## Data model
 

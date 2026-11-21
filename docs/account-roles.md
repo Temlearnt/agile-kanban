@@ -1,22 +1,30 @@
-﻿# Account roles
+# Akun dan akses proyek
 
-FlowBoard has four account roles:
+## Peran akun
 
-- **Superadmin**: system-wide access to every project, account role management, and system usage counts. This role cannot be chosen during signup.
-- **Admin**: can create and manage projects owned by that account, including project members.
-- **Developer**: can edit boards shared with them as a developer; cannot create projects or manage project members.
-- **Viewer**: can read boards shared with them; cannot write board data.
+FlowBoard menggunakan dua peran akun:
 
-## Database setup
+- **User** adalah peran default untuk semua pendaftaran. User tidak memperoleh akses proyek dari peran akunnya; hak akses berasal dari kepemilikan atau keanggotaan proyek.
+- **Superadmin** mengelola sistem. Akun ini tidak dapat dipilih saat daftar. Akses Superadmin ke proyek lain dicatat pada audit log, dan item confidential tetap tersembunyi.
 
-Run `migrations/003_account_roles.sql` on the production Neon branch after `001_flowboard.sql` (and `002_project_release_version.sql` if not already applied). The migration seeds existing project owners as admins, members from their project membership, and other registered accounts as viewers.
+## Keanggotaan proyek
 
-To bootstrap the system administrator, either set the server-only Vercel environment variable `FLOWBOARD_SUPERADMIN_EMAILS` to a comma-separated list of trusted account emails, or update the role in Neon SQL Editor:
+Pemilik disimpan pada `flowboard_projects.owner_id`; proyek selalu memiliki satu Pemilik. Anggota memiliki satu tingkat akses (`manager`, `member`, atau `stakeholder`) dan dapat memiliki beberapa peran fungsional (`developer`, `qa`, `devops`, `designer`, `analyst`, `security`, `pm_po`). Izin efektif merupakan gabungan paket tingkat akses dan peran fungsional, dengan aturan Stakeholder yang membatasi akses hanya pada item shared dan komentar.
+
+Endpoint server memeriksa hak akses. Jangan mengandalkan status tombol atau role yang dikirim browser sebagai otorisasi.
+
+## Migrasi dan kompatibilitas
+
+Migrations 001–005 tetap menjadi skema legacy. Migration 006 menambahkan model akun/izin baru, tingkat akses anggota, invitations, item terstruktur dan storage bug multi-laporan, audit/activity, workflow, dokumen, diagram, design link, Git metadata, notifikasi, serta token CLI. Migration 006 mengimpor kartu dan laporan bug dari snapshot; sumber legacy tidak dihapus.
+
+Uji migration 006 pada salinan database dengan 001–005 sudah diterapkan. Verifikasi jumlah item dan bug hasil impor, lalu jalankan ulang migration untuk memastikan jumlah data tidak bertambah. Jangan menjalankannya terhadap production sebagai bagian dari pekerjaan ini. Lihat [rencana Fase 1](PHASE1_REVIEW.md).
+
+Superadmin dapat ditentukan lewat `FLOWBOARD_SUPERADMIN_EMAILS` (server-only). Jangan memakai prefix `NEXT_PUBLIC_`. Jika menetapkan lewat SQL, perbarui tabel legacy dan v2, kemudian pastikan akses sudah diuji:
 
 ```sql
-UPDATE flowboard_user_roles
-SET role = 'superadmin', updated_at = now()
-WHERE lower(email) = lower('your-admin-email@example.com');
-```
+UPDATE flowboard_user_roles SET role = 'superadmin', updated_at = now()
+WHERE lower(email) = lower('admin@example.com');
 
-Never use a `NEXT_PUBLIC_` prefix for the superadmin setting. After changing it in Vercel, redeploy the app. New signups can choose Admin, Developer, or Viewer; a user's selected role is stored once and cannot be escalated through the signup endpoint later. Superadmin promotion is only available through the server allowlist or direct database administration.
+UPDATE flowboard_accounts SET role = 'superadmin', updated_at = now()
+WHERE lower(email) = lower('admin@example.com');
+```

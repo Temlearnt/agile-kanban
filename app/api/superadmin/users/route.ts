@@ -1,6 +1,6 @@
 ﻿import { authenticate, json } from '../../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../../lib/db';
-import { getAccountRole, isSelfSelectableRole } from '../../../../lib/account-role';
+import { getAccountRole } from '../../../../lib/account-role';
 
 async function requireSuperadmin(request: Request) {
   const auth = await authenticate(request);
@@ -15,19 +15,8 @@ async function requireSuperadmin(request: Request) {
 export async function GET(request: Request) {
   const access = await requireSuperadmin(request);
   if ('response' in access) return access.response;
-  const users = await sql!`SELECT user_id, email, role, created_at FROM flowboard_user_roles ORDER BY created_at DESC`;
+  const allowlist = (process.env.FLOWBOARD_SUPERADMIN_EMAILS || '').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const users = await sql!`SELECT user_id, email, CASE WHEN LOWER(email) = ANY(${allowlist}) THEN 'superadmin' ELSE role END AS role, created_at FROM flowboard_accounts ORDER BY created_at DESC`;
   const [projectCount] = await sql!`SELECT COUNT(*)::int AS count FROM flowboard_projects`;
   return json({ users, projectCount: projectCount.count });
-}
-
-export async function PATCH(request: Request) {
-  const access = await requireSuperadmin(request);
-  if ('response' in access) return access.response;
-  let body: { userId?: unknown; role?: unknown };
-  try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
-  if (typeof body.userId !== 'string' || !body.userId || !isSelfSelectableRole(body.role)) return json({ error: 'User ID atau role tidak valid.' }, 400);
-  if (body.userId === access.auth.userId) return json({ error: 'Role akun superadmin yang sedang dipakai tidak dapat diubah.' }, 400);
-  const rows = await sql!`UPDATE flowboard_user_roles SET role = ${body.role}, updated_at = NOW() WHERE user_id = ${body.userId} AND role <> 'superadmin' RETURNING user_id, email, role, created_at`;
-  if (!rows[0]) return json({ error: 'User tidak ditemukan atau merupakan superadmin.' }, 404);
-  return json({ user: rows[0] });
 }

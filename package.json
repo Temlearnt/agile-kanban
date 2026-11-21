@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test tests",
     "flowboard": "node ./cli/bin/flowboard.mjs"
   },
   "dependencies": {

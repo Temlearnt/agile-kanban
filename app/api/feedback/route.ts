@@ -1,5 +1,6 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
+import { matchesAttachmentSignature } from '../../../lib/file-signature';
 
 const MAX_FILE_SIZE = 3 * 1024 * 1024;
 const ALLOWED_TYPES: Record<string, string> = {
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
     if (!extension) return json({ error: 'Lampiran harus berupa PNG, JPG, WEBP, PDF, atau TXT.' }, 400);
     if (attachment.size > MAX_FILE_SIZE) return json({ error: 'Ukuran lampiran maksimal 3 MB.' }, 400);
     attachmentBytes = new Uint8Array(await attachment.arrayBuffer());
+    if (!matchesAttachmentSignature(attachmentBytes, attachment.type)) {
+      return json({ error: 'Isi file tidak cocok dengan tipe lampiran yang dipilih.' }, 400);
+    }
   }
 
   try {

@@ -44,6 +44,7 @@ export interface KanbanCard {
   description: string;
   epic: string;
   priority: Priority;
+  visibility?: 'internal' | 'shared' | 'confidential';
   assignee: {
     name: string;
     initials: string;
@@ -55,8 +56,17 @@ export interface KanbanCard {
 }
 
 export interface CardBugReport {
+  id: string;
+  itemId: string;
   cardId: string;
+  title: string;
   description: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  reproductionSteps: string;
+  expectedResult: string;
+  actualResult: string;
+  environment: string;
+  appVersion: string;
   imageDataUrl: string | null;
   reporterEmail: string;
   reporterUserId: string | null;
@@ -65,8 +75,49 @@ export interface CardBugReport {
   fixDescription: string | null;
   fixedByEmail: string | null;
   fixedAt: string | null;
+  verifiedByEmail: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
   updatedAt: string;
   messages: CardBugMessage[];
+}
+
+export interface CardBugDraft {
+  title: string;
+  description: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  reproductionSteps: string;
+  expectedResult: string;
+  actualResult: string;
+  environment: string;
+  appVersion: string;
+}
+
+export interface DesignLink {
+  id: string;
+  item_id: string;
+  cardId?: string;
+  url: string;
+  provider: string;
+  title: string;
+  thumbnail_url: string | null;
+  review_status: 'pending' | 'approved' | 'changes_requested';
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationRow {
+  id: number;
+  project_key: string | null;
+  item_id: string | null;
+  kind: string;
+  payload: Record<string, unknown>;
+  read_at: string | null;
+  created_at: string;
+  project_name?: string | null;
+  item_key?: string | null;
+  item_title?: string | null;
 }
 
 export interface CardBugMessage {
