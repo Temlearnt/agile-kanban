@@ -1,0 +1,1001 @@
+'use client';
+
+import { Fragment, useMemo, useState } from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  Check,
+  CheckSquare,
+  Code,
+  Copy,
+  Download,
+  FileText,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  List,
+  ListOrdered,
+  Minus,
+  Plus,
+  Quote,
+  Table2,
+  Trash2,
+  Underline,
+} from 'lucide-react';
+
+type BlockType =
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'paragraph'
+  | 'bullet'
+  | 'numbered'
+  | 'checklist'
+  | 'quote'
+  | 'table'
+  | 'divider';
+
+type DocBlock = {
+  id: string;
+  type: BlockType;
+  text: string;
+  checked?: boolean;
+  align?: 'left' | 'center' | 'right';
+  rows?: string[][];
+};
+
+const COPY = {
+  id: {
+    modeWord: 'Halaman Word (Visual)',
+    modeMarkdown: 'Sumber Markdown',
+    insertTemplate: 'Isi Template Peran',
+    exportWord: 'Unduh Word (.doc)',
+    exportMd: 'Unduh .md',
+    copyAll: 'Salin',
+    copied: 'Tersalin',
+    blockStyle: 'Gaya Paragraf',
+    optParagraph: 'Teks Normal',
+    optH1: 'Heading 1',
+    optH2: 'Heading 2',
+    optH3: 'Heading 3',
+    optBullet: 'Daftar Poin',
+    optNumbered: 'Daftar Nomor',
+    optChecklist: 'Checklist QA',
+    optQuote: 'Kutipan',
+    addParagraph: 'Paragraf',
+    addChecklist: 'Checklist',
+    addTable: 'Tabel 3×3',
+    addDivider: 'Garis Pemisah',
+    addRow: '+ Baris',
+    addCol: '+ Kolom',
+    moveUp: 'Naik',
+    moveDown: 'Turun',
+    deleteBlock: 'Hapus blok',
+    emptyPage: 'Klik tombol di bawah atau pilih "Isi Template Peran" untuk mulai menulis.',
+    placeholderLine: 'Ketik teks di sini… (Enter untuk baris baru)',
+    wordsLabel: 'Kata',
+    charsLabel: 'Karakter',
+    readLabel: 'Estimasi baca',
+    minUnit: 'mnt',
+    docFooterHint: 'Dokumen disimpan aman sebagai versi terstruktur & dapat diunduh ke Microsoft Word (.doc).',
+  },
+  en: {
+    modeWord: 'Word Page (Visual)',
+    modeMarkdown: 'Markdown Source',
+    insertTemplate: 'Insert Role Template',
+    exportWord: 'Download Word (.doc)',
+    exportMd: 'Download .md',
+    copyAll: 'Copy',
+    copied: 'Copied',
+    blockStyle: 'Paragraph Style',
+    optParagraph: 'Normal Text',
+    optH1: 'Heading 1',
+    optH2: 'Heading 2',
+    optH3: 'Heading 3',
+    optBullet: 'Bullet List',
+    optNumbered: 'Numbered List',
+    optChecklist: 'QA Checklist',
+    optQuote: 'Blockquote',
+    addParagraph: 'Paragraph',
+    addChecklist: 'Checklist',
+    addTable: 'Table 3×3',
+    addDivider: 'Divider',
+    addRow: '+ Row',
+    addCol: '+ Column',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    deleteBlock: 'Delete block',
+    emptyPage: 'Click a button below or "Insert Role Template" to start writing.',
+    placeholderLine: 'Type here… (Press Enter for a new paragraph)',
+    wordsLabel: 'Words',
+    charsLabel: 'Characters',
+    readLabel: 'Read time',
+    minUnit: 'min',
+    docFooterHint: 'Documents save with version tracking and export cleanly to Microsoft Word (.doc).',
+  },
+} as const;
+
+let blockCounter = 1;
+function nextBlockId() {
+  blockCounter += 1;
+  return `blk_${blockCounter}`;
+}
+
+function markdownToBlocks(markdown: string): DocBlock[] {
+  const lines = markdown.split(/\r?\n/);
+  const blocks: DocBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = raw.trimEnd();
+
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // Markdown Table
+    if (line.trim().startsWith('|') && line.trim().endsWith('|')) {
+      const tableLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim().startsWith('|') &&
+        lines[i].trim().endsWith('|')
+      ) {
+        tableLines.push(lines[i].trim());
+        i += 1;
+      }
+      const parsedRows = tableLines
+        .filter((row) => !/^\|[\s:|-]+\|$/.test(row))
+        .map((row) =>
+          row
+            .slice(1, -1)
+            .split('|')
+            .map((cell) => cell.trim())
+        );
+      if (parsedRows.length > 0) {
+        blocks.push({ id: nextBlockId(), type: 'table', text: '', rows: parsedRows });
+      }
+      continue;
+    }
+
+    if (/^---+$/.test(line.trim())) {
+      blocks.push({ id: nextBlockId(), type: 'divider', text: '' });
+    } else if (line.startsWith('### ')) {
+      blocks.push({ id: nextBlockId(), type: 'h3', text: line.slice(4) });
+    } else if (line.startsWith('## ')) {
+      blocks.push({ id: nextBlockId(), type: 'h2', text: line.slice(3) });
+    } else if (line.startsWith('# ')) {
+      blocks.push({ id: nextBlockId(), type: 'h1', text: line.slice(2) });
+    } else if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
+      blocks.push({
+        id: nextBlockId(),
+        type: 'checklist',
+        text: line.slice(6),
+        checked: true,
+      });
+    } else if (line.startsWith('- [ ] ')) {
+      blocks.push({
+        id: nextBlockId(),
+        type: 'checklist',
+        text: line.slice(6),
+        checked: false,
+      });
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      blocks.push({ id: nextBlockId(), type: 'bullet', text: line.slice(2) });
+    } else if (/^\d+\.\s+/.test(line)) {
+      blocks.push({
+        id: nextBlockId(),
+        type: 'numbered',
+        text: line.replace(/^\d+\.\s+/, ''),
+      });
+    } else if (line.startsWith('> ')) {
+      blocks.push({ id: nextBlockId(), type: 'quote', text: line.slice(2) });
+    } else {
+      blocks.push({ id: nextBlockId(), type: 'paragraph', text: line });
+    }
+    i += 1;
+  }
+
+  return blocks.length > 0
+    ? blocks
+    : [{ id: nextBlockId(), type: 'paragraph', text: '' }];
+}
+
+function blocksToMarkdown(blocks: DocBlock[]): string {
+  let numSeq = 0;
+  return blocks
+    .map((b) => {
+      if (b.type !== 'numbered') numSeq = 0;
+      switch (b.type) {
+        case 'h1':
+          return `# ${b.text}`;
+        case 'h2':
+          return `## ${b.text}`;
+        case 'h3':
+          return `### ${b.text}`;
+        case 'bullet':
+          return `- ${b.text}`;
+        case 'numbered':
+          numSeq += 1;
+          return `${numSeq}. ${b.text}`;
+        case 'checklist':
+          return `- [${b.checked ? 'x' : ' '}] ${b.text}`;
+        case 'quote':
+          return `> ${b.text}`;
+        case 'divider':
+          return '---';
+        case 'table': {
+          const rows = b.rows || [['Kolom 1', 'Kolom 2'], ['', '']];
+          const cols = Math.max(1, rows[0]?.length || 2);
+          const header = `| ${rows[0].join(' | ')} |`;
+          const sep = `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`;
+          const body = rows.slice(1).map((r) => `| ${r.join(' | ')} |`);
+          return [header, sep, ...body].join('\n');
+        }
+        default:
+          return b.text;
+      }
+    })
+    .join('\n\n');
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function inlineFormatSafeHtml(raw: string): string {
+  let escaped = escapeHtml(raw);
+  escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  escaped = escaped.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  escaped = escaped.replace(/__(.+?)__/g, '<u>$1</u>');
+  escaped = escaped.replace(/`(.+?)`/g, '<code>$1</code>');
+  return escaped;
+}
+
+// Safe React JSX inline formatter (never uses dangerouslySetInnerHTML)
+function InlineTextPreview({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|`[^`]+`)/g);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return (
+            <strong key={idx} className="font-semibold text-slate-950">
+              {part.slice(2, -2)}
+            </strong>
+          );
+        }
+        if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+          return (
+            <em key={idx} className="italic">
+              {part.slice(1, -1)}
+            </em>
+          );
+        }
+        if (part.startsWith('__') && part.endsWith('__') && part.length > 4) {
+          return (
+            <u key={idx} className="underline underline-offset-2">
+              {part.slice(2, -2)}
+            </u>
+          );
+        }
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+          return (
+            <code
+              key={idx}
+              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.9em] text-indigo-700"
+            >
+              {part.slice(1, -1)}
+            </code>
+          );
+        }
+        return <Fragment key={idx}>{part}</Fragment>;
+      })}
+    </>
+  );
+}
+
+export function WordDocumentEditor({
+  title,
+  docTypeLabel,
+  status,
+  version,
+  content,
+  onChangeContent,
+  onInsertTemplate,
+  lang,
+}: {
+  title: string;
+  docTypeLabel: string;
+  status: string;
+  version: number;
+  content: string;
+  onChangeContent: (next: string) => void;
+  onInsertTemplate: () => void;
+  lang: 'id' | 'en';
+}) {
+  const t = COPY[lang];
+  const [mode, setMode] = useState<'word' | 'markdown'>('word');
+  const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const blocks = useMemo(() => markdownToBlocks(content), [content]);
+  const activeBlock =
+    blocks.find((b) => b.id === focusedBlockId) || blocks[0] || null;
+
+  const stats = useMemo(() => {
+    const trimmed = content.trim();
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    const chars = content.length;
+    const mins = Math.max(1, Math.ceil(words / 200));
+    return { words, chars, mins };
+  }, [content]);
+
+  const commitBlocks = (next: DocBlock[]) => {
+    onChangeContent(blocksToMarkdown(next));
+  };
+
+  const updateBlock = (id: string, patch: Partial<DocBlock>) => {
+    const next = blocks.map((b) => (b.id === id ? { ...b, ...patch } : b));
+    commitBlocks(next);
+  };
+
+  const addBlockAfter = (type: BlockType, afterId?: string) => {
+    const newBlock: DocBlock = {
+      id: nextBlockId(),
+      type,
+      text: '',
+      ...(type === 'checklist' ? { checked: false } : {}),
+      ...(type === 'table'
+        ? {
+            rows: [
+              ['Item / Fitur', 'PIC / Peran', 'Status'],
+              ['Contoh 1', 'PM / BA', 'Draft'],
+              ['Contoh 2', 'QA', 'Review'],
+            ],
+          }
+        : {}),
+    };
+    const idx = afterId ? blocks.findIndex((b) => b.id === afterId) : blocks.length - 1;
+    const next = [...blocks];
+    next.splice(idx + 1, 0, newBlock);
+    commitBlocks(next);
+    setFocusedBlockId(newBlock.id);
+  };
+
+  const removeBlock = (id: string) => {
+    if (blocks.length <= 1) {
+      commitBlocks([{ id: blocks[0].id, type: 'paragraph', text: '' }]);
+      return;
+    }
+    commitBlocks(blocks.filter((b) => b.id !== id));
+    setFocusedBlockId(null);
+  };
+
+  const moveBlock = (id: string, dir: -1 | 1) => {
+    const idx = blocks.findIndex((b) => b.id === id);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= blocks.length) return;
+    const copy = [...blocks];
+    const [item] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, item);
+    commitBlocks(copy);
+  };
+
+  const toggleInlineMarker = (marker: '**' | '*' | '__' | '`') => {
+    if (!activeBlock || activeBlock.type === 'table' || activeBlock.type === 'divider') return;
+    const current = activeBlock.text;
+    if (current.startsWith(marker) && current.endsWith(marker) && current.length >= marker.length * 2) {
+      updateBlock(activeBlock.id, {
+        text: current.slice(marker.length, current.length - marker.length),
+      });
+    } else {
+      updateBlock(activeBlock.id, {
+        text: `${marker}${current || 'teks'}${marker}`,
+      });
+    }
+  };
+
+  const exportAsWordDoc = () => {
+    const bodyHtml = blocks
+      .map((b) => {
+        const alignStyle = b.align ? ` style="text-align:${b.align}"` : '';
+        switch (b.type) {
+          case 'h1':
+            return `<h1${alignStyle}>${inlineFormatSafeHtml(b.text)}</h1>`;
+          case 'h2':
+            return `<h2${alignStyle}>${inlineFormatSafeHtml(b.text)}</h2>`;
+          case 'h3':
+            return `<h3${alignStyle}>${inlineFormatSafeHtml(b.text)}</h3>`;
+          case 'bullet':
+            return `<ul><li>${inlineFormatSafeHtml(b.text)}</li></ul>`;
+          case 'numbered':
+            return `<ol><li>${inlineFormatSafeHtml(b.text)}</li></ol>`;
+          case 'checklist':
+            return `<p>${b.checked ? '☑' : '☐'} ${inlineFormatSafeHtml(b.text)}</p>`;
+          case 'quote':
+            return `<blockquote>${inlineFormatSafeHtml(b.text)}</blockquote>`;
+          case 'divider':
+            return '<hr />';
+          case 'table': {
+            const rows = b.rows || [];
+            const rowsHtml = rows
+              .map(
+                (r, rIdx) =>
+                  `<tr>${r
+                    .map((cell) =>
+                      rIdx === 0
+                        ? `<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#f1f5f9;">${escapeHtml(cell)}</th>`
+                        : `<td style="border:1px solid #cbd5e1;padding:6px 10px;">${escapeHtml(cell)}</td>`
+                    )
+                    .join('')}</tr>`
+              )
+              .join('');
+            return `<table style="border-collapse:collapse;width:100%;margin:12px 0;">${rowsHtml}</table>`;
+          }
+          default:
+            return `<p${alignStyle}>${inlineFormatSafeHtml(b.text)}</p>`;
+        }
+      })
+      .join('\n');
+
+    const safeTitle = escapeHtml(title || 'FlowBoard Document');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safeTitle}</title><style>body{font-family:Calibri,Arial,sans-serif;line-height:1.6;color:#0f172a;margin:36px;}h1{font-size:22pt;margin-bottom:8pt;}h2{font-size:15pt;border-bottom:1px solid #cbd5e1;padding-bottom:4pt;margin-top:16pt;}blockquote{border-left:3px solid #4f46e5;padding-left:12px;color:#475569;}</style></head><body><p style="font-size:10pt;color:#64748b;">${escapeHtml(docTypeLabel)} · ${escapeHtml(status)} · v${version || 1}</p><h1>${safeTitle}</h1>${bodyHtml}</body></html>`;
+    const blob = new Blob(['\ufeff', html], { type: 'application/msword' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(title || 'dokumen-flowboard').toLowerCase().replace(/[^a-z0-9-_]+/gi, '-')}.doc`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportAsMarkdown = () => {
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(title || 'dokumen-flowboard').toLowerCase().replace(/[^a-z0-9-_]+/gi, '-')}.md`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const numberedMap = useMemo(() => {
+    const map = new Map<string, number>();
+    let seq = 0;
+    for (const block of blocks) {
+      if (block.type === 'numbered') {
+        seq += 1;
+        map.set(block.id, seq);
+      } else {
+        seq = 0;
+      }
+    }
+    return map;
+  }, [blocks]);
+
+  return (
+    <div className="mt-4 space-y-3">
+      {/* Top Word Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3 py-2.5">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setMode('word')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
+              mode === 'word'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            <span>{t.modeWord}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('markdown')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
+              mode === 'markdown'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Code className="h-3.5 w-3.5" />
+            <span>{t.modeMarkdown}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onInsertTemplate}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300"
+          >
+            {t.insertTemplate}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(content);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copied ? t.copied : t.copyAll}</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportAsMarkdown}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t.exportMd}</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportAsWordDoc}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t.exportWord}</span>
+          </button>
+        </div>
+      </div>
+
+      {mode === 'word' ? (
+        <>
+          {/* Word Formatting Ribbon */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2">
+            <select
+              aria-label={t.blockStyle}
+              value={activeBlock?.type || 'paragraph'}
+              onChange={(e) => {
+                if (activeBlock && activeBlock.type !== 'table' && activeBlock.type !== 'divider') {
+                  updateBlock(activeBlock.id, { type: e.target.value as BlockType });
+                }
+              }}
+              className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+            >
+              <option value="paragraph">{t.optParagraph}</option>
+              <option value="h1">{t.optH1}</option>
+              <option value="h2">{t.optH2}</option>
+              <option value="h3">{t.optH3}</option>
+              <option value="bullet">{t.optBullet}</option>
+              <option value="numbered">{t.optNumbered}</option>
+              <option value="checklist">{t.optChecklist}</option>
+              <option value="quote">{t.optQuote}</option>
+            </select>
+
+            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            {/* Inline Formatting */}
+            <button
+              type="button"
+              onClick={() => toggleInlineMarker('**')}
+              title="Bold"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Bold className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleInlineMarker('*')}
+              title="Italic"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Italic className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleInlineMarker('__')}
+              title="Underline"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Underline className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleInlineMarker('`')}
+              title="Code"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Code className="h-3.5 w-3.5" />
+            </button>
+
+            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            {/* Headings & Lists Quick Buttons */}
+            <button
+              type="button"
+              onClick={() => addBlockAfter('h1', activeBlock?.id)}
+              title="Heading 1"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Heading1 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('h2', activeBlock?.id)}
+              title="Heading 2"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Heading2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('h3', activeBlock?.id)}
+              title="Heading 3"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Heading3 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('bullet', activeBlock?.id)}
+              title={t.optBullet}
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <List className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('numbered', activeBlock?.id)}
+              title={t.optNumbered}
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <ListOrdered className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('checklist', activeBlock?.id)}
+              title={t.optChecklist}
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('quote', activeBlock?.id)}
+              title={t.optQuote}
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Quote className="h-3.5 w-3.5" />
+            </button>
+
+            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            {/* Alignment */}
+            {(
+              [
+                ['left', AlignLeft],
+                ['center', AlignCenter],
+                ['right', AlignRight],
+              ] as const
+            ).map(([alignKey, Icon]) => (
+              <button
+                key={alignKey}
+                type="button"
+                onClick={() => activeBlock && updateBlock(activeBlock.id, { align: alignKey })}
+                className={`rounded-md p-1.5 ${
+                  activeBlock?.align === alignKey
+                    ? 'bg-indigo-50 text-indigo-700'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </button>
+            ))}
+
+            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => addBlockAfter('table', activeBlock?.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300"
+            >
+              <Table2 className="h-3.5 w-3.5 text-indigo-600" />
+              <span>{t.addTable}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => addBlockAfter('divider', activeBlock?.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300"
+            >
+              <Minus className="h-3.5 w-3.5" />
+              <span>{t.addDivider}</span>
+            </button>
+          </div>
+
+          {/* A4 Paper Sheet Workspace */}
+          <div className="rounded-xl border border-slate-200 bg-[#EEF1F6] p-4 sm:p-8">
+            <div className="mx-auto min-h-[580px] max-w-[780px] rounded-lg border border-slate-200 bg-white px-6 py-8 shadow-xs sm:px-12 sm:py-10">
+              {/* Document Header Metadata */}
+              <div className="mb-6 border-b border-slate-200 pb-4">
+                <p className="font-mono text-[11px] text-slate-400">
+                  {docTypeLabel} · {status} · v{version || 1}
+                </p>
+                <h2 className="mt-1 font-display text-xl font-semibold tracking-tight text-slate-900">
+                  {title || 'Untitled Document'}
+                </h2>
+              </div>
+
+              {/* Editable Blocks */}
+              <div className="space-y-2.5">
+                {blocks.map((block) => {
+                  const isFocused = focusedBlockId === block.id;
+                  const alignClass =
+                    block.align === 'center'
+                      ? 'text-center'
+                      : block.align === 'right'
+                      ? 'text-right'
+                      : 'text-left';
+
+                  return (
+                    <div
+                      key={block.id}
+                      className={`group relative rounded-lg px-2 py-1 transition-colors ${
+                        isFocused ? 'bg-indigo-50/40 ring-1 ring-indigo-200' : 'hover:bg-slate-50/80'
+                      }`}
+                    >
+                      {/* Hover Block Actions */}
+                      <div className="absolute -right-1 top-1 z-10 hidden items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1 py-0.5 shadow-2xs group-hover:flex group-focus-within:flex">
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(block.id, -1)}
+                          title={t.moveUp}
+                          className="p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveBlock(block.id, 1)}
+                          title={t.moveDown}
+                          className="p-1 text-slate-400 hover:text-slate-700"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeBlock(block.id)}
+                          title={t.deleteBlock}
+                          className="p-1 text-slate-400 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+
+                      {block.type === 'divider' ? (
+                        <div
+                          onClick={() => setFocusedBlockId(block.id)}
+                          className="cursor-pointer py-3"
+                        >
+                          <hr className="border-slate-200" />
+                        </div>
+                      ) : block.type === 'table' ? (
+                        <div
+                          onClick={() => setFocusedBlockId(block.id)}
+                          className="my-2 overflow-x-auto"
+                        >
+                          <table className="w-full border-collapse text-xs">
+                            <tbody>
+                              {(block.rows || []).map((row, rIdx) => (
+                                <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-50 font-semibold' : ''}>
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="border border-slate-200 p-0">
+                                      <input
+                                        value={cell}
+                                        onFocus={() => setFocusedBlockId(block.id)}
+                                        onChange={(e) => {
+                                          const nextRows = (block.rows || []).map((rr, ri) =>
+                                            ri === rIdx
+                                              ? rr.map((cc, ci) =>
+                                                  ci === cIdx ? e.target.value : cc
+                                                )
+                                              : rr
+                                          );
+                                          updateBlock(block.id, { rows: nextRows });
+                                        }}
+                                        className="w-full bg-transparent px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:bg-indigo-50/40"
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          <div className="mt-1.5 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cols = block.rows?.[0]?.length || 3;
+                                updateBlock(block.id, {
+                                  rows: [
+                                    ...(block.rows || []),
+                                    Array.from({ length: cols }, () => ''),
+                                  ],
+                                });
+                              }}
+                              className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                            >
+                              {t.addRow}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateBlock(block.id, {
+                                  rows: (block.rows || []).map((r, ri) => [
+                                    ...r,
+                                    ri === 0 ? `Kolom ${r.length + 1}` : '',
+                                  ]),
+                                });
+                              }}
+                              className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                            >
+                              {t.addCol}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={`flex items-start gap-2.5 ${alignClass}`}>
+                          {block.type === 'bullet' && (
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-500" />
+                          )}
+                          {block.type === 'numbered' && (
+                            <span className="mt-0.5 w-5 shrink-0 font-mono text-xs font-semibold tabular-nums text-slate-500">
+                              {numberedMap.get(block.id) || 1}.
+                            </span>
+                          )}
+                          {block.type === 'checklist' && (
+                            <input
+                              type="checkbox"
+                              checked={Boolean(block.checked)}
+                              onChange={(e) =>
+                                updateBlock(block.id, { checked: e.target.checked })
+                              }
+                              className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-indigo-600"
+                            />
+                          )}
+                          {block.type === 'quote' && (
+                            <span className="mt-0.5 font-serif text-lg leading-none text-indigo-400">
+                              “
+                            </span>
+                          )}
+
+                          {isFocused ? (
+                            <textarea
+                              autoFocus
+                              rows={
+                                block.text.length > 90
+                                  ? Math.min(6, Math.ceil(block.text.length / 75))
+                                  : 1
+                              }
+                              value={block.text}
+                              placeholder={t.placeholderLine}
+                              onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  const nextType =
+                                    block.type === 'bullet' ||
+                                    block.type === 'numbered' ||
+                                    block.type === 'checklist'
+                                      ? block.type
+                                      : 'paragraph';
+                                  addBlockAfter(nextType, block.id);
+                                } else if (e.key === 'Backspace' && !block.text) {
+                                  e.preventDefault();
+                                  removeBlock(block.id);
+                                }
+                              }}
+                              className={`w-full resize-none bg-transparent outline-none ${alignClass} ${
+                                block.type === 'h1'
+                                  ? 'font-display text-xl font-bold text-slate-900'
+                                  : block.type === 'h2'
+                                  ? 'font-display text-base font-bold text-slate-900'
+                                  : block.type === 'h3'
+                                  ? 'font-display text-sm font-semibold text-slate-800'
+                                  : block.type === 'quote'
+                                  ? 'italic text-sm text-slate-600'
+                                  : 'text-sm leading-relaxed text-slate-800'
+                              }`}
+                            />
+                          ) : (
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => setFocusedBlockId(block.id)}
+                              onFocus={() => setFocusedBlockId(block.id)}
+                              className={`min-h-[24px] w-full cursor-text ${alignClass} ${
+                                block.type === 'h1'
+                                  ? 'font-display text-xl font-bold text-slate-900'
+                                  : block.type === 'h2'
+                                  ? 'border-b border-slate-100 pb-1 font-display text-base font-bold text-slate-900'
+                                  : block.type === 'h3'
+                                  ? 'font-display text-sm font-semibold text-slate-800'
+                                  : block.type === 'quote'
+                                  ? 'italic text-sm text-slate-600'
+                                  : block.type === 'checklist' && block.checked
+                                  ? 'text-sm text-slate-400 line-through'
+                                  : 'text-sm leading-relaxed text-slate-800'
+                              }`}
+                            >
+                              {block.text ? (
+                                <InlineTextPreview text={block.text} />
+                              ) : (
+                                <span className="text-slate-300">{t.placeholderLine}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Quick Add Bar inside paper footer */}
+              <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => addBlockAfter('paragraph')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{t.addParagraph}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addBlockAfter('checklist')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                >
+                  <CheckSquare className="h-3.5 w-3.5" />
+                  <span>{t.addChecklist}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addBlockAfter('table')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                  <span>{t.addTable}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        <textarea
+          value={content}
+          onChange={(e) => onChangeContent(e.target.value)}
+          rows={18}
+          className="w-full rounded-lg border border-slate-200 px-3.5 py-3 font-mono text-xs leading-relaxed outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+          placeholder={t.placeholderLine}
+        />
+      )}
+
+      {/* Word Status Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[11px] text-slate-500">
+        <span>{t.docFooterHint}</span>
+        <span className="font-mono tabular-nums text-slate-700">
+          {t.wordsLabel}: {stats.words} · {t.charsLabel}: {stats.chars} · {t.readLabel}:{' '}
+          {stats.mins} {t.minUnit}
+        </span>
+      </div>
+    </div>
+  );
+}

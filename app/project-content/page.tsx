@@ -5,15 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
   Copy,
   ExternalLink,
-  Eye,
   FileText,
   GitBranch,
   Loader2,
-  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -21,6 +18,12 @@ import {
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
+import {
+  RAPTOR_PRESETS,
+  RaptorFlowchartEditor,
+  raptorNodesToMermaid,
+} from '../../components/RaptorFlowchartEditor';
+import { WordDocumentEditor } from '../../components/WordDocumentEditor';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
@@ -82,23 +85,7 @@ const docTypeNames: Record<string, { label: string; role: string; starter: strin
   },
 };
 
-const DIAGRAM_STARTERS = {
-  flow: {
-    labelId: 'Alur Fitur & QA',
-    labelEn: 'Feature & QA Flow',
-    code: 'flowchart TD\n  A[Usulan BA] --> B[Desain UI]\n  B --> C[Implementasi Dev]\n  C --> D[Pengujian QA]\n  D --> E[Rilis Produksi]',
-  },
-  api: {
-    labelId: 'Alur Request API',
-    labelEn: 'API Request Flow',
-    code: 'flowchart LR\n  Client[Browser App] --> Auth[Verify JWT]\n  Auth --> Policy[RBAC Check]\n  Policy --> DB[Neon Postgres]',
-  },
-  release: {
-    labelId: 'Pipeline Deployment',
-    labelEn: 'Deployment Pipeline',
-    code: 'flowchart LR\n  PR[Pull Request] --> Lint[Lint & Typecheck]\n  Lint --> Staging[Staging QA]\n  Staging --> Prod[Production Release]',
-  },
-} as const;
+const DEFAULT_RAPTOR_MERMAID = raptorNodesToMermaid(RAPTOR_PRESETS.feature);
 
 const COPY = {
   id: {
@@ -243,90 +230,6 @@ const COPY = {
   },
 } as const;
 
-function parseFlowEdges(src: string): Array<{ from: string; to: string }> {
-  const nodeLabels = new Map<string, string>();
-  const edges: Array<{ from: string; to: string }> = [];
-  for (const rawLine of src.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const match = line.match(
-      /^([A-Za-z0-9_-]+)(?:\[([^\]]+)\])?\s*--+>?\s*(?:\|[^|]+\|\s*)?([A-Za-z0-9_-]+)(?:\[([^\]]+)\])?/
-    );
-    if (!match) continue;
-    const [, fromId, fromLabel, toId, toLabel] = match;
-    if (fromLabel) nodeLabels.set(fromId, fromLabel);
-    if (toLabel) nodeLabels.set(toId, toLabel);
-    edges.push({
-      from: nodeLabels.get(fromId) || fromLabel || fromId,
-      to: nodeLabels.get(toId) || toLabel || toId,
-    });
-  }
-  return edges;
-}
-
-function SafeMarkdownView({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/);
-  return (
-    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-5 text-sm leading-relaxed text-slate-800">
-      {lines.map((line, index) => {
-        const trimmed = line.trim();
-        if (!trimmed) return <div key={index} className="h-1" />;
-        if (trimmed.startsWith('### ')) {
-          return (
-            <h4 key={index} className="font-display text-sm font-semibold text-slate-900">
-              {trimmed.slice(4)}
-            </h4>
-          );
-        }
-        if (trimmed.startsWith('## ')) {
-          return (
-            <h3
-              key={index}
-              className="border-b border-slate-200 pt-2 pb-1 font-display text-base font-semibold text-slate-900"
-            >
-              {trimmed.slice(3)}
-            </h3>
-          );
-        }
-        if (trimmed.startsWith('# ')) {
-          return (
-            <h2 key={index} className="font-display text-lg font-semibold text-slate-900">
-              {trimmed.slice(2)}
-            </h2>
-          );
-        }
-        if (trimmed.startsWith('- [x] ') || trimmed.startsWith('- [X] ')) {
-          return (
-            <p key={index} className="flex items-center gap-2 text-xs text-slate-500 line-through">
-              <Check className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{trimmed.slice(6)}</span>
-            </p>
-          );
-        }
-        if (trimmed.startsWith('- [ ] ')) {
-          return (
-            <p key={index} className="flex items-center gap-2 text-xs text-slate-700">
-              <span className="h-3.5 w-3.5 rounded border border-slate-300 bg-white" />
-              <span>{trimmed.slice(6)}</span>
-            </p>
-          );
-        }
-        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-          return (
-            <p key={index} className="pl-3 text-xs text-slate-700">
-              • {trimmed.slice(2)}
-            </p>
-          );
-        }
-        return (
-          <p key={index} className="text-xs leading-relaxed text-slate-700">
-            {trimmed}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
 export default function ProjectContentPage() {
   const router = useRouter();
   const { lang, setLang } = useLanguage();
@@ -337,7 +240,6 @@ export default function ProjectContentPage() {
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [diagrams, setDiagrams] = useState<DiagramRow[]>([]);
   const [activeTab, setActiveTab] = useState<'document' | 'diagram' | 'git'>('document');
-  const [docMode, setDocMode] = useState<'write' | 'preview'>('write');
   const [selectedId, setSelectedId] = useState('');
   const [title, setTitle] = useState('');
   const [docType, setDocType] = useState('user_story');
@@ -345,7 +247,7 @@ export default function ProjectContentPage() {
   const [version, setVersion] = useState(0);
   const [visibility, setVisibility] = useState('internal');
   const [diagramKind, setDiagramKind] = useState<'mermaid' | 'plantuml'>('mermaid');
-  const [source, setSource] = useState<string>(DIAGRAM_STARTERS.flow.code);
+  const [source, setSource] = useState<string>(DEFAULT_RAPTOR_MERMAID);
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -401,8 +303,6 @@ export default function ProjectContentPage() {
     }, 0);
     return () => window.clearTimeout(projectTimer);
   }, [load, t.errMissingKey]);
-
-  const parsedEdges = useMemo(() => parseFlowEdges(source), [source]);
 
   const selectDocument = (document: DocumentRow) => {
     setActiveTab('document');
@@ -541,7 +441,7 @@ export default function ProjectContentPage() {
         </div>
       </header>
 
-      <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+      <section className="mx-auto max-w-[1380px] px-5 py-8 sm:px-8">
         <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
           {projectName}
         </h1>
@@ -572,7 +472,8 @@ export default function ProjectContentPage() {
               setActiveTab('diagram');
               setSelectedId('');
               setTitle('');
-              setSource(DIAGRAM_STARTERS.flow.code);
+              setDiagramKind('mermaid');
+              setSource(DEFAULT_RAPTOR_MERMAID);
             }}
             className={`min-h-[36px] rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'diagram'
@@ -603,7 +504,7 @@ export default function ProjectContentPage() {
         {activeTab === 'git' ? (
           <GitTimeline project={project} token={token} lang={lang} />
         ) : (
-          <div className="mt-5 grid gap-5 lg:grid-cols-[280px_1fr]">
+          <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
             <aside className="rounded-xl border border-slate-200 bg-white p-4">
               <button
                 type="button"
@@ -611,6 +512,8 @@ export default function ProjectContentPage() {
                   setSelectedId('');
                   setTitle('');
                   setContent('');
+                  setSource(DEFAULT_RAPTOR_MERMAID);
+                  setDiagramKind('mermaid');
                   setNotice('');
                   setError('');
                 }}
@@ -752,122 +655,24 @@ export default function ProjectContentPage() {
               </div>
 
               {activeTab === 'document' ? (
-                <div className="mt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-700">
-                      {t.contentDocLabel}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {!content.trim() && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setContent(docTypeNames[docType]?.starter || '')
-                          }
-                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:border-indigo-300"
-                        >
-                          {t.insertStarter}
-                        </button>
-                      )}
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => setDocMode('write')}
-                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold ${
-                            docMode === 'write'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          <Pencil className="h-3 w-3" />
-                          <span>{t.modeEdit}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDocMode('preview')}
-                          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold ${
-                            docMode === 'preview'
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600'
-                          }`}
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>{t.modePreview}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                  {docMode === 'write' ? (
-                    <textarea
-                      value={content}
-                      onChange={(event) => setContent(event.target.value)}
-                      rows={15}
-                      className="mt-2 w-full rounded-lg border border-slate-200 px-3.5 py-3 font-mono text-xs leading-relaxed outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
-                      placeholder={t.contentPlaceholder}
-                    />
-                  ) : (
-                    <div className="mt-2">
-                      <SafeMarkdownView text={content || t.contentPlaceholder} />
-                    </div>
-                  )}
-                </div>
+                <WordDocumentEditor
+                  title={title}
+                  docTypeLabel={docTypeNames[docType]?.label || docType}
+                  status={status}
+                  version={version}
+                  content={content}
+                  onChangeContent={setContent}
+                  onInsertTemplate={() => setContent(docTypeNames[docType]?.starter || '')}
+                  lang={lang}
+                />
               ) : (
-                <>
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-slate-600">
-                      {t.starterDiagramLabel}
-                    </span>
-                    {Object.entries(DIAGRAM_STARTERS).map(([key, item]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSource(item.code)}
-                        className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
-                      >
-                        {lang === 'id' ? item.labelId : item.labelEn}
-                      </button>
-                    ))}
-                  </div>
-
-                  {parsedEdges.length > 0 && (
-                    <div className="mt-4 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-4">
-                      <p className="text-xs font-semibold text-slate-800">
-                        {t.visualFlowTitle}
-                      </p>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        {parsedEdges.map((edge, idx) => (
-                          <div key={idx} className="flex items-center gap-1.5">
-                            <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800">
-                              {edge.from}
-                            </span>
-                            <ArrowRight className="h-3.5 w-3.5 text-indigo-500" />
-                            <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-800">
-                              {edge.to}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  <label className="mt-4 block text-xs font-semibold text-slate-700">
-                    {t.contentDiagramLabel}
-                    <textarea
-                      value={source}
-                      onChange={(event) => setSource(event.target.value)}
-                      rows={10}
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 px-3.5 py-3 font-mono text-xs leading-relaxed outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
-                      placeholder={t.contentPlaceholder}
-                    />
-                  </label>
-
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4">
-                    <p className="text-xs font-semibold text-slate-600">{t.previewLabel}</p>
-                    <pre className="mt-2 overflow-auto whitespace-pre-wrap font-mono text-xs text-slate-700">
-                      {source || t.previewEmpty}
-                    </pre>
-                  </div>
-                </>
+                <RaptorFlowchartEditor
+                  source={source}
+                  onChangeSource={setSource}
+                  diagramKind={diagramKind}
+                  title={title}
+                  lang={lang}
+                />
               )}
 
               {error && (
