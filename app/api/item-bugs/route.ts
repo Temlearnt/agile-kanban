@@ -4,12 +4,11 @@ import { databaseUnavailable, sql } from '../../../lib/db';
 import { can, visibleItemIds } from '../../../lib/permissions';
 import { matchesImageSignature } from '../../../lib/file-signature';
 import { addItemWatcher, notifyItemEvent } from '../../../lib/notifications';
-import { canVerifyBug } from '../../../lib/bug-policy.mjs';
+import { canVerifyBug, isBugStatusTransitionAllowed } from '../../../lib/bug-policy.mjs';
 
 const validProjectKey = (value: unknown) => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 const validCardId = (value: unknown) => typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null;
 const severities = new Set(['low', 'medium', 'high', 'critical']);
-const statuses = new Set(['open', 'fix_submitted', 'verified', 'reopened']);
 
 function migrationMissing(error: unknown) {
   const code = (error as { code?: string })?.code;
@@ -215,6 +214,7 @@ export async function PATCH(request: Request) {
     if (action === 'submit_fix') {
       if (!message) return json({ error: 'Penjelasan perbaikan wajib diisi.' }, 400);
       if (!await can(actor, projectKey, 'item.edit', itemId)) return json({ error: 'Anda tidak berhak mengirim perbaikan.' }, 403);
+      if (!isBugStatusTransitionAllowed({ action, currentStatus: String(bug.status), hasEditPermission: true })) return json({ error: 'Status bug tidak mengizinkan pengiriman perbaikan.' }, 409);
       const [updated] = await sql`
         UPDATE flowboard_item_bugs
         SET status = 'fix_submitted', fix_description = ${message}, fixed_by_user_id = ${actor.userId},
@@ -233,10 +233,13 @@ export async function PATCH(request: Request) {
     }
 
     if (action === 'verify' || action === 'reopen') {
-      if (bug.status !== 'fix_submitted') return json({ error: 'Belum ada perbaikan yang menunggu verifikasi.' }, 409);
       if (!await can(actor, projectKey, 'bug.verify', itemId)) return json({ error: 'Peran Anda tidak memiliki izin verifikasi.' }, 403);
-      if (await separateVerifierRequired(projectKey) && bug.fixed_by_user_id === actor.userId) {
+      if (!isBugStatusTransitionAllowed({ action, currentStatus: String(bug.status), hasVerifyPermission: true, fixedByUserId: bug.fixed_by_user_id ? String(bug.fixed_by_user_id) : null, actorUserId: actor.userId, requireSeparateVerifier: await separateVerifierRequired(projectKey) })) {
+        if (bug.status !== 'fix_submitted') return json({ error: 'Belum ada perbaikan yang menunggu verifikasi.' }, 409);
+        if (await separateVerifierRequired(projectKey) && bug.fixed_by_user_id === actor.userId) {
         return json({ error: 'Pembuat perbaikan tidak dapat memverifikasi perbaikannya sendiri.' }, 403);
+        }
+        return json({ error: 'Transisi status bug tidak diizinkan.' }, 409);
       }
       const [updated] = await sql`
         UPDATE flowboard_item_bugs
@@ -259,13 +262,13 @@ export async function PATCH(request: Request) {
 
     if (action === 'update') {
       if (!await can(actor, projectKey, 'item.edit', itemId)) return json({ error: 'Anda tidak berhak mengubah bug.' }, 403);
+      if (Object.hasOwn(body, 'status') && !isBugStatusTransitionAllowed({ action, currentStatus: String(bug.status), requestedStatus: typeof body.status === 'string' ? body.status : '', hasEditPermission: true })) return json({ error: 'Status bug hanya dapat diubah melalui transisi submit_fix, verify, atau reopen.' }, 400);
       const severityValue = typeof body.severity === 'string' && severities.has(body.severity) ? body.severity : bug.severity;
-      const statusValue = typeof body.status === 'string' && statuses.has(body.status) ? body.status : bug.status;
       const [updated] = await sql`
         UPDATE flowboard_item_bugs SET
           title = COALESCE(${typeof body.title === 'string' ? body.title.trim().slice(0, 180) : null}, title),
           description = COALESCE(${typeof body.description === 'string' ? body.description.trim().slice(0, 3000) : null}, description),
-          severity = ${severityValue}, status = ${statusValue},
+          severity = ${severityValue},
           reproduction_steps = COALESCE(${typeof body.reproductionSteps === 'string' ? body.reproductionSteps.trim().slice(0, 5000) : null}, reproduction_steps),
           expected_result = COALESCE(${typeof body.expectedResult === 'string' ? body.expectedResult.trim().slice(0, 3000) : null}, expected_result),
           actual_result = COALESCE(${typeof body.actualResult === 'string' ? body.actualResult.trim().slice(0, 3000) : null}, actual_result),

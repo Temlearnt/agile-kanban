@@ -33,7 +33,7 @@ FLOWBOARD_EMAIL_FROM=FlowBoard <undangan@domain-terverifikasi.example>
 
 `NEXT_PUBLIC_NEON_URL` dipakai Neon SDK untuk Auth dan Data API. `DATABASE_URL` dipakai server untuk query PostgreSQL langsung dan tidak boleh diekspos ke browser. Tambahkan domain deployment ke trusted domains Neon Auth.
 
-Untuk instalasi baru, jalankan migration 001 sampai 007 secara berurutan pada branch pengembangan. Sebelum menggunakan migration 006 dan 007 pada data yang sudah ada, ikuti [rencana rollout Fase 1](docs/PHASE1_REVIEW.md) dan verifikasi hasilnya di salinan database. Migration 007 bersifat aditif dan tidak menghapus data snapshot/bug lama.
+Untuk instalasi baru, jalankan migration `001` sampai `009` secara berurutan pada database pengembangan atau branch Neon non-produksi. Migration `006` menjadi fondasi tabel dan permission baru; `007`, `008`, dan `009` bergantung pada tabel tersebut dan harus dijalankan setelahnya. Migration bersifat aditif dan tidak menghapus data lama. Sebelum rollout data yang sudah ada, ikuti [rencana rollout Fase 1](docs/PHASE1_REVIEW.md) dan verifikasi pada salinan database. Jangan jalankan migrasi langsung ke database produksi tanpa backup dan prosedur rollout.
 
 Setelah migration yang diperlukan diterapkan, jalankan:
 

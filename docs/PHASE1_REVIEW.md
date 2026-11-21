@@ -34,13 +34,13 @@ See [`migrations/006_ROLLBACK.md`](../migrations/006_ROLLBACK.md) and [`migratio
 - **Snapshot and item stores can diverge until cutover.** Board writes mirror item metadata, but still use a project-wide snapshot revision. Do not treat `flowboard_items` as the sole write source until item APIs and CLI synchronization are switched together.
 - **Legacy data may contain invalid dates or sparse JSON.** Migration uses safe parsing helpers and defaults; review imported rows on a data copy before rollout.
 - **Superadmin privileges and member access are sensitive.** New account role is not selectable at signup; project writes are checked against ownership/membership. Audit table rejects updates and deletes.
-- **Invitations require a delivery provider.** Migration stores invitations and the repository contains an Indonesian email template, but this project has no server-side transactional email sender configured. Do not report invitation email as operational until a provider is integrated and configured.
+- **Invitation delivery depends on environment configuration.** The code calls Resend when `RESEND_API_KEY`, `FLOWBOARD_EMAIL_FROM`, and an application URL are configured. This workspace cannot prove those values are configured in the deployed environment or that the sender domain is verified.
 - **Database verification is not available in this workspace.** The project owner reports that migrations 006–009 were applied manually in Neon. This workspace has no database connection to independently inspect the live schema or imported row counts.
 
 ## Current rollout status
 
 - Account signup always creates a User. Project permission checks use the central `can()` helper, database permission catalogs after migration 006, per-item grants, visibility checks, and audited superadmin access. Item revisions returned to clients are filtered to visible cards.
-- Invitations now create hashed, seven-day, single-use links; Resend delivery is configured with environment variables. Acceptance requires an authenticated matching email. Pending invitations can be revoked, and invite actions are audited.
+- Invitations now create hashed, seven-day, single-use links; the Resend integration is present and conditional on environment variables. Acceptance requires an authenticated matching email. Pending invitations can be revoked, and invite actions are audited.
 - Stakeholders can comment through a dedicated permission-checked endpoint. Comments, activity, and notifications use normalized tables; board reads merge normalized comments into the compatible snapshot response.
 - Item-specific grants cannot expand a Stakeholder beyond shared-item comments and reads; bug report routes use the central permission checker rather than a separate legacy role gate. Unit coverage includes the stakeholder boundary and cross-item revision merge behavior.
 - Web board card writes include changed card IDs and base item revisions. Stale edits to distinct cards are merged; edits to the same card return a conflict. This is a compatibility bridge; the snapshot remains the storage source and concurrent changes to columns still conflict.

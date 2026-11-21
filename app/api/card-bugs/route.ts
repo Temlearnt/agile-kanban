@@ -1,12 +1,23 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { can, visibleItemIds } from '../../../lib/permissions';
+import { isBugStatusTransitionAllowed } from '../../../lib/bug-policy.mjs';
 
 const validProjectKey = (value: string | null) => value && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 
 async function itemForLegacyCard(projectKey: string, cardId: string) {
   const [item] = await sql!`SELECT id FROM flowboard_items WHERE project_key = ${projectKey} AND legacy_card_id = ${cardId} AND deleted_at IS NULL`;
   return item?.id as string | undefined;
+}
+
+async function separateVerifierRequired(projectKey: string) {
+  try {
+    const [settings] = await sql!`SELECT require_separate_bug_verifier FROM flowboard_project_settings WHERE project_key = ${projectKey}`;
+    return settings ? settings.require_separate_bug_verifier !== false : true;
+  } catch (error) {
+    if (['42P01','42703'].includes(String((error as { code?: string })?.code))) return true;
+    throw error;
+  }
 }
 
 function matchesImageSignature(bytes: Uint8Array, mime: string) {
@@ -30,12 +41,13 @@ export async function GET(request: Request) {
   const visible = await visibleItemIds(result.auth, projectKey, itemRows.map((item) => item.id));
   const visibleRows = rows.filter((row) => itemRows.some((item) => item.legacy_card_id === row.card_id && visible.has(item.id)));
   const messages = visibleRows.length ? await sql`SELECT id, card_id, user_id, user_email, message, created_at FROM flowboard_card_bug_messages WHERE project_key = ${projectKey} AND card_id = ANY(${visibleRows.map((row) => row.card_id)}) ORDER BY created_at` : [];
+  const requireSeparateVerifier = await separateVerifierRequired(projectKey);
   const reports = await Promise.all(visibleRows.map(async (row) => {
     const itemId = itemRows.find((item) => item.legacy_card_id === row.card_id)?.id;
     return {
       cardId: row.card_id, description: row.description, imageDataUrl: row.image_data_url,
       reporterEmail: row.reporter_email, reporterUserId: row.reporter_user_id,
-      canVerify: row.status === 'fix_submitted' && row.fixed_by_user_id !== result.auth.userId && Boolean(itemId && await can(result.auth, projectKey, 'bug.verify', itemId)),
+      canVerify: Boolean(itemId && isBugStatusTransitionAllowed({ action: 'verify', currentStatus: String(row.status), hasVerifyPermission: await can(result.auth, projectKey, 'bug.verify', itemId), fixedByUserId: row.fixed_by_user_id ? String(row.fixed_by_user_id) : null, actorUserId: result.auth.userId, requireSeparateVerifier })),
       status: row.status, fixDescription: row.fix_description, fixedByEmail: row.fixed_by_email, fixedAt: row.fixed_at, updatedAt: row.updated_at,
       messages: messages.filter((message) => message.card_id === row.card_id).map((message) => ({ id: Number(message.id), userId: message.user_id, userEmail: message.user_email, message: message.message, createdAt: message.created_at })),
     };
@@ -75,7 +87,8 @@ export async function POST(request: Request) {
   await sql`INSERT INTO flowboard_card_bug_reports (project_key, card_id, description, image_data, image_mime, reporter_email, reporter_user_id) VALUES (${projectKey}, ${cardId}, ${description.trim()}, ${imageBytes}, ${imageMime}, ${result.auth.email}, ${result.auth.userId}) ON CONFLICT (project_key, card_id) DO UPDATE SET description = EXCLUDED.description, image_data = COALESCE(EXCLUDED.image_data, flowboard_card_bug_reports.image_data), image_mime = COALESCE(EXCLUDED.image_mime, flowboard_card_bug_reports.image_mime), reporter_email = COALESCE(NULLIF(flowboard_card_bug_reports.reporter_email, ''), EXCLUDED.reporter_email), reporter_user_id = COALESCE(flowboard_card_bug_reports.reporter_user_id, EXCLUDED.reporter_user_id), updated_at = now()`;
   await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, target_id) VALUES (${result.auth.userId}, ${projectKey}, 'bug.report_created_or_updated', 'legacy_card_bug', ${cardId})`;
   const [row] = await sql`SELECT card_id, description, CASE WHEN image_data IS NULL THEN NULL ELSE 'data:' || image_mime || ';base64,' || encode(image_data, 'base64') END AS image_data_url, reporter_email, reporter_user_id, fixed_by_user_id, status, fix_description, fixed_by_email, fixed_at, updated_at FROM flowboard_card_bug_reports WHERE project_key = ${projectKey} AND card_id = ${cardId}`;
-  return json({ report: { cardId: row.card_id, description: row.description, imageDataUrl: row.image_data_url, reporterEmail: row.reporter_email, reporterUserId: row.reporter_user_id, canVerify: row.status === 'fix_submitted' && row.fixed_by_user_id !== result.auth.userId && await can(result.auth, projectKey, 'bug.verify', itemId), status: row.status, fixDescription: row.fix_description, fixedByEmail: row.fixed_by_email, fixedAt: row.fixed_at, updatedAt: row.updated_at, messages: [] } });
+  const requireSeparateVerifier = await separateVerifierRequired(projectKey);
+  return json({ report: { cardId: row.card_id, description: row.description, imageDataUrl: row.image_data_url, reporterEmail: row.reporter_email, reporterUserId: row.reporter_user_id, canVerify: isBugStatusTransitionAllowed({ action: 'verify', currentStatus: String(row.status), hasVerifyPermission: await can(result.auth, projectKey, 'bug.verify', itemId), fixedByUserId: row.fixed_by_user_id ? String(row.fixed_by_user_id) : null, actorUserId: result.auth.userId, requireSeparateVerifier }), status: row.status, fixDescription: row.fix_description, fixedByEmail: row.fixed_by_email, fixedAt: row.fixed_at, updatedAt: row.updated_at, messages: [] } });
 }
 
 export async function PATCH(request: Request) {
@@ -100,11 +113,15 @@ export async function PATCH(request: Request) {
   } else if (action === 'submit_fix') {
     if (!await can(result.auth, projectKey, 'item.edit', itemId)) return json({ error: 'Anda tidak memiliki izin untuk mengirim perbaikan.' }, 403);
     if (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 3000) return json({ error: 'Penjelasan perbaikan wajib diisi (maksimal 3000 karakter).' }, 400);
+    if (!isBugStatusTransitionAllowed({ action: 'submit_fix', currentStatus: String(report.status), hasEditPermission: true })) return json({ error: 'Status bug tidak mengizinkan pengiriman perbaikan.' }, 409);
     await sql`UPDATE flowboard_card_bug_reports SET status = 'fix_submitted', fix_description = ${body.message.trim()}, fixed_by_user_id = ${result.auth.userId}, fixed_by_email = ${result.auth.email}, fixed_at = now(), verified_by_user_id = NULL, verified_at = NULL, updated_at = now() WHERE project_key = ${projectKey} AND card_id = ${cardId}`;
   } else if (action === 'verify' || action === 'reopen') {
-    if (report.status !== 'fix_submitted') return json({ error: 'Belum ada perbaikan yang menunggu verifikasi.' }, 409);
     if (!await can(result.auth, projectKey, 'bug.verify', itemId)) return json({ error: 'Peran Anda tidak memiliki izin untuk memverifikasi bug.' }, 403);
-    if (report.fixed_by_user_id === result.auth.userId) return json({ error: 'Pembuat perbaikan tidak dapat memverifikasi perbaikannya sendiri.' }, 403);
+    if (!isBugStatusTransitionAllowed({ action, currentStatus: String(report.status), hasVerifyPermission: true, fixedByUserId: report.fixed_by_user_id ? String(report.fixed_by_user_id) : null, actorUserId: result.auth.userId, requireSeparateVerifier: await separateVerifierRequired(projectKey) })) {
+      if (report.status !== 'fix_submitted') return json({ error: 'Belum ada perbaikan yang menunggu verifikasi.' }, 409);
+      if (await separateVerifierRequired(projectKey) && report.fixed_by_user_id === result.auth.userId) return json({ error: 'Pembuat perbaikan tidak dapat memverifikasi perbaikannya sendiri.' }, 403);
+      return json({ error: 'Transisi status bug tidak diizinkan.' }, 409);
+    }
     const updated = await sql`UPDATE flowboard_card_bug_reports SET status = ${action === 'verify' ? 'verified' : 'reopened'}, verified_by_user_id = ${result.auth.userId}, verified_at = now(), updated_at = now() WHERE project_key = ${projectKey} AND card_id = ${cardId} AND status = 'fix_submitted' RETURNING card_id`;
     if (!updated.length) return json({ error: 'Status laporan berubah. Muat ulang sebelum mencoba lagi.' }, 409);
     await sql`INSERT INTO flowboard_card_bug_messages (project_key, card_id, user_id, user_email, message) VALUES (${projectKey}, ${cardId}, ${result.auth.userId}, ${result.auth.email}, ${action === 'verify' ? 'Memverifikasi: perbaikan sudah benar.' : 'Dibuka kembali: bug masih ditemukan setelah perbaikan.'})`;

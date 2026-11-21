@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { can, visibleItemIds } from '../../../lib/permissions';
+import { hasProjectReadAccess, hasProjectToolsWriteAccess } from '../../../lib/project-tools-policy.mjs';
 
 const projectKey = (value: unknown) => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : '';
 const clean = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -13,7 +14,12 @@ export async function GET(request: Request) {
   if (!sql) return databaseUnavailable();
   const url = new URL(request.url);
   const project = projectKey(url.searchParams.get('project'));
-  if (!project || !await can(auth.auth, project, 'item.view_internal')) return json({ error: 'Proyek tidak ditemukan atau akses ditolak.' }, 404);
+  if (!project) return json({ error: 'Proyek tidak ditemukan atau akses ditolak.' }, 404);
+  const [canViewInternal, canViewShared] = await Promise.all([
+    can(auth.auth, project, 'item.view_internal'),
+    can(auth.auth, project, 'item.view_shared'),
+  ]);
+  if (!hasProjectReadAccess({ canViewInternal, canViewShared })) return json({ error: 'Proyek tidak ditemukan atau akses ditolak.' }, 404);
   try {
     const [items, tokens, filters, workflows] = await Promise.all([
       sql`SELECT id FROM flowboard_items WHERE project_key = ${project} AND deleted_at IS NULL`,
@@ -23,7 +29,8 @@ export async function GET(request: Request) {
     ]);
     const visible = await visibleItemIds(auth.auth, project, items.map((item) => String(item.id)));
     const annotations = visible.size ? await sql`SELECT annotation.id, annotation.design_link_id, annotation.item_id, item.item_key, link.title AS design_title, annotation.author_user_id, annotation.x, annotation.y, annotation.body, annotation.resolved_at, annotation.created_at FROM flowboard_design_annotations annotation JOIN flowboard_items item ON item.id = annotation.item_id JOIN flowboard_design_links link ON link.id = annotation.design_link_id WHERE item.project_key = ${project} AND annotation.item_id = ANY(${[...visible]}) AND link.deleted_at IS NULL ORDER BY annotation.created_at DESC` : [];
-    return json({ tokens, filters, workflows, annotations, permissions: { design: await can(auth.auth, project, 'diagram.edit'), workflow: await can(auth.auth, project, 'workflow.manage') } });
+    const canEditDesign = await can(auth.auth, project, 'diagram.edit');
+    return json({ tokens: canEditDesign ? tokens : [], filters, workflows: canViewInternal ? workflows : [], annotations, permissions: { design: canEditDesign, workflow: await can(auth.auth, project, 'workflow.manage') } });
   } catch (error) {
     if (missingSchema(error)) return json({ error: 'Modul ini memerlukan migrasi FlowBoard terbaru.', code: 'PROJECT_TOOLS_SCHEMA_REQUIRED' }, 503);
     throw error;
@@ -39,6 +46,11 @@ export async function POST(request: Request) {
   const project = projectKey(body.project);
   const kind = clean(body.kind, 40);
   if (!project) return json({ error: 'Project key tidak valid.' }, 400);
+  const [canViewInternal, canViewShared] = await Promise.all([
+    can(auth.auth, project, 'item.view_internal'),
+    can(auth.auth, project, 'item.view_shared'),
+  ]);
+  if (!hasProjectToolsWriteAccess({ canViewInternal, canViewShared })) return json({ error: 'Anda tidak memiliki akses aktif ke proyek ini.' }, 403);
   try {
     if (kind === 'token') {
       if (!await can(auth.auth, project, 'diagram.edit')) return json({ error: 'Izin design system ditolak.' }, 403);
@@ -100,6 +112,11 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const project = projectKey(body.project); const kind = clean(body.kind, 40); const id = clean(body.id, 100);
   if (!project || !id) return json({ error: 'Project atau ID tidak valid.' }, 400);
+  const [canViewInternal, canViewShared] = await Promise.all([
+    can(auth.auth, project, 'item.view_internal'),
+    can(auth.auth, project, 'item.view_shared'),
+  ]);
+  if (!hasProjectToolsWriteAccess({ canViewInternal, canViewShared })) return json({ error: 'Anda tidak memiliki akses aktif ke proyek ini.' }, 403);
   if (kind === 'annotation') {
     const [annotation] = await sql`SELECT annotation.id, annotation.item_id FROM flowboard_design_annotations annotation JOIN flowboard_items item ON item.id = annotation.item_id WHERE annotation.id = ${id} AND item.project_key = ${project}`;
     if (!annotation || !await can(auth.auth, project, 'diagram.edit', String(annotation.item_id))) return json({ error: 'Anotasi tidak ditemukan atau akses ditolak.' }, 404);

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test tests",
+    "typecheck": "tsc --noEmit",
     "flowboard": "node ./cli/bin/flowboard.mjs"
   },
   "dependencies": {

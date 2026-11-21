@@ -349,7 +349,7 @@ export default function BoardPage() {
         const version = `${result.release.major}.${result.release.minor}.${result.release.patch}`;
         setReleaseVersion(version);
         setReleaseRevision(result.release.revision);
-        if (result.releasesCreated > 0) addToast('success', 'Task selesai di-deploy', `Versi proyek sekarang v${version} · revisi ${result.release.revision}.`);
+        if (result.releasesCreated > 0) addToast('success', 'Task dipindahkan ke Selesai', `Versi rilis tercatat v${version} · revisi ${result.release.revision}. Deployment tidak dijalankan.`);
       }
       setSyncMessage(`Tersinkron · revision ${result.revision}`);
     }).catch((error: unknown) => {

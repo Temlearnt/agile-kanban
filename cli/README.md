@@ -25,7 +25,7 @@ npm run flowboard -- doctor
 
 `init` membuat `.flowboard/INDEX.md`, brief/glossary lokal, konteks peran, folder task, `.state.json`, serta `AGENTS.md`/`CLAUDE.md` jika file tersebut belum ada. `context` meminta satu item berdasarkan key stabil ke API; server menerapkan permission dan visibility sebelum mengembalikan detail, relasi, dan komentar. Output disimpan satu item pada `.flowboard/tasks/` dan estimasi token memakai pendekatan karakter/4. Isi brief dan konteks peran tetap lokal. Role CLI tidak menambah izin akun.
 
-CLI hanya menyinkronkan data backlog. File source code proyek tetap lokal dan tidak dikirim ke website.
+CLI menyinkronkan data backlog. File source code proyek tetap lokal dan tidak dikirim ke website. Pengecualian yang disengaja: `doc new`/`doc push` dan `diagram new`/`diagram push` dengan `--file <path>` membaca dan mengunggah isi file yang dipilih sebagai konten dokumen atau sumber diagram. Periksa path dan isi file sebelum menjalankan perintah tersebut; jangan menunjuk file source code atau file yang memuat secret.
 
 ## Akses dan keamanan
 
