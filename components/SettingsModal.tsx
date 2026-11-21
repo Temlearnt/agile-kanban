@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Download, Sliders, Terminal, Upload } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  FileJson,
+  Sliders,
+  Terminal,
+  Upload,
+} from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
 import { KanbanColumn } from '../lib/types';
 import { Modal } from './Modal';
@@ -10,6 +18,7 @@ interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   columns: KanbanColumn[];
+  columnCounts?: Record<string, number>;
   onUpdateWipLimit: (columnId: string, limit: number | null) => void;
   onExportData: () => void;
   onImportData: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -19,64 +28,86 @@ interface SettingsModalProps {
 const COPY = {
   id: {
     modalTitle: 'Pengaturan Papan & Sistem',
-    modalDesc: 'Konfigurasi batas WIP, sinkronisasi CLI, dan cadangan data proyek',
-    tabWip: 'Batas WIP',
-    tabCli: 'VS Code CLI',
-    tabBackup: 'Cadangan',
+    modalDesc: 'Atur kapasitas kolom (WIP), sinkronisasi editor developer, dan cadangan data proyek.',
+    tabWip: 'Batas WIP · PM & Lead',
+    tabCli: 'CLI Editor · Developer',
+    tabBackup: 'Ekspor & Cadangan',
     wipIntro:
-      'Work-In-Progress (WIP) Limit membatasi jumlah kartu aktif pada kolom pilihan Anda.',
-    wipLabel: 'Batas WIP:',
+      'Work-In-Progress (WIP) Limit membantu tim mencegah penumpukan tugas di satu tahap. Angka di sebelah kanan menunjukkan jumlah kartu aktif saat ini.',
+    activeCards: 'aktif',
+    wipLabel: 'Batas kolom',
     wipNone: 'Tanpa Batas',
     wip1: '1 Kartu (Ketat)',
     wip2: '2 Kartu',
     wip3: '3 Kartu',
     wip5: '5 Kartu',
-    cliHeadline: 'Kerjakan backlog dengan editor lokal & VS Code',
+    wip8: '8 Kartu',
+    wip10: '10 Kartu',
+    wipExceededWarning: 'Melebihi batas',
+    cliHeadline: 'Sinkronisasi backlog langsung ke VS Code & editor lokal',
     cliDesc:
-      'CLI FlowBoard mengambil snapshot backlog ke folder proyek lokal agar AI di editor dapat membaca konteks tugas, lalu mengirim perubahan status kembali ke board.',
-    cliStep1: 'Unduh atau pasang folder cli dari FlowBoard, lalu jalankan npm install.',
-    cliStep2: 'Jalankan npm start -- login dan masuk menggunakan akun FlowBoard Anda.',
-    cliStep3Prefix: 'Dari folder proyek lokal di VS Code, jalankan:',
-    cliStep4Prefix: 'Tarik snapshot backlog:',
-    cliStep5Prefix: 'Setelah meninjau hasil di kode lokal, kirim pembaruan:',
+      'Ditujukan bagi tim teknis (Frontend/Backend/DevOps) untuk menarik daftar tugas dan mendorong status selesai tanpa meninggalkan terminal.',
+    cliStep1: 'Masuk ke folder cli FlowBoard dan pasang dependensi dengan npm install.',
+    cliStep2: 'Autentikasi akun sekali saja:',
+    cliStep3: 'Tautkan folder repositori lokal ke proyek ini:',
+    cliStep4: 'Tarik snapshot backlog terbaru:',
+    cliStep5: 'Setelah perubahan selesai & ditinjau, kirim pembaruan ke board:',
+    copy: 'Salin',
+    copied: 'Disalin',
     cliNote1:
-      'Setelah push, muat ulang papan web. Jika terjadi konflik revisi, simpan salinan lokal, tarik versi terbaru, gabungkan perubahan, lalu push kembali.',
+      'Jika terjadi konflik revisi saat push, simpan salinan lokal, jalankan pull ulang, gabungkan perubahan, lalu push kembali.',
     cliNote2:
-      'CLI berkomunikasi melalui backend terautentikasi tanpa perlu menyimpan string koneksi database secara lokal.',
-    backupIntro: 'Ekspor atau impor data papan proyek ini dalam format JSON.',
+      'Autentikasi menggunakan token sesi backend — tidak ada kredensial database yang disimpan di mesin lokal.',
+    backupIntro:
+      'Simpan salinan lengkap struktur kolom dan kartu papan dalam format JSON untuk arsip PM/BA atau migrasi proyek.',
+    exportTitle: 'Unduh cadangan JSON',
+    exportDesc: 'Mencakup seluruh kolom, kartu, checklist, dan target tanggal saat ini.',
     exportJson: 'Ekspor JSON',
-    importJson: 'Impor JSON',
+    importTitle: 'Pulihkan dari cadangan JSON',
+    importDesc: 'Memuat ulang struktur papan dari file cadangan FlowBoard sebelumnya.',
+    importJson: 'Pilih file JSON',
     close: 'Tutup',
   },
   en: {
     modalTitle: 'Board & System Settings',
-    modalDesc: 'Configure WIP limits, CLI synchronization, and project backups',
-    tabWip: 'WIP Limits',
-    tabCli: 'VS Code CLI',
-    tabBackup: 'Backup',
+    modalDesc: 'Configure column WIP capacity, developer CLI sync, and project JSON backups.',
+    tabWip: 'WIP Limits · PM & Lead',
+    tabCli: 'Editor CLI · Developer',
+    tabBackup: 'Export & Backup',
     wipIntro:
-      'Work-In-Progress (WIP) limits cap the number of active cards allowed in a column.',
-    wipLabel: 'WIP limit:',
+      'Work-In-Progress (WIP) limits prevent bottlenecks by capping active cards per stage. Current active counts are shown next to each column.',
+    activeCards: 'active',
+    wipLabel: 'Column cap',
     wipNone: 'Unlimited',
     wip1: '1 Card (Strict)',
     wip2: '2 Cards',
     wip3: '3 Cards',
     wip5: '5 Cards',
-    cliHeadline: 'Work your backlog alongside VS Code locally',
+    wip8: '8 Cards',
+    wip10: '10 Cards',
+    wipExceededWarning: 'Over cap',
+    cliHeadline: 'Sync backlog directly inside VS Code & local editors',
     cliDesc:
-      'The FlowBoard CLI pulls a backlog snapshot into your local project folder so editor tools can read tasks, then pushes approved status updates back to the board.',
-    cliStep1: 'Open or install the FlowBoard cli package and run npm install.',
-    cliStep2: 'Run npm start -- login and sign in with your FlowBoard account.',
-    cliStep3Prefix: 'From your local repository terminal in VS Code, run:',
-    cliStep4Prefix: 'Pull the backlog snapshot:',
-    cliStep5Prefix: 'After reviewing local edits, push updates back:',
+      'Built for technical roles (Frontend/Backend/DevOps) to pull backlog specs and push progress updates from the terminal.',
+    cliStep1: 'Navigate to the FlowBoard cli package and run npm install.',
+    cliStep2: 'Authenticate once with your FlowBoard account:',
+    cliStep3: 'Link your local repository to this project:',
+    cliStep4: 'Pull the latest backlog snapshot:',
+    cliStep5: 'After reviewing local changes, push status updates back:',
+    copy: 'Copy',
+    copied: 'Copied',
     cliNote1:
-      'Refresh the web board after pushing. On revision conflict, back up local edits, pull the latest board state, merge changes, and push again.',
+      'On revision conflict during push, keep a local backup, pull the latest board state, merge changes, and push again.',
     cliNote2:
-      'The CLI authenticates through the web backend—no local database URLs or service secrets are required.',
-    backupIntro: 'Export or import this project board data in JSON format.',
+      'Authentication uses short-lived backend session tokens — no database connection strings are stored locally.',
+    backupIntro:
+      'Download or restore a complete JSON snapshot of columns, cards, and checklists for PM/BA archives.',
+    exportTitle: 'Download JSON backup',
+    exportDesc: 'Includes all columns, cards, checklists, and due dates.',
     exportJson: 'Export JSON',
-    importJson: 'Import JSON',
+    importTitle: 'Restore from JSON backup',
+    importDesc: 'Replaces current local board layout from a prior FlowBoard JSON file.',
+    importJson: 'Choose JSON file',
     close: 'Close',
   },
 } as const;
@@ -85,6 +116,7 @@ export function SettingsModal({
   isOpen,
   onClose,
   columns,
+  columnCounts,
   onUpdateWipLimit,
   onExportData,
   onImportData,
@@ -93,6 +125,24 @@ export function SettingsModal({
   const { lang } = useLanguage();
   const t = COPY[lang];
   const [activeTab, setActiveTab] = useState<'wip' | 'cli' | 'backup'>('wip');
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  const copyCommand = async (id: string, cmd: string) => {
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(id);
+      window.setTimeout(() => setCopiedCmd((cur) => (cur === id ? null : cur)), 1800);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const cliSteps = [
+    { id: 'login', label: t.cliStep2, cmd: 'node <path-cli>/bin/flowboard.mjs login' },
+    { id: 'link', label: t.cliStep3, cmd: `node <path-cli>/bin/flowboard.mjs link ${projectKey}` },
+    { id: 'pull', label: t.cliStep4, cmd: 'node <path-cli>/bin/flowboard.mjs pull' },
+    { id: 'push', label: t.cliStep5, cmd: 'node <path-cli>/bin/flowboard.mjs push' },
+  ];
 
   return (
     <Modal
@@ -104,91 +154,115 @@ export function SettingsModal({
     >
       <div className="flex flex-col gap-5">
         {/* Segmented Tab Header */}
-        <div className="flex gap-1 border-b border-slate-200 pb-2 dark:border-slate-800">
+        <div className="inline-flex w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
           <button
             type="button"
             onClick={() => setActiveTab('wip')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'wip'
-                ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             <Sliders className="h-3.5 w-3.5" />
-            {t.tabWip}
+            <span>{t.tabWip}</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('cli')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'cli'
-                ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             <Terminal className="h-3.5 w-3.5" />
-            {t.tabCli}
+            <span>{t.tabCli}</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('backup')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               activeTab === 'backup'
-                ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
-            <Download className="h-3.5 w-3.5" />
-            {t.tabBackup}
+            <FileJson className="h-3.5 w-3.5" />
+            <span>{t.tabBackup}</span>
           </button>
         </div>
 
         {/* TAB 1: WIP LIMITS */}
         {activeTab === 'wip' && (
           <div className="flex flex-col gap-4">
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               {t.wipIntro}
             </p>
 
             <div className="flex flex-col gap-2.5">
-              {columns.map((col) => (
-                <div
-                  key={col.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40"
-                >
-                  <div className="min-w-0">
-                    <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      {col.name}
-                    </span>
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {col.description}
-                    </span>
-                  </div>
+              {columns.map((col) => {
+                const count = columnCounts?.[col.id] ?? 0;
+                const over = col.wipLimit !== null && count > col.wipLimit;
+                return (
+                  <div
+                    key={col.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-800/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: col.color }}
+                        />
+                        <span className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {col.name}
+                        </span>
+                        {columnCounts && (
+                          <span
+                            className={`font-mono text-[11px] tabular-nums ${
+                              over
+                                ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            · {count} {t.activeCards}
+                            {over ? ` (${t.wipExceededWarning})` : ''}
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-0.5 block pl-4.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {col.description}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs text-slate-500 dark:text-slate-400">
-                      {t.wipLabel}
-                    </label>
-                    <select
-                      value={col.wipLimit === null ? 'none' : col.wipLimit}
-                      onChange={(e) => {
-                        const val =
-                          e.target.value === 'none'
-                            ? null
-                            : parseInt(e.target.value, 10);
-                        onUpdateWipLimit(col.id, val);
-                      }}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      <option value="none">{t.wipNone}</option>
-                      <option value="1">{t.wip1}</option>
-                      <option value="2">{t.wip2}</option>
-                      <option value="3">{t.wip3}</option>
-                      <option value="5">{t.wip5}</option>
-                    </select>
+                    <div className="flex items-center gap-2">
+                      <label className="text-xs text-slate-500 dark:text-slate-400">
+                        {t.wipLabel}
+                      </label>
+                      <select
+                        value={col.wipLimit === null ? 'none' : col.wipLimit}
+                        onChange={(e) => {
+                          const val =
+                            e.target.value === 'none'
+                              ? null
+                              : parseInt(e.target.value, 10);
+                          onUpdateWipLimit(col.id, val);
+                        }}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <option value="none">{t.wipNone}</option>
+                        <option value="1">{t.wip1}</option>
+                        <option value="2">{t.wip2}</option>
+                        <option value="3">{t.wip3}</option>
+                        <option value="5">{t.wip5}</option>
+                        <option value="8">{t.wip8}</option>
+                        <option value="10">{t.wip10}</option>
+                      </select>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -196,7 +270,7 @@ export function SettingsModal({
         {/* TAB 2: CLI */}
         {activeTab === 'cli' && (
           <div className="flex flex-col gap-4">
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-4 text-xs dark:border-indigo-900/50 dark:bg-indigo-950/20">
               <p className="font-semibold text-slate-900 dark:text-white">
                 {t.cliHeadline}
               </p>
@@ -204,33 +278,48 @@ export function SettingsModal({
                 {t.cliDesc}
               </p>
             </div>
-            <ol className="list-inside list-decimal space-y-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              <li>{t.cliStep1}</li>
-              <li>{t.cliStep2}</li>
-              <li>
-                {t.cliStep3Prefix}{' '}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                  node &lt;path-cli&gt;/bin/flowboard.mjs link {projectKey}
-                </code>
-              </li>
-              <li>
-                {t.cliStep4Prefix}{' '}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                  node &lt;path-cli&gt;/bin/flowboard.mjs pull
-                </code>
-              </li>
-              <li>
-                {t.cliStep5Prefix}{' '}
-                <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                  node &lt;path-cli&gt;/bin/flowboard.mjs push
-                </code>
-              </li>
-            </ol>
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {t.cliNote1}
+
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              1. {t.cliStep1}
             </p>
+
+            <div className="space-y-2.5">
+              {cliSteps.map((step, index) => (
+                <div
+                  key={step.id}
+                  className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                      {index + 2}. {step.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void copyCommand(step.id, step.cmd)}
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    >
+                      {copiedCmd === step.id ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-600" />
+                          <span>{t.copied}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>{t.copy}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <code className="mt-1.5 block overflow-x-auto rounded-lg bg-slate-900 px-3 py-2 font-mono text-[11px] text-slate-100">
+                    {step.cmd}
+                  </code>
+                </div>
+              ))}
+            </div>
+
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {t.cliNote2}
+              {t.cliNote1} · {t.cliNote2}
             </p>
           </div>
         )}
@@ -238,28 +327,48 @@ export function SettingsModal({
         {/* TAB 3: BACKUP */}
         {activeTab === 'backup' && (
           <div className="flex flex-col gap-4">
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               {t.backupIntro}
             </p>
 
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={onExportData}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <Download className="h-4 w-4" /> {t.exportJson}
-              </button>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {t.exportTitle}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.exportDesc}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onExportData}
+                  className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
+                >
+                  <Download className="h-3.5 w-3.5" /> {t.exportJson}
+                </button>
+              </div>
 
-              <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
-                <Upload className="h-4 w-4" /> {t.importJson}
-                <input
-                  type="file"
-                  accept=".json"
-                  onChange={onImportData}
-                  className="hidden"
-                />
-              </label>
+              <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                    {t.importTitle}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.importDesc}
+                  </p>
+                </div>
+                <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <Upload className="h-3.5 w-3.5" /> {t.importJson}
+                  <input
+                    type="file"
+                    accept=".json"
+                    onChange={onImportData}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
           </div>
         )}
@@ -278,3 +387,4 @@ export function SettingsModal({
     </Modal>
   );
 }
+

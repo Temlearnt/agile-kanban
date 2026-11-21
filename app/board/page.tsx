@@ -126,6 +126,16 @@ const BOARD_COPY = {
     cmdSearchPrefix: 'Cari',
     cmdSearchSuffix: 'di item papan',
     cmdHint: 'Gunakan Ctrl/Cmd+K untuk membuka panel ini dari papan.',
+    lensLabel: 'Fokus peran:',
+    lensAll: 'Semua',
+    lensTech: 'Teknis IT',
+    lensQa: 'QA & Review',
+    lensPm: 'PM & BA',
+    allAssignees: 'Semua Assignee',
+    onlyBugsToggle: 'Ada Bug',
+    resetFilters: 'Reset Filter',
+    qaReviewCue: 'Siap dicek QA / Review',
+    techHint: 'Tekan ⌘K untuk perintah cepat',
   },
   en: {
     defaultUser: 'User',
@@ -202,6 +212,16 @@ const BOARD_COPY = {
     cmdSearchPrefix: 'Search',
     cmdSearchSuffix: 'in board items',
     cmdHint: 'Press Ctrl/Cmd+K anytime to open this command palette.',
+    lensLabel: 'Role lens:',
+    lensAll: 'All',
+    lensTech: 'Engineering IT',
+    lensQa: 'QA & Review',
+    lensPm: 'PM & BA',
+    allAssignees: 'All Assignees',
+    onlyBugsToggle: 'Has Bugs',
+    resetFilters: 'Reset Filters',
+    qaReviewCue: 'Ready for QA / Review',
+    techHint: 'Press ⌘K for quick commands',
   },
 } as const;
 
@@ -447,10 +467,13 @@ export default function BoardPage() {
     };
   }, [projectKey, loadBugReports, loadDesignLinks, loadNotifications]);
 
-  // Search & Filter State
+  // Search, Filter & Role Lens State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPriority, setSelectedPriority] = useState<string>('all');
   const [selectedEpic, setSelectedEpic] = useState<string>('all');
+  const [selectedAssignee, setSelectedAssignee] = useState<string>('all');
+  const [onlyWithBugs, setOnlyWithBugs] = useState(false);
+  const [roleLens, setRoleLens] = useState<'all' | 'tech' | 'qa' | 'pm'>('all');
 
   // Modals & Drawers State
   const [activeCardModal, setActiveCardModal] = useState<KanbanCard | null>(null);
@@ -975,14 +998,26 @@ export default function BoardPage() {
 
       const matchesEpic = (selectedEpic === 'all' || card.epic === selectedEpic) && (!savedStatus || card.columnId === savedStatus);
 
-      return matchesSearch && matchesSavedSearch && matchesPriority && matchesEpic;
-    });
-  }, [cards, searchQuery, selectedPriority, selectedEpic, savedFilters, activeSavedFilter]);
+      const matchesAssignee = selectedAssignee === 'all' || card.assignee?.name === selectedAssignee;
+      const matchesBug = !onlyWithBugs || (bugReports[card.id]?.length || 0) > 0;
 
-  // Unique Epics
+      return matchesSearch && matchesSavedSearch && matchesPriority && matchesEpic && matchesAssignee && matchesBug;
+    });
+  }, [cards, searchQuery, selectedPriority, selectedEpic, selectedAssignee, onlyWithBugs, bugReports, savedFilters, activeSavedFilter]);
+
+  // Unique Epics & Assignees & Column Counts
   const epics = useMemo(() => {
-    return Array.from(new Set(cards.map((c) => c.epic)));
+    return Array.from(new Set(cards.map((c) => c.epic).filter(Boolean)));
   }, [cards]);
+  const assignees = useMemo(() => {
+    return Array.from(new Set(cards.map((c) => c.assignee?.name).filter((n): n is string => Boolean(n))));
+  }, [cards]);
+  const columnCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const card of cards) counts[card.columnId] = (counts[card.columnId] || 0) + 1;
+    return counts;
+  }, [cards]);
+  const hasActiveFilters = Boolean(searchQuery || selectedPriority !== 'all' || selectedEpic !== 'all' || selectedAssignee !== 'all' || onlyWithBugs || activeSavedFilter);
   const doneCount = cards.filter((card) => /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
   const inProgressCount = cards.filter((card) => /progress|dikerjakan|berjalan/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
   const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
@@ -1269,6 +1304,21 @@ export default function BoardPage() {
               ))}
             </select>
 
+            {/* Assignee Filter */}
+            <select
+              aria-label={t.allAssignees}
+              value={selectedAssignee}
+              onChange={(e) => setSelectedAssignee(e.target.value)}
+              className="hidden xl:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">{t.allAssignees}</option>
+              {assignees.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+
             {(userRole === 'admin' || userRole === 'superadmin') && <Link
               href={`/project-members?project=${encodeURIComponent(projectKey)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
@@ -1304,10 +1354,51 @@ export default function BoardPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 sm:px-6 shrink-0 dark:border-slate-800">
           <div className="flex items-center gap-5 text-xs">
-            {([['board',t.viewBoard],['list',t.viewList],['calendar',t.viewCalendar],['timeline',t.viewTimeline]] as const).map(([view,label]) => <button type="button" key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold transition-colors ${boardView === view ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'}`}>{label}</button>)}
-            <button type="button" onClick={() => setIsHistoryDrawerOpen(true)} className="hidden sm:inline py-3 font-medium text-slate-500 hover:text-indigo-600">{t.navHistory}</button>
+            {([['board',t.viewBoard],['list',t.viewList],['calendar',t.viewCalendar],['timeline',t.viewTimeline]] as const).map(([view,label]) => <button type="button" key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold whitespace-nowrap transition-colors ${boardView === view ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'}`}>{label}</button>)}
+            <button type="button" onClick={() => setIsHistoryDrawerOpen(true)} className="hidden sm:inline py-3 font-medium whitespace-nowrap text-slate-500 hover:text-indigo-600">{t.navHistory}</button>
           </div>
-          <div className="flex items-center gap-3 py-1.5"><label className="text-xs text-slate-500">{t.savedFilterLabel}<select aria-label={t.savedFilterLabel} value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><option value="">{t.allItemsOption}</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label><span className="hidden md:inline text-xs text-slate-400">{syncMessage || t.savedHint}</span></div>
+          <div className="flex flex-wrap items-center gap-2 py-1.5">
+            <div className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+              <span className="px-2 text-slate-400">{t.lensLabel}</span>
+              {([['all',t.lensAll],['tech',t.lensTech],['qa',t.lensQa],['pm',t.lensPm]] as const).map(([id,label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setRoleLens(id)}
+                  className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap transition-colors ${roleLens === id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setOnlyWithBugs((v) => !v)}
+              aria-pressed={onlyWithBugs}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${onlyWithBugs ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`}
+            >
+              <AlertTriangle className="h-3 w-3" />
+              <span>{t.onlyBugsToggle}</span>
+            </button>
+            <label className="text-xs text-slate-500"><select aria-label={t.savedFilterLabel} value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><option value="">{t.allItemsOption}</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSelectedPriority('all');
+                  setSelectedEpic('all');
+                  setSelectedAssignee('all');
+                  setOnlyWithBugs(false);
+                  setActiveSavedFilter('');
+                }}
+                className="text-xs font-semibold text-indigo-600 hover:underline whitespace-nowrap"
+              >
+                {t.resetFilters}
+              </button>
+            )}
+            <span className="hidden 2xl:inline text-xs text-slate-400">{roleLens === 'tech' ? t.techHint : syncMessage || t.savedHint}</span>
+          </div>
         </div>
 
         {/* --- MOBILE COLUMN QUICK SWITCHER --- */}
@@ -1446,9 +1537,14 @@ export default function BoardPage() {
                             {card.title}
                           </h3>
                           {bugReports[card.id]?.length ? <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}</span> : null}
+                          {roleLens === 'qa' && /review|qa|test/i.test(column.name) && (
+                            <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                              {t.qaReviewCue}
+                            </p>
+                          )}
 
                           {/* Card Description Snippet */}
-                          {card.description && (
+                          {roleLens !== 'pm' && card.description && (
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                               {card.description}
                             </p>
@@ -1596,6 +1692,7 @@ export default function BoardPage() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         columns={columns}
+        columnCounts={columnCounts}
         onUpdateWipLimit={handleUpdateWipLimit}
         onExportData={handleExportData}
         onImportData={handleImportData}
@@ -1607,6 +1704,10 @@ export default function BoardPage() {
         isOpen={isHistoryDrawerOpen}
         onClose={() => setIsHistoryDrawerOpen(false)}
         history={history}
+        onSelectCard={(cardId) => {
+          const found = cards.find((c) => c.id === cardId);
+          if (found) setActiveCardModal(found);
+        }}
       />
 
       {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>

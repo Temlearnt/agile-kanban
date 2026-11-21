@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, FileUp, Loader2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  FileUp,
+  Loader2,
+} from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
 import { csvValue as get, parseFlowBoardCsv } from '../../lib/csv-import.mjs';
@@ -14,18 +21,26 @@ type Column = { id: string; name?: string; title?: string };
 const COPY = {
   id: {
     back: 'Kembali ke papan',
-    title: 'Impor backlog dari CSV',
+    title: 'Impor Backlog dari CSV',
     subtitle:
-      'Gunakan file CSV hasil ekspor Jira, Linear, atau spreadsheet. Setiap baris dibuat sebagai item FlowBoard memakai izin proyek yang sama.',
-    note: 'Impor dibatasi 100 item per file. Kolom judul yang dikenali: Summary, Title, Issue Title, Name. Target tanggal otomatis hanya untuk format YYYY-MM-DD. File diproses langsung di browser.',
-    chooseCsv: 'Pilih file CSV',
-    chooseHint: 'Maksimal 2 MB · hingga 100 item',
+      'Gunakan file CSV hasil ekspor Jira, Linear, atau Excel/Google Sheets. Setiap baris dibuat langsung sebagai item FlowBoard.',
+    note: 'Impor dibatasi 100 item per file. Kolom judul yang dikenali otomatis: Summary, Title, Issue Title, atau Name. Target tanggal otomatis untuk format YYYY-MM-DD.',
+    downloadSample: 'Unduh Contoh Template CSV',
+    chooseCsv: 'Pilih atau seret file CSV',
+    chooseHint: 'Maksimal 2 MB · hingga 100 item · diproses aman di browser',
     rowsLabel: 'baris siap diimpor',
-    targetColumn: 'Kolom tujuan',
+    mappingTitle: 'Pemetaan Kolom Terdeteksi',
+    targetColumn: 'Kolom tujuan di Board',
+    colRow: '#',
     colTitle: 'Judul',
     colPriority: 'Prioritas',
     colDue: 'Target',
-    importButton: (count: number) => `Impor ${count} item`,
+    colStatus: 'Validasi',
+    validOk: 'Siap',
+    dateSkipped: 'Tanggal diabaikan (bukan YYYY-MM-DD)',
+    importButton: (count: number) => `Impor ${count} item ke Board`,
+    importingProgress: (done: number, total: number) => `Mengimpor ${done}/${total}…`,
+    openBoardCta: 'Buka Papan Kanban',
     errAuth: 'Autentikasi belum siap.',
     errLoad: 'Tidak dapat memuat proyek.',
     errFile: 'Pilih file CSV dengan ukuran maksimal 2 MB.',
@@ -36,18 +51,26 @@ const COPY = {
   },
   en: {
     back: 'Back to board',
-    title: 'Import backlog from CSV',
+    title: 'Import Backlog from CSV',
     subtitle:
-      'Import CSV exports from Jira, Linear, or spreadsheets. Rows are created as FlowBoard cards using your existing project permissions.',
-    note: 'Imports are capped at 100 items per file. Recognized title columns: Summary, Title, Issue Title, Name. Due dates parse automatically in YYYY-MM-DD format.',
+      'Import CSV exports from Jira, Linear, or Excel/Google Sheets. Rows are created as FlowBoard cards using your project permissions.',
+    note: 'Imports are capped at 100 items per file. Recognized title columns: Summary, Title, Issue Title, or Name. Due dates parse automatically in YYYY-MM-DD format.',
+    downloadSample: 'Download Sample CSV Template',
     chooseCsv: 'Select CSV file',
-    chooseHint: 'Max 2 MB · up to 100 items',
+    chooseHint: 'Max 2 MB · up to 100 items · parsed safely in your browser',
     rowsLabel: 'rows ready to import',
-    targetColumn: 'Destination column',
+    mappingTitle: 'Detected Column Mapping',
+    targetColumn: 'Destination Board column',
+    colRow: '#',
     colTitle: 'Title',
     colPriority: 'Priority',
     colDue: 'Due date',
-    importButton: (count: number) => `Import ${count} items`,
+    colStatus: 'Validation',
+    validOk: 'Ready',
+    dateSkipped: 'Date skipped (expected YYYY-MM-DD)',
+    importButton: (count: number) => `Import ${count} items to Board`,
+    importingProgress: (done: number, total: number) => `Importing ${done}/${total}…`,
+    openBoardCta: 'Open Kanban Board',
     errAuth: 'Authentication is not ready yet.',
     errLoad: 'Unable to load project.',
     errFile: 'Choose a CSV file smaller than 2 MB.',
@@ -70,6 +93,8 @@ export default function ImportPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [importedCount, setImportedCount] = useState(0);
 
   useEffect(() => {
     const key = new URLSearchParams(window.location.search).get('project') || '';
@@ -97,26 +122,74 @@ export default function ImportPage() {
     })();
   }, [t.errAuth, t.errLoad]);
 
+  const detectedMapping = useMemo(() => {
+    if (!rows.length) return [];
+    const keys = Object.keys(rows[0]).map((k) => k.toLowerCase());
+    return [
+      {
+        source:
+          keys.find((k) => ['summary', 'title', 'issue title', 'name'].includes(k)) ||
+          'Summary',
+        target: t.colTitle,
+      },
+      {
+        source: keys.find((k) => ['description', 'details'].includes(k)) || '—',
+        target: 'Deskripsi',
+      },
+      {
+        source: keys.find((k) => k === 'priority') || '—',
+        target: t.colPriority,
+      },
+      {
+        source:
+          keys.find((k) =>
+            ['duedate', 'due date', 'due date (dd/mm/yyyy)', 'target date'].includes(k)
+          ) || '—',
+        target: t.colDue,
+      },
+    ];
+  }, [rows, t.colDue, t.colPriority, t.colTitle]);
+
   const preview = useMemo(
     () =>
-      rows.slice(0, 6).map((row) => ({
-        title: get(row, 'summary', 'title', 'issue title', 'name'),
-        description: get(row, 'description', 'details'),
-        priority: get(row, 'priority').toLowerCase(),
-        dueDate: get(
+      rows.slice(0, 10).map((row) => {
+        const dueRaw = get(
           row,
           'duedate',
           'due date',
           'due date (dd/mm/yyyy)',
           'target date'
-        ),
-      })),
+        );
+        const validDate = !dueRaw || /^\d{4}-\d{2}-\d{2}$/.test(dueRaw);
+        return {
+          title: get(row, 'summary', 'title', 'issue title', 'name'),
+          priority: get(row, 'priority').toLowerCase(),
+          dueDate: dueRaw,
+          validDate,
+        };
+      }),
     [rows]
   );
+
+  const downloadTemplate = () => {
+    const csv = [
+      'Summary,Description,Priority,Due Date,Labels',
+      '"Design onboarding empty state","Clarify role handoff copy for BA and QA",high,2026-06-15,"ux;onboarding"',
+      '"Add API rate limit alert","Notify DevOps channel when threshold exceeds 85%",medium,2026-06-22,"backend;ops"',
+    ].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'flowboard-import-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const onFile = async (file?: File) => {
     if (!file) return;
     setError('');
+    setNotice('');
+    setImportedCount(0);
     if (!file.name.toLowerCase().endsWith('.csv') || file.size > 2 * 1024 * 1024) {
       setError(t.errFile);
       return;
@@ -137,15 +210,14 @@ export default function ImportPage() {
     setBusy(true);
     setError('');
     setNotice('');
+    setProgress({ done: 0, total: rows.length });
     let imported = 0;
     const failed: string[] = [];
     try {
       const token = await neon.auth.getJWTToken(false);
-      for (const row of rows) {
-        const title = get(row, 'summary', 'title', 'issue title', 'name').slice(
-          0,
-          500
-        );
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const title = get(row, 'summary', 'title', 'issue title', 'name').slice(0, 500);
         const priorityText = get(row, 'priority').toLowerCase();
         const priority =
           priorityText.includes('critical') ||
@@ -153,10 +225,10 @@ export default function ImportPage() {
           priorityText === 'blocker'
             ? 'critical'
             : priorityText.includes('high')
-              ? 'high'
-              : priorityText.includes('low')
-                ? 'low'
-                : 'medium';
+            ? 'high'
+            : priorityText.includes('low')
+            ? 'low'
+            : 'medium';
         const date = get(row, 'duedate', 'due date', 'target date');
         const body = {
           project,
@@ -183,7 +255,9 @@ export default function ImportPage() {
           const result = await response.json();
           failed.push(`${title}: ${result.error || response.status}`);
         }
+        setProgress({ done: i + 1, total: rows.length });
       }
+      setImportedCount(imported);
       setNotice(t.noticeDone(imported, rows.length, failed.length));
       if (failed.length) setError(failed.slice(0, 3).join(' · '));
       if (imported === rows.length) setRows([]);
@@ -191,6 +265,7 @@ export default function ImportPage() {
       setError(cause instanceof Error ? cause.message : t.errFail);
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -207,7 +282,7 @@ export default function ImportPage() {
           <LanguageToggle lang={lang} onChange={setLang} />
           <Link
             href={`/board?project=${encodeURIComponent(project)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>{t.back}</span>
@@ -216,12 +291,24 @@ export default function ImportPage() {
       </header>
 
       <section className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-          {t.title}
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
-          {t.subtitle}
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+              {t.title}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
+              {t.subtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={downloadTemplate}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>{t.downloadSample}</span>
+          </button>
+        </div>
 
         <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
           {t.note}
@@ -236,12 +323,24 @@ export default function ImportPage() {
           </p>
         )}
         {notice && (
-          <p
+          <div
             role="status"
-            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800"
           >
-            {notice}
-          </p>
+            <span className="inline-flex items-center gap-2 font-medium">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              {notice}
+            </span>
+            {importedCount > 0 && (
+              <Link
+                href={`/board?project=${encodeURIComponent(project)}`}
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+              >
+                <span>{t.openBoardCta}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
         )}
 
         <section className="mt-5 rounded-xl border border-slate-200 bg-white p-6">
@@ -249,9 +348,7 @@ export default function ImportPage() {
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
               <FileUp className="h-5 w-5" />
             </span>
-            <span className="text-sm font-semibold text-slate-900">
-              {t.chooseCsv}
-            </span>
+            <span className="text-sm font-semibold text-slate-900">{t.chooseCsv}</span>
             <span className="text-xs text-slate-500">{t.chooseHint}</span>
             <input
               type="file"
@@ -269,6 +366,21 @@ export default function ImportPage() {
 
           {rows.length > 0 && (
             <>
+              <div className="mt-4 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4">
+                <p className="text-xs font-semibold text-slate-800">{t.mappingTitle}</p>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-4">
+                  {detectedMapping.map((item) => (
+                    <div
+                      key={item.target}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                    >
+                      <p className="font-mono text-[11px] text-slate-500">{item.source}</p>
+                      <p className="mt-0.5 font-semibold text-indigo-700">→ {item.target}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <label className="mt-4 block text-xs font-semibold text-slate-700">
                 {t.targetColumn}
                 <select
@@ -288,14 +400,19 @@ export default function ImportPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500">
                     <tr className="border-b border-slate-200">
+                      <th className="w-10 px-3 py-2.5 font-semibold">{t.colRow}</th>
                       <th className="px-3 py-2.5 font-semibold">{t.colTitle}</th>
                       <th className="px-3 py-2.5 font-semibold">{t.colPriority}</th>
                       <th className="px-3 py-2.5 font-semibold">{t.colDue}</th>
+                      <th className="px-3 py-2.5 font-semibold">{t.colStatus}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {preview.map((row, index) => (
                       <tr key={index}>
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400">
+                          {index + 1}
+                        </td>
                         <td className="max-w-md truncate px-3 py-2.5 font-medium text-slate-900">
                           {row.title}
                         </td>
@@ -305,11 +422,37 @@ export default function ImportPage() {
                         <td className="px-3 py-2.5 font-mono tabular-nums text-slate-500">
                           {row.dueDate || '—'}
                         </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              row.validDate ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {row.validDate ? t.validOk : t.dateSkipped}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+
+              {progress && (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>{t.importingProgress(progress.done, progress.total)}</span>
+                    <span className="font-mono tabular-nums">
+                      {Math.round((progress.done / progress.total) * 100)}%
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="h-full rounded-full bg-indigo-600 transition-all"
+                      style={{ width: `${(progress.done / progress.total) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <button
                 type="button"
