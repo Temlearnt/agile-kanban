@@ -28,6 +28,20 @@ export async function POST(request: Request) {
   await sql`INSERT INTO flowboard_item_activity (item_id, actor_user_id, action, details) VALUES (${item.id}, ${authenticated.auth.userId}, 'comment.created', ${JSON.stringify({ commentId: id })}::jsonb)`;
   await addItemWatcher(item.id, authenticated.auth.userId);
   const recipients = await sql`SELECT user_id FROM flowboard_item_assignees WHERE item_id = ${item.id} UNION SELECT user_id FROM flowboard_item_watchers WHERE item_id = ${item.id}`;
+  const mentionHandles = [...new Set((text.match(/@([a-zA-Z0-9._-]{2,60})/g) || []).map((m) => m.slice(1).toLowerCase()))];
+  const mentionedUserIds: string[] = [];
+  if (mentionHandles.length > 0) {
+    const members = await sql`
+      SELECT user_id, LOWER(split_part(email, '@', 1)) AS handle
+      FROM flowboard_project_members
+      WHERE project_key = ${project} AND user_id IS NOT NULL
+    `;
+    for (const m of members) {
+      if (m.user_id && mentionHandles.includes(String(m.handle))) {
+        mentionedUserIds.push(String(m.user_id));
+      }
+    }
+  }
   await notifyUsers({
     userIds: recipients.map((row) => String(row.user_id)),
     projectKey: project,
@@ -36,5 +50,15 @@ export async function POST(request: Request) {
     payload: { commentId: id, author: name, itemKey: itemKey || null, cardId: item.legacy_card_id || cardId },
     excludeUserId: authenticated.auth.userId,
   });
+  if (mentionedUserIds.length > 0) {
+    await notifyUsers({
+      userIds: mentionedUserIds,
+      projectKey: project,
+      itemId: item.id,
+      kind: 'item.mention',
+      payload: { commentId: id, author: name, itemKey: itemKey || null, cardId: item.legacy_card_id || cardId, snippet: text.slice(0, 120) },
+      excludeUserId: authenticated.auth.userId,
+    });
+  }
   return json({ comment: { id: comment.id, cardId: item.legacy_card_id || cardId, itemKey: itemKey || null, userName: comment.author_name, userRole: 'developer', text: comment.body, createdAt: comment.created_at } }, 201);
 }

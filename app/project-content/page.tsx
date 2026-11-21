@@ -10,11 +10,15 @@ import {
   ExternalLink,
   FileText,
   GitBranch,
+  History,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Trash2,
+  X,
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
@@ -26,6 +30,7 @@ import {
 import { WordDocumentEditor } from '../../components/WordDocumentEditor';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import { generateId, getNowIso } from '../../lib/utils';
 
 type DocumentRow = {
   id: string;
@@ -45,6 +50,63 @@ type DiagramRow = {
   version: number;
   visibility: string;
 };
+
+type DocVersionRow = {
+  version: number;
+  content: string;
+  created_by: string | null;
+  created_at: string;
+};
+
+type DocCommentRow = {
+  id: string;
+  document_id: string;
+  block_hint: string | null;
+  body: string;
+  author_email: string;
+  resolved_at: string | null;
+  created_at: string;
+};
+
+function computeLineDiff(oldText: string, newText: string) {
+  const oldLines = oldText.split(/\r?\n/);
+  const newLines = newText.split(/\r?\n/);
+  const m = oldLines.length;
+  const n = newLines.length;
+  // Fast fallback for very large files (> 400 lines)
+  if (m * n > 160_000) {
+    return [
+      ...oldLines.map((line) => ({ kind: 'removed' as const, line })),
+      ...newLines.map((line) => ({ kind: 'added' as const, line })),
+    ];
+  }
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      if (oldLines[i] === newLines[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
+      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const out: Array<{ kind: 'same' | 'added' | 'removed'; line: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (oldLines[i] === newLines[j]) {
+      out.push({ kind: 'same', line: oldLines[i] });
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push({ kind: 'removed', line: oldLines[i] });
+      i += 1;
+    } else {
+      out.push({ kind: 'added', line: newLines[j] });
+      j += 1;
+    }
+  }
+  while (i < m) out.push({ kind: 'removed', line: oldLines[i++] });
+  while (j < n) out.push({ kind: 'added', line: newLines[j++] });
+  return out;
+}
 
 const docTypeNames: Record<string, { label: string; role: string; starter: string }> = {
   brd: {
@@ -157,6 +219,24 @@ const COPY = {
     noticeGitConnect: 'Repositori berhasil dihubungkan.',
     errGitToggle: 'Pengaturan repositori gagal diubah.',
     errGitDisconnect: 'Repositori gagal diputuskan.',
+    btnHistoryDiff: 'Riwayat & Diff Versi',
+    btnDocComments: 'Catatan Review',
+    diffModalTitle: 'Riwayat Versi & Perbandingan (Diff)',
+    diffSelectVersion: 'Bandingkan dengan versi:',
+    diffRestoreBtn: 'Pulihkan ke Editor',
+    diffNoVersions: 'Belum ada riwayat versi tersimpan.',
+    diffComparing: (v: number) => `Versi ${v} vs Draft Editor Saat Ini`,
+    commentsPanelTitle: 'Catatan Review Dokumen',
+    commentsEmpty: 'Belum ada catatan review pada dokumen ini.',
+    commentHintPh: 'Bagian / blok (opsional, mis. Acceptance Criteria)',
+    commentBodyPh: 'Tulis masukan untuk BA/PM atau QA…',
+    commentPostBtn: 'Kirim Catatan',
+    commentResolve: 'Selesai',
+    commentReopen: 'Buka Lagi',
+    commentResolvedTag: 'Selesai ditinjau',
+    noticeCardCreated: (cardTitle: string) => `Kartu Kanban "${cardTitle}" berhasil dibuat dari blok dokumen.`,
+    errCardCreate: 'Gagal membuat kartu Kanban dari blok dokumen.',
+    errCommentSave: 'Gagal menyimpan catatan review.',
   },
   en: {
     defaultProject: 'Project',
@@ -227,6 +307,24 @@ const COPY = {
     noticeGitConnect: 'Repository connected successfully.',
     errGitToggle: 'Failed to update repository setting.',
     errGitDisconnect: 'Failed to disconnect repository.',
+    btnHistoryDiff: 'Version History & Diff',
+    btnDocComments: 'Review Comments',
+    diffModalTitle: 'Version History & Line Diff',
+    diffSelectVersion: 'Compare against version:',
+    diffRestoreBtn: 'Restore to Editor',
+    diffNoVersions: 'No saved versions yet.',
+    diffComparing: (v: number) => `Version ${v} vs Current Editor`,
+    commentsPanelTitle: 'Inline Review Comments',
+    commentsEmpty: 'No review comments on this document yet.',
+    commentHintPh: 'Section / block hint (optional, e.g. Acceptance Criteria)',
+    commentBodyPh: 'Write feedback for BA/PM or QA…',
+    commentPostBtn: 'Post Comment',
+    commentResolve: 'Resolve',
+    commentReopen: 'Reopen',
+    commentResolvedTag: 'Resolved',
+    noticeCardCreated: (cardTitle: string) => `Kanban card "${cardTitle}" created from document block.`,
+    errCardCreate: 'Failed to create Kanban card from block.',
+    errCommentSave: 'Failed to save review comment.',
   },
 } as const;
 
@@ -253,6 +351,14 @@ export default function ProjectContentPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [versions, setVersions] = useState<DocVersionRow[]>([]);
+  const [docComments, setDocComments] = useState<DocCommentRow[]>([]);
+  const [showDiffModal, setShowDiffModal] = useState(false);
+  const [compareVersion, setCompareVersion] = useState<number | null>(null);
+  const [showCommentsPanel, setShowCommentsPanel] = useState(false);
+  const [commentHint, setCommentHint] = useState('');
+  const [commentBody, setCommentBody] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
 
   const token = useCallback(async () => {
     if (!neon) throw new Error(t.errNeon);
@@ -265,6 +371,31 @@ export default function ProjectContentPage() {
     }
     return neon.auth.getJWTToken(false);
   }, [router, t.errNeon, t.errSignin]);
+
+  const loadDocMeta = useCallback(
+    async (key: string, docId: string) => {
+      if (!key || !docId) {
+        setVersions([]);
+        setDocComments([]);
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/project-content?project=${encodeURIComponent(key)}&docId=${encodeURIComponent(docId)}`,
+          { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const body = await res.json();
+        const vList = Array.isArray(body.versions) ? (body.versions as DocVersionRow[]) : [];
+        setVersions(vList);
+        setCompareVersion(vList[1]?.version ?? vList[0]?.version ?? null);
+        setDocComments(Array.isArray(body.docComments) ? (body.docComments as DocCommentRow[]) : []);
+      } catch {
+        // Ignore transient metadata errors
+      }
+    },
+    [token]
+  );
 
   const load = useCallback(
     async (key: string) => {
@@ -315,6 +446,7 @@ export default function ProjectContentPage() {
     setContent(document.content || '');
     setNotice('');
     setError('');
+    void loadDocMeta(project, document.id);
   };
 
   const selectDiagram = (diagram: DiagramRow) => {
@@ -325,8 +457,132 @@ export default function ProjectContentPage() {
     setVersion(Number(diagram.version));
     setVisibility(diagram.visibility);
     setSource(diagram.source);
+    setVersions([]);
+    setDocComments([]);
     setNotice('');
     setError('');
+  };
+
+  const diffRows = useMemo(() => {
+    const target = versions.find((v) => v.version === compareVersion);
+    if (!target) return [];
+    return computeLineDiff(target.content || '', content || '');
+  }, [versions, compareVersion, content]);
+
+  const postDocComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId || !commentBody.trim()) return;
+    setCommentBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/project-content', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${await token()}`,
+        },
+        body: JSON.stringify({
+          project,
+          kind: 'doc_comment',
+          title: title || 'Document',
+          documentId: selectedId,
+          blockHint: commentHint,
+          commentBody,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errCommentSave);
+      setCommentHint('');
+      setCommentBody('');
+      await loadDocMeta(project, selectedId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errCommentSave);
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const toggleDocCommentResolved = async (commentId: string, resolved: boolean) => {
+    setCommentBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/project-content', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${await token()}`,
+        },
+        body: JSON.stringify({
+          project,
+          kind: 'doc_comment_resolve',
+          id: commentId,
+          resolved,
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errCommentSave);
+      await loadDocMeta(project, selectedId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errCommentSave);
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const convertBlockToCard = async (blockText: string) => {
+    const cleanTitle = blockText.replace(/^[-*#\d.\[\]x ]+/i, '').trim().slice(0, 140) || blockText.slice(0, 140);
+    if (!cleanTitle || !project) return;
+    setError('');
+    setNotice('');
+    try {
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${await token()}`,
+      };
+      const boardRes = await fetch(`/api/board?project=${encodeURIComponent(project)}`, {
+        headers: { Authorization: authHeaders.Authorization },
+        cache: 'no-store',
+      });
+      const boardJson = await boardRes.json();
+      if (!boardRes.ok || !boardJson.project) throw new Error(boardJson.error || t.errCardCreate);
+      const boardData = boardJson.project.data || {};
+      const cols = Array.isArray(boardData.columns) ? boardData.columns : [];
+      const existingCards = Array.isArray(boardData.cards) ? boardData.cards : [];
+      const targetColId = cols[0]?.id || 'backlog';
+      const newCardId = generateId('card');
+      const newCard = {
+        id: newCardId,
+        columnId: targetColId,
+        title: cleanTitle,
+        description: `Dibuat dari dokumen "${title || docType}":\n${blockText}`,
+        epic: title || docTypeNames[docType]?.label || 'Docs',
+        priority: 'medium',
+        assignee: { name: 'Team', initials: 'TM' },
+        dueDate: '',
+        checklist: [],
+        createdAt: getNowIso(),
+        updatedAt: getNowIso(),
+        visibility: visibility === 'shared' || visibility === 'confidential' ? visibility : 'internal',
+      };
+      const putRes = await fetch(`/api/board?project=${encodeURIComponent(project)}`, {
+        method: 'PUT',
+        headers: authHeaders,
+        body: JSON.stringify({
+          data: {
+            ...boardData,
+            cards: [newCard, ...existingCards],
+          },
+          expectedRevision: boardJson.project.revision,
+          changedCardIds: [newCardId],
+          baseItemRevisions: boardJson.project.itemRevisions || {},
+        }),
+      });
+      const putJson = await putRes.json();
+      if (!putRes.ok) throw new Error(putJson.error || t.errCardCreate);
+      setNotice(t.noticeCardCreated(cleanTitle));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errCardCreate);
+    }
   };
 
   const create = async () => {
@@ -654,6 +910,116 @@ export default function ProjectContentPage() {
                 </label>
               </div>
 
+              {activeTab === 'document' && selectedId && (
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowDiffModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                  >
+                    <History className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>
+                      {t.btnHistoryDiff} ({versions.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCommentsPanel((open) => !open)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                      showCommentsPanel
+                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                    }`}
+                  >
+                    <MessageSquare className="h-3.5 w-3.5 text-indigo-600" />
+                    <span>
+                      {t.btnDocComments} ({docComments.filter((c) => !c.resolved_at).length})
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {activeTab === 'document' && selectedId && showCommentsPanel && (
+                <div className="mt-4 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-xs font-semibold text-slate-900">
+                      {t.commentsPanelTitle}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowCommentsPanel(false)}
+                      className="rounded p-1 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <form onSubmit={(e) => void postDocComment(e)} className="mt-3 grid gap-2 sm:grid-cols-[200px_1fr_auto]">
+                    <input
+                      value={commentHint}
+                      onChange={(e) => setCommentHint(e.target.value)}
+                      maxLength={120}
+                      placeholder={t.commentHintPh}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      required
+                      value={commentBody}
+                      onChange={(e) => setCommentBody(e.target.value)}
+                      maxLength={3000}
+                      placeholder={t.commentBodyPh}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={commentBusy || !commentBody.trim()}
+                      className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {t.commentPostBtn}
+                    </button>
+                  </form>
+
+                  <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
+                    {docComments.map((c) => (
+                      <li
+                        key={c.id}
+                        className={`rounded-lg border bg-white p-3 text-xs ${
+                          c.resolved_at ? 'border-slate-200 opacity-65' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-slate-800">{c.author_email}</span>
+                            {c.block_hint && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                                {c.block_hint}
+                              </span>
+                            )}
+                            {c.resolved_at && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                {t.commentResolvedTag}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={commentBusy}
+                            onClick={() => void toggleDocCommentResolved(c.id, !c.resolved_at)}
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                          >
+                            {c.resolved_at ? t.commentReopen : t.commentResolve}
+                          </button>
+                        </div>
+                        <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.body}</p>
+                      </li>
+                    ))}
+                    {docComments.length === 0 && (
+                      <li className="py-3 text-center text-xs text-slate-400">{t.commentsEmpty}</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+
               {activeTab === 'document' ? (
                 <WordDocumentEditor
                   title={title}
@@ -663,6 +1029,7 @@ export default function ProjectContentPage() {
                   content={content}
                   onChangeContent={setContent}
                   onInsertTemplate={() => setContent(docTypeNames[docType]?.starter || '')}
+                  onConvertBlockToCard={(blockText) => void convertBlockToCard(blockText)}
                   lang={lang}
                 />
               ) : (
@@ -706,6 +1073,101 @@ export default function ProjectContentPage() {
                   )}
                   <span>{selectedId ? t.saveChanges : t.createDraft}</span>
                 </button>
+              </div>
+            </section>
+          </div>
+        )}
+
+        {showDiffModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowDiffModal(false);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                    {t.diffModalTitle}
+                  </h2>
+                  {compareVersion !== null && (
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {t.diffComparing(compareVersion)}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDiffModal(false)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F8F9FB] px-5 py-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                  <span>{t.diffSelectVersion}</span>
+                  <select
+                    value={compareVersion ?? ''}
+                    onChange={(e) => setCompareVersion(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                  >
+                    {versions.map((v) => (
+                      <option key={v.version} value={v.version}>
+                        v{v.version} · {new Date(v.created_at).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {compareVersion !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chosen = versions.find((v) => v.version === compareVersion);
+                      if (chosen) {
+                        setContent(chosen.content);
+                        setShowDiffModal(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{t.diffRestoreBtn}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 font-mono text-xs">
+                {versions.length === 0 ? (
+                  <p className="py-8 text-center text-slate-400">{t.diffNoVersions}</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                    {diffRows.map((row, idx) => (
+                      <div
+                        key={idx}
+                        className={`flex gap-3 px-3 py-1 whitespace-pre-wrap ${
+                          row.kind === 'added'
+                            ? 'bg-emerald-50 text-emerald-900'
+                            : row.kind === 'removed'
+                            ? 'bg-rose-50 text-rose-900'
+                            : 'bg-white text-slate-600'
+                        }`}
+                      >
+                        <span className="w-4 shrink-0 select-none font-bold">
+                          {row.kind === 'added' ? '+' : row.kind === 'removed' ? '-' : ' '}
+                        </span>
+                        <span className="min-w-0 flex-1 break-words">{row.line || ' '}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           </div>

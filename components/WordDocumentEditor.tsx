@@ -18,6 +18,7 @@ import {
   Heading2,
   Heading3,
   Italic,
+  KanbanSquare,
   List,
   ListOrdered,
   Minus,
@@ -83,6 +84,7 @@ const COPY = {
     readLabel: 'Estimasi baca',
     minUnit: 'mnt',
     docFooterHint: 'Dokumen disimpan aman sebagai versi terstruktur & dapat diunduh ke Microsoft Word (.doc).',
+    convertBlock: 'Jadikan kartu Kanban',
   },
   en: {
     modeWord: 'Word Page (Visual)',
@@ -117,6 +119,7 @@ const COPY = {
     readLabel: 'Read time',
     minUnit: 'min',
     docFooterHint: 'Documents save with version tracking and export cleanly to Microsoft Word (.doc).',
+    convertBlock: 'Convert to Kanban task',
   },
 } as const;
 
@@ -315,6 +318,7 @@ export function WordDocumentEditor({
   content,
   onChangeContent,
   onInsertTemplate,
+  onConvertBlockToCard,
   lang,
 }: {
   title: string;
@@ -324,6 +328,7 @@ export function WordDocumentEditor({
   content: string;
   onChangeContent: (next: string) => void;
   onInsertTemplate: () => void;
+  onConvertBlockToCard?: (text: string) => void;
   lang: 'id' | 'en';
 }) {
   const t = COPY[lang];
@@ -753,6 +758,20 @@ export function WordDocumentEditor({
                     >
                       {/* Hover Block Actions */}
                       <div className="absolute -right-1 top-1 z-10 hidden items-center gap-0.5 rounded-md border border-slate-200 bg-white px-1 py-0.5 shadow-2xs group-hover:flex group-focus-within:flex">
+                        {onConvertBlockToCard &&
+                          block.type !== 'divider' &&
+                          block.type !== 'table' &&
+                          block.text.trim().length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onConvertBlockToCard(block.text.trim())}
+                              title={t.convertBlock}
+                              aria-label={t.convertBlock}
+                              className="p-1 text-indigo-500 hover:text-indigo-700"
+                            >
+                              <KanbanSquare className="h-3 w-3" />
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => moveBlock(block.id, -1)}

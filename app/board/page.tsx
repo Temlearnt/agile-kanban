@@ -15,6 +15,7 @@ import {
   CardBugReport,
   CardBugDraft,
   DesignLink,
+  ItemAttachment,
   NotificationRow,
   Priority,
   UserRole,
@@ -46,6 +47,7 @@ import {
   UsersRound,
   Bell,
   FileUp,
+  Keyboard,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -135,7 +137,17 @@ const BOARD_COPY = {
     onlyBugsToggle: 'Ada Bug',
     resetFilters: 'Reset Filter',
     qaReviewCue: 'Siap dicek QA / Review',
-    techHint: 'Tekan ⌘K untuk perintah cepat',
+    techHint: 'Tekan ⌘K untuk perintah · ? untuk pintasan',
+    cmdGlobalHeader: 'Hasil pencarian lintas modul',
+    cmdSearching: 'Mencari dokumen, test case, dan commit…',
+    shortcutsTitle: 'Pintasan Keyboard Papan Kanban',
+    shortcutsList: [
+      { key: 'Ctrl / ⌘ + K', desc: 'Buka Command Palette & Pencarian Global' },
+      { key: 'N', desc: 'Buat kartu Kanban baru' },
+      { key: 'F', desc: 'Fokus ke kotak pencarian papan' },
+      { key: '?', desc: 'Tampilkan / tutup daftar pintasan ini' },
+      { key: 'Esc', desc: 'Tutup dialog atau panel aktif' },
+    ],
   },
   en: {
     defaultUser: 'User',
@@ -221,7 +233,17 @@ const BOARD_COPY = {
     onlyBugsToggle: 'Has Bugs',
     resetFilters: 'Reset Filters',
     qaReviewCue: 'Ready for QA / Review',
-    techHint: 'Press ⌘K for quick commands',
+    techHint: 'Press ⌘K for quick commands · ? for shortcuts',
+    cmdGlobalHeader: 'Cross-module search results',
+    cmdSearching: 'Searching docs, test cases, and commits…',
+    shortcutsTitle: 'Kanban Board Keyboard Shortcuts',
+    shortcutsList: [
+      { key: 'Ctrl / ⌘ + K', desc: 'Open Command Palette & Global Search' },
+      { key: 'N', desc: 'Create a new Kanban card' },
+      { key: 'F', desc: 'Focus the board search bar' },
+      { key: '?', desc: 'Toggle this shortcuts guide' },
+      { key: 'Esc', desc: 'Close active dialog or panel' },
+    ],
   },
 } as const;
 
@@ -254,11 +276,26 @@ export default function BoardPage() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [commandSearchResults, setCommandSearchResults] = useState<
+    Array<{
+      kind: string;
+      id: string;
+      key?: string;
+      title: string;
+      subtitle: string;
+      href: string;
+    }>
+  >([]);
+  const [commandSearching, setCommandSearching] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
+  const [mentionCandidates, setMentionCandidates] = useState<string[]>([]);
   const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
   const [savedFilters, setSavedFilters] = useState<SavedBoardFilter[]>([]);
   const [activeSavedFilter, setActiveSavedFilter] = useState('');
 
   const boardRef = useRef({ columns, cards, history, comments });
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const userIdRef = useRef<string | null>(null);
   const projectKeyRef = useRef('default');
   const revisionRef = useRef(0);
@@ -266,16 +303,6 @@ export default function BoardPage() {
   const pendingSavesRef = useRef(0);
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [syncMessage, setSyncMessage] = useState('');
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault(); setIsCommandPaletteOpen((open) => !open); setCommandQuery('');
-      } else if (event.key === 'Escape') setIsCommandPaletteOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -380,6 +407,16 @@ export default function BoardPage() {
           fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' }).then(async (response) => {
             if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
           }).catch(() => undefined),
+          fetch(`/api/project-members?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' }).then(async (response) => {
+            if (response.ok) {
+              const body = await response.json();
+              const members = Array.isArray(body.members) ? (body.members as Array<{ email?: string }>) : [];
+              const handles = members
+                .map((m) => String(m.email || '').split('@')[0]?.trim())
+                .filter(Boolean);
+              setMentionCandidates([...new Set(handles)]);
+            }
+          }).catch(() => undefined),
         ]);
         setSyncMessage(`Tersinkron · revision ${data.revision}`);
       }
@@ -392,6 +429,40 @@ export default function BoardPage() {
     });
     return () => { cancelled = true; };
   }, [router, loadBugReports, loadDesignLinks, loadNotifications]);
+
+  useEffect(() => {
+    if (!isCommandPaletteOpen) return;
+    const q = commandQuery.trim();
+    if (q.length < 2 || !neon) {
+      const clearTimer = window.setTimeout(() => {
+        setCommandSearchResults([]);
+        setCommandSearching(false);
+      }, 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setCommandSearching(true);
+      try {
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(q)}&project=${encodeURIComponent(projectKeyRef.current)}`,
+          { headers: { Authorization: await authHeader() }, cache: 'no-store' }
+        );
+        if (res.ok && !cancelled) {
+          const json = await res.json();
+          setCommandSearchResults(Array.isArray(json.results) ? json.results : []);
+        }
+      } catch {
+        // ignore transient search errors
+      } finally {
+        if (!cancelled) setCommandSearching(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [commandQuery, isCommandPaletteOpen, authHeader]);
 
   useEffect(() => {
     if (!projectKey) return;
@@ -482,6 +553,43 @@ export default function BoardPage() {
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [targetColumnForNewCard, setTargetColumnForNewCard] = useState<string>('backlog');
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsCommandPaletteOpen((open) => !open);
+        setCommandQuery('');
+        return;
+      }
+      if (event.key === 'Escape') {
+        setIsCommandPaletteOpen(false);
+        setIsShortcutsModalOpen(false);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key.toLowerCase() === 'n' && userRole !== 'viewer') {
+        event.preventDefault();
+        setTargetColumnForNewCard(boardRef.current.columns[0]?.id || 'backlog');
+        setIsNewCardModalOpen(true);
+      } else if (event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (event.key === '?') {
+        event.preventDefault();
+        setIsShortcutsModalOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [userRole]);
+
   // Toast System
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -551,6 +659,65 @@ export default function BoardPage() {
 
   const setCardVisibility = (cardId: string, visibility: 'internal' | 'shared' | 'confidential') => {
     saveCards(cards.map((card) => card.id === cardId ? { ...card, visibility } : card));
+  };
+
+  const handleUpdateCardDetails = (
+    cardId: string,
+    patch: Partial<Pick<KanbanCard, 'startDate' | 'dueDate' | 'estimatedHours' | 'loggedHours' | 'blockedBy'>>
+  ) => {
+    const updated = cards.map((c) =>
+      c.id === cardId ? { ...c, ...patch, updatedAt: getNowIso() } : c
+    );
+    saveCards(updated);
+    if (activeCardModal?.id === cardId) {
+      const next = updated.find((c) => c.id === cardId);
+      if (next) setActiveCardModal(next);
+    }
+  };
+
+  const loadAttachmentsForCard = useCallback(async (cardId: string) => {
+    if (!neon || !cardId) return;
+    try {
+      const res = await fetch(
+        `/api/attachments?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`,
+        { headers: { Authorization: await authHeader() }, cache: 'no-store' }
+      );
+      if (!res.ok) return;
+      const body = await res.json();
+      setCardAttachments((prev) => ({
+        ...prev,
+        [cardId]: Array.isArray(body.attachments) ? body.attachments : [],
+      }));
+    } catch {
+      // ignore transient errors
+    }
+  }, [authHeader]);
+
+  const uploadAttachment = async (cardId: string, file: File) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const form = new FormData();
+    form.set('project', projectKeyRef.current);
+    form.set('cardId', cardId);
+    form.set('file', file);
+    const res = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: { Authorization: await authHeader() },
+      body: form,
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Gagal mengunggah lampiran.');
+    await loadAttachmentsForCard(cardId);
+  };
+
+  const deleteAttachment = async (attachmentId: string, cardId: string) => {
+    if (!neon) throw new Error('Autentikasi belum siap.');
+    const res = await fetch(
+      `/api/attachments?project=${encodeURIComponent(projectKeyRef.current)}&id=${encodeURIComponent(attachmentId)}`,
+      { method: 'DELETE', headers: { Authorization: await authHeader() } }
+    );
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || 'Gagal menghapus lampiran.');
+    await loadAttachmentsForCard(cardId);
   };
 
   const saveHistory = (newHistory: CardHistoryItem[]) => {
@@ -1266,10 +1433,22 @@ export default function BoardPage() {
               )}
             </div>
 
+            {/* Keyboard Shortcuts Button */}
+            <button
+              type="button"
+              onClick={() => setIsShortcutsModalOpen(true)}
+              title={t.shortcutsTitle}
+              aria-label={t.shortcutsTitle}
+              className="hidden sm:inline-flex p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Keyboard className="h-4 w-4" />
+            </button>
+
             {/* Search Input */}
             <div className="relative hidden md:block w-44 lg:w-56">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1505,7 +1684,10 @@ export default function BoardPage() {
                           key={card.id}
                           draggable={isDraggable}
                           onDragStart={(e) => handleDragStart(e, card.id)}
-                          onClick={() => setActiveCardModal(card)}
+                          onClick={() => {
+                            setActiveCardModal(card);
+                            void loadAttachmentsForCard(card.id);
+                          }}
                           className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
                             isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
                           } ${
@@ -1664,6 +1846,7 @@ export default function BoardPage() {
         onDeleteChecklistItem={handleDeleteChecklistItem}
         onMoveCard={handleMoveCard}
         onSetVisibility={setCardVisibility}
+        onUpdateCardDetails={handleUpdateCardDetails}
         comments={comments}
         onAddComment={handleAddComment}
         history={history}
@@ -1676,6 +1859,14 @@ export default function BoardPage() {
         onAddDesignLink={addDesignLink}
         onUpdateDesignLink={updateDesignLink}
         onDeleteDesignLink={deleteDesignLink}
+        attachments={activeCardModal ? cardAttachments[activeCardModal.id] || [] : []}
+        onUploadAttachment={uploadAttachment}
+        onDeleteAttachment={
+          activeCardModal
+            ? (attId) => deleteAttachment(attId, activeCardModal.id)
+            : undefined
+        }
+        mentionCandidates={mentionCandidates}
       />
 
       {/* 2. New Card Modal */}
@@ -1706,15 +1897,60 @@ export default function BoardPage() {
         history={history}
         onSelectCard={(cardId) => {
           const found = cards.find((c) => c.id === cardId);
-          if (found) setActiveCardModal(found);
+          if (found) {
+            setActiveCardModal(found);
+            void loadAttachmentsForCard(found.id);
+          }
         }}
       />
+
+      {isShortcutsModalOpen && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsShortcutsModalOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Keyboard className="h-4 w-4 text-indigo-600" />
+                {t.shortcutsTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsShortcutsModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <ul className="mt-4 space-y-2.5 text-xs">
+              {t.shortcutsList.map((item) => (
+                <li
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 rounded-lg bg-[#F8F9FB] px-3 py-2.5 dark:bg-slate-800/50"
+                >
+                  <span className="text-slate-700 dark:text-slate-300">{item.desc}</span>
+                  <kbd className="shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                    {item.key}
+                  </kbd>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
 
       {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="command-palette-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
           <h2 id="command-palette-title" className="sr-only">{t.cmdTitle}</h2>
           <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder={t.cmdPlaceholder} aria-label={t.cmdPlaceholder} className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400">ESC</kbd></label>
-          <div className="max-h-[50vh] overflow-y-auto p-2">
+          <div className="max-h-[55vh] overflow-y-auto p-2">
             {[
               { label: t.cmdSearchBoard, run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },
               { label: t.cmdNewCard, run: () => { setTargetColumnForNewCard(columns[0]?.id || 'backlog'); setIsNewCardModalOpen(true); setIsCommandPaletteOpen(false); } },
@@ -1722,6 +1958,44 @@ export default function BoardPage() {
               { label: t.cmdDocs, run: () => router.push(`/project-content?project=${encodeURIComponent(projectKey)}`) },
               { label: t.cmdHistory, run: () => { setIsHistoryDrawerOpen(true); setIsCommandPaletteOpen(false); } },
             ].filter((item) => !commandQuery || item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button type="button" key={item.label} onClick={item.run} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"><Search className="h-4 w-4 text-slate-400" />{item.label}<span className="ml-auto text-[10px] text-slate-400">Enter</span></button>)}
+
+            {commandSearching && (
+              <p className="px-3 py-2 text-xs text-slate-400">{t.cmdSearching}</p>
+            )}
+            {commandSearchResults.length > 0 && (
+              <div className="mt-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <p className="px-3 pb-1 text-[11px] font-semibold text-slate-400">
+                  {t.cmdGlobalHeader}
+                </p>
+                {commandSearchResults.map((hit) => (
+                  <button
+                    key={`${hit.kind}:${hit.id}`}
+                    type="button"
+                    onClick={() => {
+                      if (hit.kind === 'item') {
+                        const localCard = cards.find((c) => c.id === hit.id);
+                        if (localCard) {
+                          setActiveCardModal(localCard);
+                          void loadAttachmentsForCard(localCard.id);
+                          setIsCommandPaletteOpen(false);
+                          return;
+                        }
+                      }
+                      setIsCommandPaletteOpen(false);
+                      router.push(hit.href);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"
+                  >
+                    <span className="min-w-0 truncate">
+                      {hit.key ? <span className="mr-1.5 font-mono text-[11px] text-indigo-600">{hit.key}</span> : null}
+                      <span className="font-medium">{hit.title}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{hit.subtitle}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {commandQuery && ![t.cmdSearchBoard,t.cmdNewCard,t.cmdOps,t.cmdDocs,t.cmdHistory].some((label) => label.toLowerCase().includes(commandQuery.toLowerCase())) && <button type="button" onClick={() => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 hover:bg-indigo-50 dark:text-slate-200"><Search className="h-4 w-4 text-slate-400" />{t.cmdSearchPrefix} “{commandQuery}” {t.cmdSearchSuffix}</button>}
             {!commandQuery && <p className="px-3 py-2 text-xs text-slate-400">{t.cmdHint}</p>}
           </div>

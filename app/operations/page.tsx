@@ -5,20 +5,27 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  BarChart3,
+  CalendarRange,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
+  FileCheck2,
   Layers,
   Loader2,
   Plus,
   RefreshCw,
   Rocket,
   ShieldAlert,
+  Terminal,
+  UsersRound,
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
+import { QaApiTester } from '../../components/QaApiTester';
 import { QaCase, QaCaseGrid } from '../../components/QaCaseGrid';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
@@ -28,6 +35,22 @@ type Row = Record<string, unknown> & {
   item_key?: string;
   title?: string;
   status?: string;
+};
+
+type BoardSummaryCard = {
+  id: string;
+  title: string;
+  epic: string;
+  columnId: string;
+  columnName: string;
+  priority: string;
+  assigneeName: string;
+  startDate: string;
+  dueDate: string;
+  blockedBy: string[];
+  estimatedHours: number;
+  loggedHours: number;
+  createdAt: string;
 };
 
 type OperationsData = {
@@ -40,6 +63,8 @@ type OperationsData = {
   findings: Row[];
   incidents: Row[];
   traceability: Row[];
+  boardCards: BoardSummaryCard[];
+  openCriticalBugs: number;
   permissions: {
     sprintManage: boolean;
     testManage: boolean;
@@ -52,7 +77,7 @@ type OperationsData = {
   releaseNotice: string;
 };
 
-type Panel = 'planning' | 'qa' | 'release' | 'security';
+type Panel = 'planning' | 'qa' | 'release' | 'security' | 'signoff';
 
 const emptyData: OperationsData = {
   sprints: [],
@@ -64,6 +89,8 @@ const emptyData: OperationsData = {
   findings: [],
   incidents: [],
   traceability: [],
+  boardCards: [],
+  openCriticalBugs: 0,
   permissions: {
     sprintManage: false,
     testManage: false,
@@ -401,6 +428,19 @@ export default function OperationsPage() {
   const [project, setProject] = useState('');
   const [data, setData] = useState<OperationsData>(emptyData);
   const [panel, setPanel] = useState<Panel>('planning');
+  const [qaSubView, setQaSubView] = useState<'grid' | 'api' | 'coverage'>('grid');
+  const [signoffs, setSignoffs] = useState<Row[]>([]);
+  const [signoffSummary, setSignoffSummary] = useState<{ completionRate: number; totalCards: number; doneCards: number }>({
+    completionRate: 0,
+    totalCards: 0,
+    doneCards: 0,
+  });
+  const [signoffForm, setSignoffForm] = useState({
+    targetType: 'uat' as 'uat' | 'document' | 'release',
+    targetLabel: 'UAT Sprint Release',
+    decision: 'approved' as 'approved' | 'changes_requested',
+    comment: '',
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -467,13 +507,31 @@ export default function OperationsPage() {
         return;
       }
       try {
-        const response = await fetch(
-          `/api/operations?project=${encodeURIComponent(key)}`,
-          { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' }
-        );
+        const jwt = await token();
+        const [response, signoffRes] = await Promise.all([
+          fetch(`/api/operations?project=${encodeURIComponent(key)}`, {
+            headers: { Authorization: `Bearer ${jwt}` },
+            cache: 'no-store',
+          }),
+          fetch(`/api/signoffs?project=${encodeURIComponent(key)}`, {
+            headers: { Authorization: `Bearer ${jwt}` },
+            cache: 'no-store',
+          }).catch(() => null),
+        ]);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || t.errLoad);
         setData({ ...emptyData, ...body });
+        if (signoffRes && signoffRes.ok) {
+          const sBody = await signoffRes.json();
+          setSignoffs(Array.isArray(sBody.signoffs) ? sBody.signoffs : []);
+          if (sBody.summary) {
+            setSignoffSummary({
+              completionRate: Number(sBody.summary.completionRate || 0),
+              totalCards: Number(sBody.summary.totalCards || 0),
+              doneCards: Number(sBody.summary.doneCards || 0),
+            });
+          }
+        }
         setError('');
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t.errLoad);
@@ -691,6 +749,36 @@ export default function OperationsPage() {
     }
   };
 
+  const handleSignoffSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/signoffs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+        body: JSON.stringify({
+          project,
+          targetType: signoffForm.targetType,
+          targetId: `${signoffForm.targetType}-${Date.now()}`,
+          targetLabel: signoffForm.targetLabel,
+          decision: signoffForm.decision,
+          comment: signoffForm.comment,
+        }),
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || t.errSave);
+      setNotice(lang === 'id' ? 'Keputusan sign-off tercatat.' : 'Sign-off decision recorded.');
+      setSignoffForm((prev) => ({ ...prev, comment: '' }));
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errSave);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const kpis = useMemo(() => {
     const activeSprints = data.sprints.filter((s) => s.status === 'active').length;
     const releasedCount = data.releases.filter((r) => r.status === 'released').length;
@@ -800,6 +888,7 @@ export default function OperationsPage() {
             ['qa', t.tabQa, ClipboardCheck],
             ['release', t.tabRelease, Rocket],
             ['security', t.tabSecurity, ShieldAlert],
+            ['signoff', lang === 'id' ? 'Portal UAT & Sign-Off · Client' : 'UAT & Sign-Off Portal · Client', FileCheck2],
           ] as const).map(([id, label, Icon]) => (
             <button
               key={id}
@@ -840,7 +929,14 @@ export default function OperationsPage() {
                   { label: t.kpiReleases, value: data.releases.length, Icon: Rocket },
                   { label: t.kpiReleased, value: kpis.releasedCount, Icon: CheckCircle2 },
                   { label: t.kpiEnvs, value: data.environments.length, Icon: Layers },
-                  { label: t.kpiRuns, value: data.testRuns.length, Icon: Activity },
+                  { label: lang === 'id' ? 'Bug Kritis Terbuka' : 'Open Critical Bugs', value: data.openCriticalBugs, Icon: AlertTriangle },
+                ]
+              : panel === 'signoff'
+              ? [
+                  { label: lang === 'id' ? 'Progres Proyek' : 'Project Completion', value: `${signoffSummary.completionRate}%`, Icon: CheckCircle2 },
+                  { label: lang === 'id' ? 'Kartu Selesai' : 'Done Cards', value: `${signoffSummary.doneCards}/${signoffSummary.totalCards}`, Icon: Layers },
+                  { label: lang === 'id' ? 'Total Sign-Off' : 'Total Sign-Offs', value: signoffs.length, Icon: FileCheck2 },
+                  { label: t.kpiReleased, value: kpis.releasedCount, Icon: Rocket },
                 ]
               : [
                   { label: t.kpiFindings, value: data.findings.length, Icon: ShieldAlert },
@@ -1046,11 +1142,262 @@ export default function OperationsPage() {
                       {submitButton(t.addBtn)}
                     </form>
                   )}
+
+                {/* PM/PO Analytics: Sprint Velocity & Team Workload */}
+                {card(
+                  lang === 'id' ? 'Grafik Velocity Sprint & Beban Tim' : 'Sprint Velocity & Team Capacity',
+                  <div className="mt-4 grid gap-6 md:grid-cols-2">
+                    <div>
+                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                        <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
+                        {lang === 'id' ? 'Komitmen vs Selesai per Sprint' : 'Planned vs Completed per Sprint'}
+                      </p>
+                      {data.sprints.length === 0 ? (
+                        <p className="text-xs text-slate-400">{t.noSprints}</p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {data.sprints.slice(0, 6).map((sprint) => {
+                            const prog = sprintProgress(sprint);
+                            return (
+                              <div key={String(sprint.id)} className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-2.5">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-semibold text-slate-800 truncate">{String(sprint.name)}</span>
+                                  <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                                    {prog.completed}/{prog.count} {t.itemsSuffix} ({prog.percent}%)
+                                  </span>
+                                </div>
+                                <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                                  <div className="bg-indigo-600 transition-all" style={{ width: `${prog.percent}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                        <UsersRound className="h-3.5 w-3.5 text-indigo-600" />
+                        {lang === 'id' ? 'Distribusi Beban Kerja Anggota' : 'Team Workload Distribution'}
+                      </p>
+                      {data.boardCards.length === 0 ? (
+                        <p className="text-xs text-slate-400">{lang === 'id' ? 'Belum ada kartu di board.' : 'No board cards yet.'}</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {Object.entries(
+                            data.boardCards.reduce<Record<string, { total: number; done: number; hours: number }>>((acc, c) => {
+                              const k = c.assigneeName || 'Unassigned';
+                              if (!acc[k]) acc[k] = { total: 0, done: 0, hours: 0 };
+                              acc[k].total += 1;
+                              if (/done|selesai|complete/i.test(c.columnName)) acc[k].done += 1;
+                              acc[k].hours += c.estimatedHours || 0;
+                              return acc;
+                            }, {})
+                          )
+                            .slice(0, 8)
+                            .map(([person, stat]) => {
+                              const activeCount = stat.total - stat.done;
+                              return (
+                                <div key={person} className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs">
+                                  <span className="font-medium text-slate-800 truncate">{person}</span>
+                                  <span className="font-mono text-[11px] tabular-nums text-slate-600">
+                                    {activeCount} {lang === 'id' ? 'aktif' : 'active'} · {stat.done} {lang === 'id' ? 'selesai' : 'done'}
+                                    {stat.hours > 0 ? ` · ${stat.hours}h` : ''}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Roadmap / Gantt Timeline View */}
+                <div className="lg:col-span-2">
+                  {card(
+                    lang === 'id' ? 'Roadmap & Linimasa Gantt Item (Dependencies)' : 'Roadmap & Gantt Timeline (with Dependencies)',
+                    data.boardCards.length === 0 ? (
+                      <p className="mt-3 text-xs text-slate-500">
+                        {lang === 'id' ? 'Tambahkan kartu di Papan Kanban untuk melihat linimasa jadwal.' : 'Add cards on the Kanban board to visualize roadmap timelines.'}
+                      </p>
+                    ) : (
+                      <div className="mt-3 overflow-x-auto">
+                        <div className="min-w-[640px] space-y-2">
+                          {data.boardCards.slice(0, 15).map((item) => {
+                            const start = item.startDate || item.createdAt?.slice(0, 10) || '—';
+                            const end = item.dueDate || '—';
+                            const isDone = /done|selesai|complete/i.test(item.columnName);
+                            const spanDays =
+                              item.startDate && item.dueDate
+                                ? Math.max(1, Math.ceil((Date.parse(item.dueDate) - Date.parse(item.startDate)) / 86400000))
+                                : 5;
+                            const widthPct = Math.min(100, Math.max(14, spanDays * 4));
+                            return (
+                              <div key={item.id} className="grid grid-cols-[240px_1fr_140px] items-center gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs">
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold text-slate-900">{item.title}</p>
+                                  <p className="truncate text-[10px] text-slate-500">
+                                    {item.epic || 'General'} · {item.assigneeName}
+                                    {item.blockedBy.length > 0 ? ` · Blocked by: ${item.blockedBy.join(', ')}` : ''}
+                                  </p>
+                                </div>
+                                <div className="relative h-5 rounded-full bg-slate-200/70 p-0.5">
+                                  <div
+                                    className={`flex h-full items-center rounded-full px-2 text-[10px] font-semibold text-white ${
+                                      isDone ? 'bg-emerald-600' : item.blockedBy.length > 0 ? 'bg-amber-500' : 'bg-indigo-600'
+                                    }`}
+                                    style={{ width: `${widthPct}%` }}
+                                  >
+                                    <span className="truncate">{item.columnName}</span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-end gap-1 font-mono text-[10px] tabular-nums text-slate-500">
+                                  <CalendarRange className="h-3 w-3 shrink-0" />
+                                  <span>{start} → {end}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
               </>
             )}
 
             {panel === 'qa' && (
               <>
+                {/* QA Studio Sub-Navigation */}
+                <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setQaSubView('grid')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        qaSubView === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <ClipboardCheck className="h-3.5 w-3.5" />
+                      <span>{lang === 'id' ? 'Test Case Grid & Test Run' : 'Test Case Grid & Runs'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQaSubView('api')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        qaSubView === 'api' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Terminal className="h-3.5 w-3.5" />
+                      <span>{lang === 'id' ? 'API Testing Studio (Postman)' : 'API Testing Studio'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQaSubView('coverage')}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        qaSubView === 'coverage' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>{lang === 'id' ? 'Matriks Cakupan Uji' : 'Requirement Coverage Matrix'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {qaSubView === 'api' ? (
+                  <div className="lg:col-span-2">
+                    <QaApiTester
+                      project={project}
+                      token={async () => (await token()) || ''}
+                      lang={lang}
+                    />
+                  </div>
+                ) : qaSubView === 'coverage' ? (
+                  <div className="lg:col-span-2">
+                    {card(
+                      lang === 'id' ? 'Matriks Cakupan Requirement → Test Case' : 'Requirement → Test Case Coverage Matrix',
+                      (() => {
+                        const coveredRefs = new Set(
+                          data.testCases.map((tc) => String(tc.requirement_ref || '').toLowerCase()).filter(Boolean)
+                        );
+                        const linkedTargets = new Set(
+                          data.traceability.map((l) => String(l.source_key || '').toLowerCase())
+                        );
+                        const totalItems = data.boardCards.length;
+                        const coveredItems = data.boardCards.filter(
+                          (c) =>
+                            coveredRefs.has(c.title.toLowerCase()) ||
+                            coveredRefs.has(c.epic.toLowerCase()) ||
+                            linkedTargets.has(c.id.toLowerCase())
+                        );
+                        const covPct = totalItems > 0 ? Math.round((coveredItems.length / totalItems) * 100) : 0;
+                        return (
+                          <div className="mt-4 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3.5">
+                              <div>
+                                <p className="text-xs font-semibold text-slate-800">
+                                  {lang === 'id' ? 'Persentase Task/Story Tercakup Test Case' : 'Board Items Covered by Test Cases'}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-slate-500">
+                                  {lang === 'id'
+                                    ? 'Cocokkan kolom Requirement Ref pada Test Case dengan Epic atau judul task.'
+                                    : 'Match Test Case Requirement Ref with your board Epic or task title.'}
+                                </p>
+                              </div>
+                              <span className="font-display text-xl font-bold tabular-nums text-indigo-700">{covPct}%</span>
+                            </div>
+
+                            {totalItems === 0 ? (
+                              <p className="text-xs text-slate-500">{lang === 'id' ? 'Belum ada task di papan.' : 'No board tasks yet.'}</p>
+                            ) : (
+                              <div className="overflow-x-auto">
+                                <table className="w-full min-w-[560px] text-left text-xs">
+                                  <thead>
+                                    <tr className="border-b border-slate-200 text-slate-500">
+                                      <th className="py-2 pr-3 font-semibold">Epic / Modul</th>
+                                      <th className="py-2 pr-3 font-semibold">Task / Story</th>
+                                      <th className="py-2 pr-3 font-semibold">Status</th>
+                                      <th className="py-2 font-semibold">QA Coverage</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {data.boardCards.map((c) => {
+                                      const matchingCases = data.testCases.filter((tc) => {
+                                        const ref = String(tc.requirement_ref || '').toLowerCase();
+                                        return ref && (c.title.toLowerCase().includes(ref) || c.epic.toLowerCase().includes(ref) || ref === c.title.toLowerCase());
+                                      });
+                                      return (
+                                        <tr key={c.id}>
+                                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{c.epic || 'General'}</td>
+                                          <td className="py-2 pr-3 font-medium text-slate-900">{c.title}</td>
+                                          <td className="py-2 pr-3 text-slate-600">{c.columnName}</td>
+                                          <td className="py-2">
+                                            {matchingCases.length > 0 ? (
+                                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                                <CheckCircle2 className="h-3 w-3" /> {matchingCases.length} test case
+                                              </span>
+                                            ) : (
+                                              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                                                <AlertTriangle className="h-3 w-3" /> {lang === 'id' ? 'Belum ada test case' : 'Uncovered'}
+                                              </span>
+                                            )}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
+                    )}
+                  </div>
+                ) : (
+                  <>
                 <div className="lg:col-span-2">
                   <QaCaseGrid
                     key={data.testCases
@@ -1261,11 +1608,94 @@ export default function OperationsPage() {
                       {submitButton(t.createPlanBtn)}
                     </form>
                   )}
+                  </>
+                )}
               </>
             )}
 
             {panel === 'release' && (
               <>
+                {/* DevOps DORA Metrics & Release Quality Gate */}
+                <div className="lg:col-span-2 grid gap-4 md:grid-cols-2">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5">
+                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                      {lang === 'id' ? 'Metrik DORA (DevOps & Delivery)' : 'DORA Engineering Metrics'}
+                    </h2>
+                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
+                        <span className="text-slate-500">{lang === 'id' ? 'Frekuensi Rilis' : 'Deployment Frequency'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                          {kpis.releasedCount} {lang === 'id' ? 'rilis' : 'releases'}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
+                        <span className="text-slate-500">{lang === 'id' ? 'Insiden Aktif' : 'Open Incidents'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                          {data.incidents.filter((i) => i.status !== 'resolved').length}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
+                        <span className="text-slate-500">{lang === 'id' ? 'Tingkat Lulus QA' : 'QA Pass Rate'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-emerald-700">
+                          {kpis.passRate}%
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
+                        <span className="text-slate-500">{lang === 'id' ? 'Rata-rata MTTR Insiden' : 'Avg Incident MTTR'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                          {(() => {
+                            const resolved = data.incidents.filter((i) => i.incident_started_at && i.incident_resolved_at);
+                            if (!resolved.length) return '—';
+                            const avgHrs =
+                              resolved.reduce(
+                                (sum, i) =>
+                                  sum +
+                                  Math.max(
+                                    0.1,
+                                    (Date.parse(String(i.incident_resolved_at)) - Date.parse(String(i.incident_started_at))) /
+                                      3_600_000
+                                  ),
+                                0
+                              ) / resolved.length;
+                            return `${avgHrs.toFixed(1)}h`;
+                          })()}
+                        </p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section
+                    className={`rounded-xl border p-5 ${
+                      data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0)
+                        ? 'border-amber-200 bg-amber-50/70'
+                        : 'border-emerald-200 bg-emerald-50/60'
+                    }`}
+                  >
+                    <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
+                      {data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0) ? (
+                        <AlertTriangle className="h-4 w-4 text-amber-600" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      )}
+                      {lang === 'id' ? 'Quality Gate Kesiapan Rilis' : 'Release Readiness Quality Gate'}
+                    </h2>
+                    <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
+                      <li>
+                        • {lang === 'id' ? 'Bug kritis/tinggi terbuka:' : 'Open critical/high bugs:'}{' '}
+                        <b className="font-mono">{data.openCriticalBugs}</b>
+                      </li>
+                      <li>
+                        • {lang === 'id' ? 'Test Run terakhir gagal:' : 'Latest test run failures:'}{' '}
+                        <b className="font-mono">{data.testRuns[0] ? Number(data.testRuns[0].failed || 0) : 0}</b>
+                      </li>
+                      <li>
+                        • {lang === 'id' ? 'Insiden belum selesai:' : 'Unresolved incidents:'}{' '}
+                        <b className="font-mono">{data.incidents.filter((i) => i.status !== 'resolved').length}</b>
+                      </li>
+                    </ul>
+                  </section>
+                </div>
+
                 {card(
                   t.releasesList,
                   data.releases.length ? (
@@ -1632,6 +2062,106 @@ export default function OperationsPage() {
                       {submitButton(t.updateIncidentBtn)}
                     </form>
                   )}
+              </>
+            )}
+
+            {panel === 'signoff' && (
+              <>
+                {card(
+                  lang === 'id' ? 'Berikan Keputusan Sign-Off (UAT / Dokumen / Rilis)' : 'Submit Stakeholder Sign-Off Decision',
+                  <form
+                    onSubmit={handleSignoffSubmit}
+                    className="mt-4 space-y-3"
+                  >
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {lang === 'id' ? 'Jenis Persetujuan' : 'Approval Target Type'}
+                      <select
+                        value={signoffForm.targetType}
+                        onChange={(e) =>
+                          setSignoffForm((p) => ({
+                            ...p,
+                            targetType: e.target.value as 'uat' | 'document' | 'release',
+                          }))
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                      >
+                        <option value="uat">UAT (User Acceptance Test)</option>
+                        <option value="document">{lang === 'id' ? 'Dokumen Spesifikasi (BRD/SRS)' : 'Specification Document'}</option>
+                        <option value="release">{lang === 'id' ? 'Kesiapan Rilis Produksi' : 'Production Release Readiness'}</option>
+                      </select>
+                    </label>
+                    {field(
+                      lang === 'id' ? 'Judul Milestone / Versi / Dokumen' : 'Milestone / Version / Document Label',
+                      signoffForm.targetLabel,
+                      (v) => setSignoffForm((p) => ({ ...p, targetLabel: v })),
+                      { required: true }
+                    )}
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {lang === 'id' ? 'Keputusan' : 'Decision'}
+                      <select
+                        value={signoffForm.decision}
+                        onChange={(e) =>
+                          setSignoffForm((p) => ({
+                            ...p,
+                            decision: e.target.value as 'approved' | 'changes_requested',
+                          }))
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                      >
+                        <option value="approved">{lang === 'id' ? 'Disetujui (Approved)' : 'Approved'}</option>
+                        <option value="changes_requested">{lang === 'id' ? 'Minta Revisi (Changes Requested)' : 'Changes Requested'}</option>
+                      </select>
+                    </label>
+                    {area(
+                      lang === 'id' ? 'Catatan Persetujuan / Umpan Balik' : 'Review Notes / Feedback',
+                      signoffForm.comment,
+                      (v) => setSignoffForm((p) => ({ ...p, comment: v })),
+                      3
+                    )}
+                    {submitButton(lang === 'id' ? 'Kirim Keputusan Sign-Off' : 'Submit Sign-Off')}
+                  </form>
+                )}
+
+                {card(
+                  lang === 'id' ? 'Riwayat Persetujuan Client & Stakeholder' : 'Client & Stakeholder Sign-Off Ledger',
+                  signoffs.length === 0 ? (
+                    <p className="mt-3 text-xs text-slate-500">
+                      {lang === 'id' ? 'Belum ada catatan sign-off pada proyek ini.' : 'No sign-offs recorded yet.'}
+                    </p>
+                  ) : (
+                    <ul className="mt-3 space-y-2.5">
+                      {signoffs.map((s) => (
+                        <li
+                          key={String(s.id)}
+                          className={`rounded-xl border p-3.5 text-xs ${
+                            s.decision === 'approved'
+                              ? 'border-emerald-200 bg-emerald-50/40'
+                              : 'border-amber-200 bg-amber-50/40'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900">
+                              [{String(s.target_type).toUpperCase()}] {String(s.target_label)}
+                            </span>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                s.decision === 'approved'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {String(s.decision).replace('_', ' ')}
+                            </span>
+                          </div>
+                          {s.comment ? <p className="mt-1.5 text-slate-700">{String(s.comment)}</p> : null}
+                          <p className="mt-1.5 font-mono text-[10px] text-slate-500">
+                            {String(s.signed_by_email)} · {new Date(String(s.created_at)).toLocaleString(locale)}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                )}
               </>
             )}
           </div>

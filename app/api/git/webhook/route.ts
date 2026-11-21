@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { databaseUnavailable, sql } from '../../../../lib/db';
 import { extractItemKeys, pullRequestStatus } from '../../../../lib/git-utils.mjs';
+import { runProjectAutomations } from '../../../../lib/automations';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -70,7 +71,11 @@ export async function POST(request: Request) {
   if (!repo) return json({ ok: true, ignored: 'repo-not-linked' });
 
   let linked = 0;
+  const matchedItemIds = new Set<string>();
+  let detectedTrigger: 'pr_opened' | 'pr_merged' | 'commit_push' | null = null;
+
   if (event === 'push') {
+    detectedTrigger = 'commit_push';
     const branch = typeof payload.ref === 'string' ? payload.ref.replace(/^refs\/heads\//, '') : '';
     const commits = Array.isArray(payload.commits) ? payload.commits as Array<Record<string, unknown>> : [];
     for (const commit of commits) {
@@ -79,6 +84,7 @@ export async function POST(request: Request) {
       for (const key of keys) {
         const item = await linkedItem(String(repo.project_key), key);
         if (!item) continue;
+        matchedItemIds.add(String(item.id));
         const sha = typeof commit.id === 'string' ? commit.id : randomUUID();
         await recordEvent({
           repoId: String(repo.id), itemId: String(item.id), eventType: 'commit',
@@ -95,6 +101,7 @@ export async function POST(request: Request) {
       for (const key of extractItemKeys(branch)) {
         const item = await linkedItem(String(repo.project_key), key);
         if (!item) continue;
+        matchedItemIds.add(String(item.id));
         await recordEvent({
           repoId: String(repo.id), itemId: String(item.id), eventType: 'branch',
           externalId: `branch:${branch}:${item.id}`, branchName: branch,
@@ -108,6 +115,8 @@ export async function POST(request: Request) {
       const action = typeof payload.action === 'string' ? payload.action : 'opened';
       const merged = pr.merged === true;
       const status = pullRequestStatus(action, merged);
+      if (merged || status === 'merged') detectedTrigger = 'pr_merged';
+      else if (action === 'opened' || action === 'reopened') detectedTrigger = 'pr_opened';
       const head = pr.head as { ref?: string } | undefined;
       const title = typeof pr.title === 'string' ? pr.title : '';
       const bodyText = typeof pr.body === 'string' ? pr.body : '';
@@ -116,6 +125,7 @@ export async function POST(request: Request) {
       for (const key of keys) {
         const item = await linkedItem(String(repo.project_key), key);
         if (!item) continue;
+        matchedItemIds.add(String(item.id));
         await recordEvent({
           repoId: String(repo.id), itemId: String(item.id), eventType: 'pull_request',
           externalId: `${String(pr.id)}:${item.id}`, branchName: branch,
@@ -146,7 +156,17 @@ export async function POST(request: Request) {
     }
   }
 
+  let automationSummary = { matchedRules: 0, movedCards: 0 };
+  if (repo.automation_enabled && detectedTrigger && matchedItemIds.size > 0) {
+    automationSummary = await runProjectAutomations({
+      projectKey: String(repo.project_key),
+      trigger: detectedTrigger,
+      itemIds: [...matchedItemIds],
+      contextLabel: fullName,
+    });
+  }
+
   await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, target_id, metadata)
-    VALUES (NULL, ${repo.project_key}, 'git.webhook_received', 'git_repo', ${repo.id}, ${JSON.stringify({ event, delivery, linked })}::jsonb)`;
-  return json({ ok: true, event, linked });
+    VALUES (NULL, ${repo.project_key}, 'git.webhook_received', 'git_repo', ${repo.id}, ${JSON.stringify({ event, delivery, linked, automationSummary })}::jsonb)`;
+  return json({ ok: true, event, linked, automationSummary });
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Fragment, useState } from 'react';
 import Image from 'next/image';
 import {
   KanbanCard,
@@ -10,6 +10,7 @@ import {
   CardBugReport,
   CardBugDraft,
   DesignLink,
+  ItemAttachment,
   UserRole,
 } from '../lib/types';
 import { useLanguage, type Lang } from '../lib/i18n';
@@ -29,6 +30,10 @@ import {
   Bug,
   Link2,
   ExternalLink,
+  Paperclip,
+  Download,
+  GitBranch,
+  AtSign,
 } from 'lucide-react';
 
 interface CardDetailModalProps {
@@ -43,6 +48,10 @@ interface CardDetailModalProps {
   onDeleteChecklistItem: (cardId: string, itemId: string) => void;
   onMoveCard: (cardId: string, targetColumnId: string) => void;
   onSetVisibility: (cardId: string, visibility: 'internal' | 'shared' | 'confidential') => void;
+  onUpdateCardDetails?: (
+    cardId: string,
+    patch: Partial<Pick<KanbanCard, 'startDate' | 'dueDate' | 'estimatedHours' | 'loggedHours' | 'blockedBy'>>
+  ) => void;
   comments: CardComment[];
   onAddComment: (cardId: string, text: string) => void;
   history: CardHistoryItem[];
@@ -55,6 +64,10 @@ interface CardDetailModalProps {
   onAddDesignLink: (cardId: string, url: string, title: string) => Promise<void>;
   onUpdateDesignLink: (linkId: string, reviewStatus: DesignLink['review_status']) => Promise<void>;
   onDeleteDesignLink: (linkId: string) => Promise<void>;
+  attachments?: ItemAttachment[];
+  onUploadAttachment?: (cardId: string, file: File) => Promise<void>;
+  onDeleteAttachment?: (attachmentId: string) => Promise<void>;
+  mentionCandidates?: string[];
 }
 
 const emptyBugDraft: CardBugDraft = {
@@ -179,6 +192,30 @@ const COPY: Record<
     fromTo: (from: string, to: string) => string;
     byLabel: string;
     noHistory: string;
+    planning: {
+      title: string;
+      startDate: string;
+      dueDate: string;
+      estHours: string;
+      loggedHours: string;
+      blockedBy: string;
+      blockedByPh: string;
+      saveBtn: string;
+      saved: string;
+    };
+    attachments: {
+      title: string;
+      subtitle: string;
+      pickBtn: string;
+      uploading: string;
+      empty: string;
+      download: string;
+      deleteAria: string;
+      uploadErr: string;
+      deleteErr: string;
+    };
+    mentionHint: string;
+    codeHint: string;
   }
 > = {
   id: {
@@ -298,6 +335,30 @@ const COPY: Record<
     fromTo: (from, to) => `dari ${from} ke ${to}`,
     byLabel: 'Oleh',
     noHistory: 'Belum ada catatan aktivitas perpindahan untuk kartu ini.',
+    planning: {
+      title: 'Jadwal, Estimasi Jam & Dependensi',
+      startDate: 'Tanggal Mulai',
+      dueDate: 'Target Selesai',
+      estHours: 'Estimasi (Jam)',
+      loggedHours: 'Jam Tercatat',
+      blockedBy: 'Diblokir oleh Item Keys (pisahkan koma)',
+      blockedByPh: 'mis. FB-12, FB-18',
+      saveBtn: 'Simpan Detail',
+      saved: 'Detail jadwal & dependensi diperbarui.',
+    },
+    attachments: {
+      title: 'Lampiran File & Spesifikasi',
+      subtitle: 'Unggah PDF, TXT, PNG, JPG, atau WEBP (maks. 3 MB).',
+      pickBtn: 'Unggah File',
+      uploading: 'Mengunggah...',
+      empty: 'Belum ada file lampiran pada kartu ini.',
+      download: 'Unduh',
+      deleteAria: 'Hapus lampiran',
+      uploadErr: 'Gagal mengunggah lampiran.',
+      deleteErr: 'Gagal menghapus lampiran.',
+    },
+    mentionHint: 'Mention cepat:',
+    codeHint: 'Gunakan ```kode``` atau @username di komentar',
   },
   en: {
     currentColumn: 'Current column',
@@ -416,8 +477,86 @@ const COPY: Record<
     fromTo: (from, to) => `from ${from} to ${to}`,
     byLabel: 'By',
     noHistory: 'No movement activity recorded for this card yet.',
+    planning: {
+      title: 'Schedule, Effort & Dependencies',
+      startDate: 'Start Date',
+      dueDate: 'Due Date',
+      estHours: 'Est. Hours',
+      loggedHours: 'Logged Hours',
+      blockedBy: 'Blocked By Item Keys (comma-separated)',
+      blockedByPh: 'e.g. FB-12, FB-18',
+      saveBtn: 'Save Schedule',
+      saved: 'Schedule & dependencies updated.',
+    },
+    attachments: {
+      title: 'File Attachments & Specs',
+      subtitle: 'Upload PDF, TXT, PNG, JPG, or WEBP (max 3 MB).',
+      pickBtn: 'Upload File',
+      uploading: 'Uploading...',
+      empty: 'No attachments uploaded to this card yet.',
+      download: 'Download',
+      deleteAria: 'Delete attachment',
+      uploadErr: 'Failed to upload attachment.',
+      deleteErr: 'Failed to delete attachment.',
+    },
+    mentionHint: 'Quick mention:',
+    codeHint: 'Supports ```code``` blocks and @username mentions',
   },
 };
+
+// Safe React JSX comment renderer supporting fenced ```code``` blocks, inline `code`, and @mentions
+function renderInlineTokens(text: string) {
+  const parts = text.split(/(`[^`]+`|@[a-zA-Z0-9._-]{2,40})/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] text-indigo-700 dark:bg-slate-700 dark:text-indigo-300"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('@') && part.length > 2) {
+      return (
+        <span
+          key={idx}
+          className="rounded bg-indigo-50 px-1 py-0.5 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+        >
+          {part}
+        </span>
+      );
+    }
+    return <Fragment key={idx}>{part}</Fragment>;
+  });
+}
+
+function CommentBodyRenderer({ text }: { text: string }) {
+  const segments = text.split(/(```[\s\S]*?```)/g);
+  return (
+    <div className="mt-1 space-y-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+      {segments.map((segment, idx) => {
+        if (segment.startsWith('```') && segment.endsWith('```') && segment.length >= 6) {
+          const inner = segment.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+          return (
+            <pre
+              key={idx}
+              className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-900 p-2.5 font-mono text-[11px] leading-relaxed text-slate-100 dark:border-slate-700"
+            >
+              <code>{inner}</code>
+            </pre>
+          );
+        }
+        return (
+          <p key={idx} className="whitespace-pre-wrap">
+            {renderInlineTokens(segment)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 
 function CardDetailModalContent({
   card,
@@ -431,6 +570,7 @@ function CardDetailModalContent({
   onDeleteChecklistItem,
   onMoveCard,
   onSetVisibility,
+  onUpdateCardDetails,
   comments,
   onAddComment,
   history,
@@ -443,6 +583,10 @@ function CardDetailModalContent({
   onAddDesignLink,
   onUpdateDesignLink,
   onDeleteDesignLink,
+  attachments = [],
+  onUploadAttachment,
+  onDeleteAttachment,
+  mentionCandidates = [],
 }: CardDetailModalProps) {
   const { lang } = useLanguage();
   const copy = COPY[lang];
@@ -463,6 +607,20 @@ function CardDetailModalContent({
   const [linkTitle, setLinkTitle] = useState('');
   const [linkSaving, setLinkSaving] = useState(false);
   const [linkError, setLinkError] = useState('');
+  const [startDateInput, setStartDateInput] = useState(card?.startDate || '');
+  const [dueDateInput, setDueDateInput] = useState(card?.dueDate || '');
+  const [estHoursInput, setEstHoursInput] = useState(
+    typeof card?.estimatedHours === 'number' ? String(card.estimatedHours) : ''
+  );
+  const [loggedHoursInput, setLoggedHoursInput] = useState(
+    typeof card?.loggedHours === 'number' ? String(card.loggedHours) : ''
+  );
+  const [blockedByInput, setBlockedByInput] = useState(
+    Array.isArray(card?.blockedBy) ? card.blockedBy.join(', ') : ''
+  );
+  const [planningSaved, setPlanningSaved] = useState(false);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
 
   if (!card) return null;
 
@@ -662,6 +820,109 @@ function CardDetailModalContent({
                 <option value="confidential">{copy.visibilities.confidential}</option>
               </select>
             </label>
+
+            {/* Schedule, Effort & Dependencies */}
+            {onUpdateCardDetails && (
+              <section className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                    <GitBranch className="h-3.5 w-3.5 text-indigo-600" />
+                    {copy.planning.title}
+                  </h4>
+                  {planningSaved && (
+                    <span className="text-[11px] font-semibold text-emerald-600">
+                      {copy.planning.saved}
+                    </span>
+                  )}
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-4">
+                  <label className="block text-[11px] text-slate-500">
+                    {copy.planning.startDate}
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={startDateInput}
+                      onChange={(e) => setStartDateInput(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1.5 font-mono text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </label>
+                  <label className="block text-[11px] text-slate-500">
+                    {copy.planning.dueDate}
+                    <input
+                      type="date"
+                      disabled={!canEdit}
+                      value={dueDateInput}
+                      onChange={(e) => setDueDateInput(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1.5 font-mono text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </label>
+                  <label className="block text-[11px] text-slate-500">
+                    {copy.planning.estHours}
+                    <input
+                      type="number"
+                      min={0}
+                      max={2000}
+                      step={0.5}
+                      disabled={!canEdit}
+                      value={estHoursInput}
+                      onChange={(e) => setEstHoursInput(e.target.value)}
+                      placeholder="0"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1.5 font-mono text-xs tabular-nums text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </label>
+                  <label className="block text-[11px] text-slate-500">
+                    {copy.planning.loggedHours}
+                    <input
+                      type="number"
+                      min={0}
+                      max={2000}
+                      step={0.5}
+                      disabled={!canEdit}
+                      value={loggedHoursInput}
+                      onChange={(e) => setLoggedHoursInput(e.target.value)}
+                      placeholder="0"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1.5 font-mono text-xs tabular-nums text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </label>
+                </div>
+                <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <label className="block flex-1 text-[11px] text-slate-500">
+                    {copy.planning.blockedBy}
+                    <input
+                      disabled={!canEdit}
+                      value={blockedByInput}
+                      onChange={(e) => setBlockedByInput(e.target.value)}
+                      placeholder={copy.planning.blockedByPh}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 font-mono text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </label>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parsedBlocked = blockedByInput
+                          .split(',')
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                          .slice(0, 12);
+                        onUpdateCardDetails(card.id, {
+                          startDate: startDateInput || undefined,
+                          dueDate: dueDateInput,
+                          estimatedHours: estHoursInput ? Number(estHoursInput) : 0,
+                          loggedHours: loggedHoursInput ? Number(loggedHoursInput) : 0,
+                          blockedBy: parsedBlocked,
+                        });
+                        setPlanningSaved(true);
+                        window.setTimeout(() => setPlanningSaved(false), 1800);
+                      }}
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-700"
+                    >
+                      {copy.planning.saveBtn}
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
 
             {/* Multiple bug reports */}
             <section className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 dark:border-rose-900/50 dark:bg-rose-950/15">
@@ -995,6 +1256,118 @@ function CardDetailModalContent({
               {linkError && <p role="alert" className="mt-2 text-xs text-rose-700 dark:text-rose-300">{linkError}</p>}
             </section>
 
+            {/* Attachments */}
+            {onUploadAttachment && (
+              <section className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/30">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      <Paperclip className="h-4 w-4 text-indigo-600" />
+                      {copy.attachments.title} (<span className="font-mono tabular-nums">{attachments.length}</span>)
+                    </h4>
+                    <p className="mt-0.5 text-xs text-slate-500">{copy.attachments.subtitle}</p>
+                  </div>
+                  {canEdit && (
+                    <label className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400">
+                      {attachmentBusy ? copy.attachments.uploading : copy.attachments.pickBtn}
+                      <input
+                        type="file"
+                        disabled={attachmentBusy}
+                        accept="image/png,image/jpeg,image/webp,application/pdf,text/plain"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          setAttachmentBusy(true);
+                          setAttachmentError('');
+                          void onUploadAttachment(card.id, f)
+                            .catch((err: unknown) =>
+                              setAttachmentError(err instanceof Error ? err.message : copy.attachments.uploadErr)
+                            )
+                            .finally(() => {
+                              setAttachmentBusy(false);
+                              e.target.value = '';
+                            });
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {attachmentError && (
+                  <p role="alert" className="mb-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-rose-700">
+                    {attachmentError}
+                  </p>
+                )}
+                <div className="space-y-2">
+                  {attachments.map((att) => {
+                    const isImage = att.mime_type.startsWith('image/');
+                    return (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {isImage && (
+                            <Image
+                              src={att.content_data_url}
+                              alt={att.file_name}
+                              width={40}
+                              height={40}
+                              unoptimized
+                              referrerPolicy="no-referrer"
+                              className="h-9 w-9 shrink-0 rounded border border-slate-200 object-cover"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                              {att.file_name}
+                            </p>
+                            <p className="font-mono text-[10px] tabular-nums text-slate-400">
+                              {(att.size_bytes / 1024).toFixed(1)} KB · {att.uploaded_by_email}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <a
+                            href={att.content_data_url}
+                            download={att.file_name}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-200"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>{copy.attachments.download}</span>
+                          </a>
+                          {canEdit && onDeleteAttachment && (
+                            <button
+                              type="button"
+                              disabled={attachmentBusy}
+                              onClick={() => {
+                                setAttachmentBusy(true);
+                                setAttachmentError('');
+                                void onDeleteAttachment(att.id)
+                                  .catch((err: unknown) =>
+                                    setAttachmentError(
+                                      err instanceof Error ? err.message : copy.attachments.deleteErr
+                                    )
+                                  )
+                                  .finally(() => setAttachmentBusy(false));
+                              }}
+                              aria-label={copy.attachments.deleteAria}
+                              className="p-1 text-slate-400 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {attachments.length === 0 && (
+                    <p className="text-xs italic text-slate-500">{copy.attachments.empty}</p>
+                  )}
+                </div>
+              </section>
+            )}
+
             {/* Description */}
             <div>
               <h4 className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1203,9 +1576,7 @@ function CardDetailModalContent({
                       })}
                     </span>
                   </div>
-                  <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                    {comment.text}
-                  </p>
+                  <CommentBodyRenderer text={comment.text} />
                 </div>
               ))}
 
@@ -1218,21 +1589,44 @@ function CardDetailModalContent({
 
             {/* Add Comment Input */}
             {canEdit && (
-              <form onSubmit={handleAddCommentSubmit} className="flex gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
-                <input
-                  type="text"
-                  value={newCommentText}
-                  onChange={(e) => setNewCommentText(e.target.value)}
-                  placeholder={`${copy.commentPlaceholderPrefix} ${userName}...`}
-                  className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-                />
-                <button
-                  type="submit"
-                  disabled={!newCommentText.trim()}
-                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  <Send className="h-3.5 w-3.5" /> {copy.sendBtn}
-                </button>
+              <form onSubmit={handleAddCommentSubmit} className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                {mentionCandidates.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                    <span className="inline-flex items-center gap-1 font-medium">
+                      <AtSign className="h-3 w-3" /> {copy.mentionHint}
+                    </span>
+                    {mentionCandidates.slice(0, 6).map((handle) => (
+                      <button
+                        key={handle}
+                        type="button"
+                        onClick={() =>
+                          setNewCommentText((prev) =>
+                            prev ? `${prev.trimEnd()} @${handle} ` : `@${handle} `
+                          )
+                        }
+                        className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400"
+                      >
+                        @{handle}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <textarea
+                    rows={2}
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    placeholder={`${copy.commentPlaceholderPrefix} ${userName}... (${copy.codeHint})`}
+                    className="flex-1 resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newCommentText.trim()}
+                    className="flex h-fit items-center gap-1.5 self-end rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    <Send className="h-3.5 w-3.5" /> {copy.sendBtn}
+                  </button>
+                </div>
               </form>
             )}
           </div>

@@ -252,6 +252,16 @@ const COPY = {
     errUpdateName: 'Nama proyek gagal diperbarui.',
     errDeleteProject: 'Proyek gagal dihapus.',
     footerHint: 'Pilih proyek untuk membuka papan Kanban, dokumen, atau pengaturan anggota.',
+    omnisearchPh: 'Cari kartu, test case, dokumen BRD, diagram, atau commit di semua proyek…',
+    omnisearchSearching: 'Mencari lintas workspace…',
+    omnisearchEmpty: 'Tidak ditemukan item yang cocok di semua proyek Anda.',
+    omnisearchKind: {
+      item: 'Kartu',
+      test_case: 'Test Case QA',
+      document: 'Dokumen',
+      diagram: 'Diagram',
+      git: 'Git Event',
+    } as Record<string, string>,
   },
   en: {
     workspaceBrand: 'FlowBoard Workspace',
@@ -404,6 +414,16 @@ const COPY = {
     errUpdateName: 'Failed to update project name.',
     errDeleteProject: 'Failed to delete project.',
     footerHint: 'Select a project to open its Kanban board, docs, or team settings.',
+    omnisearchPh: 'Search cards, QA test cases, docs, diagrams, or Git commits across all projects…',
+    omnisearchSearching: 'Searching workspace…',
+    omnisearchEmpty: 'No matching items found across your projects.',
+    omnisearchKind: {
+      item: 'Card',
+      test_case: 'QA Test Case',
+      document: 'Document',
+      diagram: 'Diagram',
+      git: 'Git Event',
+    } as Record<string, string>,
   },
 } as const;
 
@@ -441,6 +461,22 @@ export default function DashboardPage() {
 
   // Tools clipboard feedback
   const [copiedCmd, setCopiedCmd] = useState('');
+
+  // Global cross-project Omnisearch state
+  const [omniQuery, setOmniQuery] = useState('');
+  const [omniResults, setOmniResults] = useState<
+    Array<{
+      kind: string;
+      id: string;
+      projectKey: string;
+      projectName: string;
+      key?: string;
+      title: string;
+      subtitle: string;
+      href: string;
+    }>
+  >([]);
+  const [omniLoading, setOmniLoading] = useState(false);
 
   const [editingProjectKey, setEditingProjectKey] = useState<string | null>(null);
   const [editingProjectName, setEditingProjectName] = useState('');
@@ -509,6 +545,39 @@ export default function DashboardPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    const q = omniQuery.trim();
+    if (q.length < 2 || !neon) {
+      const clearTimer = window.setTimeout(() => {
+        setOmniResults([]);
+        setOmniLoading(false);
+      }, 0);
+      return () => window.clearTimeout(clearTimer);
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setOmniLoading(true);
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+          headers: { Authorization: `Bearer ${await neon!.auth.getJWTToken(false)}` },
+          cache: 'no-store',
+        });
+        if (res.ok && !cancelled) {
+          const body = await res.json();
+          setOmniResults(Array.isArray(body.results) ? body.results : []);
+        }
+      } catch {
+        // ignore transient search errors
+      } finally {
+        if (!cancelled) setOmniLoading(false);
+      }
+    }, 240);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [omniQuery]);
 
   const markNotificationsRead = async (id?: number) => {
     if (!neon) return;
@@ -1168,8 +1237,73 @@ export default function DashboardPage() {
                 </form>
               </div>
 
+              {/* Cross-Project Global Omnisearch */}
+              <div className="mt-6">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={omniQuery}
+                    onChange={(e) => setOmniQuery(e.target.value)}
+                    placeholder={t.omnisearchPh}
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                  />
+                  {omniQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setOmniQuery('')}
+                      aria-label={t.clearSearch}
+                      className="absolute right-3 top-2.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                {omniQuery.trim().length >= 2 && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                    {omniLoading ? (
+                      <p className="py-3 text-center text-xs text-slate-500">
+                        {t.omnisearchSearching}
+                      </p>
+                    ) : omniResults.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-slate-400">
+                        {t.omnisearchEmpty}
+                      </p>
+                    ) : (
+                      <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto text-xs">
+                        {omniResults.map((item) => (
+                          <li key={`${item.kind}:${item.projectKey}:${item.id}`}>
+                            <Link
+                              href={item.href}
+                              className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-indigo-50/70"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-900">
+                                  {item.key ? (
+                                    <span className="mr-1.5 font-mono text-[11px] text-indigo-600">
+                                      {item.key}
+                                    </span>
+                                  ) : null}
+                                  {item.title}
+                                </p>
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                  {item.projectName} · {item.subtitle}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                                {t.omnisearchKind[item.kind] || item.kind}
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* 4-Column KPI Strip */}
-              <div className="mt-7 grid grid-cols-2 gap-4 xl:grid-cols-4">
+              <div className="mt-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
                 {[
                   { label: t.kpiProjects, value: projects.length, Icon: FolderKanban },
                   { label: t.kpiCards, value: allCards.length, Icon: Layers },

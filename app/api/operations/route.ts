@@ -80,8 +80,37 @@ export async function GET(request: Request) {
     const traceItemIds = traceability.flatMap((link) => [String(link.source_id), String(link.target_id)]);
     const visible = new Set(await visibleItemIds(result.auth, project, [...new Set([...sprintItems, ...testCases.map((item) => String(item.id)), ...findings.map((item) => String(item.id)), ...incidents.map((item) => String(item.id)), ...traceItemIds])]));
     const safeSprints = sprints.map((sprint) => ({ ...sprint, items: (Array.isArray(sprint.items) ? sprint.items : []).filter((item: { id: string }) => visible.has(item.id)) }));
+    const [projSnapshotRow, openCriticalBugs] = await Promise.all([
+      sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`.catch(() => []),
+      sql`SELECT count(*)::int AS cnt FROM flowboard_item_bugs WHERE project_key = ${project} AND status IN ('open','reopened') AND severity IN ('critical','high')`.catch(() => [{ cnt: 0 }]),
+    ]);
+    const rawBoard = (projSnapshotRow[0]?.data as { cards?: unknown[]; columns?: unknown[] }) || {};
+    const rawCards = Array.isArray(rawBoard.cards) ? (rawBoard.cards as Array<Record<string, unknown>>) : [];
+    const rawCols = Array.isArray(rawBoard.columns) ? (rawBoard.columns as Array<Record<string, unknown>>) : [];
+    const colNameById = new Map(rawCols.map((c) => [String(c.id || ''), String(c.name || c.id || '')]));
+    const canSeeConf = await can(result.auth, project, 'item.view_confidential');
+    const boardCards = rawCards
+      .filter((c) => String(c.visibility || 'internal') !== 'confidential' || canSeeConf)
+      .map((c) => ({
+        id: String(c.id || ''),
+        title: String(c.title || ''),
+        epic: String(c.epic || ''),
+        columnId: String(c.columnId || ''),
+        columnName: colNameById.get(String(c.columnId || '')) || String(c.columnId || ''),
+        priority: String(c.priority || 'medium'),
+        assigneeName: String(((c.assignee as { name?: unknown })?.name) || 'Unassigned'),
+        startDate: typeof c.startDate === 'string' ? c.startDate : '',
+        dueDate: typeof c.dueDate === 'string' ? c.dueDate : '',
+        blockedBy: Array.isArray(c.blockedBy) ? c.blockedBy.map(String) : [],
+        estimatedHours: Number(c.estimatedHours || 0),
+        loggedHours: Number(c.loggedHours || 0),
+        createdAt: String(c.createdAt || ''),
+      }));
+
     return json({
       sprints: safeSprints, releases, environments, testPlans, testRuns,
+      boardCards,
+      openCriticalBugs: Number(openCriticalBugs[0]?.cnt || 0),
       testCases: testCases.filter((item) => visible.has(String(item.id))),
       findings: findings.filter((item) => visible.has(String(item.id))).map((item) => ({ item_key: item.item_key, title: item.title, status: item.status, priority: item.priority, cvss_score: item.cvss_score, owasp_category: item.owasp_category, cwe_id: item.cwe_id, remediation_due_at: item.remediation_due_at, accepted_risk: item.accepted_risk, accepted_risk_reason: item.accepted_risk_reason, remediation_evidence: item.remediation_evidence, updated_at: item.updated_at })),
       incidents: incidents.filter((item) => visible.has(String(item.id))).map((item) => ({ item_key: item.item_key, title: item.title, status: item.status, incident_severity: item.incident_severity, incident_started_at: item.incident_started_at, incident_resolved_at: item.incident_resolved_at, incident_timeline: item.incident_timeline, environment: item.environment, postmortem_document_id: item.postmortem_document_id, updated_at: item.updated_at })),

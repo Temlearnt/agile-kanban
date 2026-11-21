@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Zap,
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
@@ -60,7 +61,18 @@ type ToolsData = {
   permissions: { design: boolean; workflow: boolean };
 };
 
-type ToolTab = 'workflows' | 'filters' | 'tokens' | 'annotations';
+type AutomationRule = {
+  id: string;
+  name: string;
+  trigger_type: string;
+  action_type: string;
+  target_column_id: string | null;
+  enabled: boolean;
+  last_triggered_at: string | null;
+  trigger_count: number;
+};
+
+type ToolTab = 'workflows' | 'automations' | 'filters' | 'tokens' | 'annotations';
 
 const empty: ToolsData = {
   tokens: [],
@@ -195,6 +207,35 @@ const COPY = {
     noticeWorkflow: 'Workflow visual berhasil dibuat.',
     noticeAnnotation: 'Anotasi desain tersimpan.',
     noticeResolved: 'Status anotasi diperbarui.',
+    tabAutomations: 'Otomasi Trigger→Action',
+    autoTitle: 'Builder Otomasi Workflow Tanpa Kode',
+    autoDesc:
+      'Otomatisasi pemindahan kartu, notifikasi tim, atau penandaan prioritas saat Git PR/commit atau event QA terjadi.',
+    autoNameLabel: 'Nama aturan otomasi',
+    autoNamePh: 'mis. Pindah PR Merge ke Selesai',
+    autoTriggerLabel: 'Saat pemicu (Trigger)',
+    autoActionLabel: 'Jalankan aksi (Action)',
+    autoTargetColLabel: 'Kolom tujuan',
+    autoSaveBtn: 'Simpan Aturan Otomasi',
+    autoRulesList: 'Aturan Otomasi Aktif',
+    autoNoRules: 'Belum ada aturan otomasi. Buat aturan pertama di sebelah kiri.',
+    autoMigrationNote: 'Jalankan migration 011_enterprise_features.sql untuk mengaktifkan penyimpanan otomasi.',
+    autoNoticeSaved: 'Aturan otomasi berhasil ditambahkan.',
+    autoEnabled: 'Aktif',
+    autoDisabled: 'Nonaktif',
+    autoRunsSuffix: 'kali dijalankan',
+    triggers: {
+      pr_opened: 'GitHub PR / MR Dibuka',
+      pr_merged: 'GitHub PR / MR Di-merge',
+      commit_push: 'Push Commit ke Repositori',
+      bug_critical_created: 'Bug Severity Kritis Dilaporkan',
+      test_run_failed: 'QA Test Run Gagal',
+    },
+    actions: {
+      move_column: 'Pindahkan kartu ke kolom target',
+      notify_team: 'Kirim notifikasi ke anggota proyek',
+      flag_priority_high: 'Naikkan prioritas kartu ke Tinggi',
+    },
   },
   en: {
     back: 'Back to board',
@@ -295,6 +336,35 @@ const COPY = {
     noticeWorkflow: 'Visual workflow saved.',
     noticeAnnotation: 'Design annotation saved.',
     noticeResolved: 'Annotation status updated.',
+    tabAutomations: 'Automations · Trigger→Action',
+    autoTitle: 'No-Code Workflow Automation Builder',
+    autoDesc:
+      'Automatically move cards, notify team members, or escalate priority when Git PRs/commits or QA events fire.',
+    autoNameLabel: 'Automation rule name',
+    autoNamePh: 'e.g. Move Merged PR to Done',
+    autoTriggerLabel: 'When trigger fires',
+    autoActionLabel: 'Execute action',
+    autoTargetColLabel: 'Target column',
+    autoSaveBtn: 'Create Automation Rule',
+    autoRulesList: 'Configured Automation Rules',
+    autoNoRules: 'No automation rules configured yet.',
+    autoMigrationNote: 'Run migration 011_enterprise_features.sql to enable persistent automation rules.',
+    autoNoticeSaved: 'Automation rule created.',
+    autoEnabled: 'Enabled',
+    autoDisabled: 'Paused',
+    autoRunsSuffix: 'runs',
+    triggers: {
+      pr_opened: 'GitHub PR / MR Opened',
+      pr_merged: 'GitHub PR / MR Merged',
+      commit_push: 'Repository Commit Push',
+      bug_critical_created: 'Critical Bug Reported',
+      test_run_failed: 'QA Test Run Failed',
+    },
+    actions: {
+      move_column: 'Move matched card to column',
+      notify_team: 'Notify project members',
+      flag_priority_high: 'Escalate card priority to High',
+    },
   },
 } as const;
 
@@ -356,6 +426,15 @@ export default function ProjectToolsPage() {
   const [annotationY, setAnnotationY] = useState('0.50');
   const [annotationBody, setAnnotationBody] = useState('');
 
+  // Automations state
+  const [automations, setAutomations] = useState<AutomationRule[]>([]);
+  const [autoCanManage, setAutoCanManage] = useState(false);
+  const [autoMigrationRequired, setAutoMigrationRequired] = useState(false);
+  const [autoName, setAutoName] = useState('');
+  const [autoTrigger, setAutoTrigger] = useState('pr_merged');
+  const [autoAction, setAutoAction] = useState('move_column');
+  const [autoTargetColumn, setAutoTargetColumn] = useState('');
+
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error(t.errAuth);
     const { data: sessionData } = await neon.auth.getSession();
@@ -373,7 +452,7 @@ export default function ProjectToolsPage() {
       setError('');
       try {
         const headers = await authHeader();
-        const [toolsRes, boardRes] = await Promise.all([
+        const [toolsRes, boardRes, autoRes] = await Promise.all([
           fetch(`/api/project-tools?project=${encodeURIComponent(key)}`, {
             headers,
             cache: 'no-store',
@@ -382,6 +461,10 @@ export default function ProjectToolsPage() {
             headers,
             cache: 'no-store',
           }),
+          fetch(`/api/automations?project=${encodeURIComponent(key)}`, {
+            headers,
+            cache: 'no-store',
+          }).catch(() => null),
         ]);
         const toolsResult = await toolsRes.json();
         if (!toolsRes.ok) throw new Error(toolsResult.error || t.errLoad);
@@ -397,11 +480,19 @@ export default function ProjectToolsPage() {
             : [];
           setBoardColumns(cols);
           setBoardCards(cards);
+          setAutoTargetColumn((prev) => prev || cols[cols.length - 1]?.id || cols[0]?.id || '');
           const initialExpanded: Record<string, boolean> = {};
           for (const card of cards) {
             initialExpanded[card.epic || 'General'] = true;
           }
           setExpandedEpics(initialExpanded);
+        }
+
+        if (autoRes && autoRes.ok) {
+          const autoJson = await autoRes.json();
+          setAutomations(Array.isArray(autoJson.rules) ? autoJson.rules : []);
+          setAutoCanManage(Boolean(autoJson.canManage));
+          setAutoMigrationRequired(Boolean(autoJson.migrationRequired));
         }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t.errLoad);
@@ -538,6 +629,61 @@ export default function ProjectToolsPage() {
     }
   };
 
+  const saveAutomation = submit(async () => {
+    const res = await fetch('/api/automations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+      body: JSON.stringify({
+        project,
+        name: autoName,
+        triggerType: autoTrigger,
+        actionType: autoAction,
+        targetColumnId: autoAction === 'move_column' ? autoTargetColumn : '',
+      }),
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || t.errFail);
+    setAutoName('');
+    setNotice(t.autoNoticeSaved);
+  });
+
+  const toggleAutomationRule = async (id: string, enabled: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/automations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+        body: JSON.stringify({ project, id, enabled }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errFail);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteAutomationRule = async (id: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(
+        `/api/automations?project=${encodeURIComponent(project)}&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE', headers: await authHeader() }
+      );
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errFail);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Group live board cards into Epic -> Task Tree
   const featureTree = useMemo(() => {
     const colMap = new Map(boardColumns.map((c) => [c.id, c]));
@@ -637,6 +783,7 @@ export default function ProjectToolsPage() {
           {(
             [
               ['workflows', t.tabWorkflows, GitMerge],
+              ['automations', t.tabAutomations, Zap],
               ['filters', t.tabFilters, Filter],
               ...(data.permissions.design
                 ? ([
@@ -1238,6 +1385,162 @@ export default function ProjectToolsPage() {
                   )}
                 </section>
               </>
+            )}
+
+            {activeTab === 'automations' && (
+              <div className="grid gap-5 lg:grid-cols-2">
+                <section className="rounded-xl border border-slate-200 bg-white p-6">
+                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
+                    <Zap className="h-4 w-4 text-indigo-600" />
+                    <span>{t.autoTitle}</span>
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500">{t.autoDesc}</p>
+                  {autoMigrationRequired && (
+                    <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                      {t.autoMigrationNote}
+                    </p>
+                  )}
+
+                  <form onSubmit={saveAutomation} className="mt-4 space-y-3">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t.autoNameLabel}
+                      <input
+                        required
+                        disabled={!autoCanManage || autoMigrationRequired}
+                        value={autoName}
+                        onChange={(e) => setAutoName(e.target.value)}
+                        placeholder={t.autoNamePh}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 disabled:bg-slate-50"
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t.autoTriggerLabel}
+                      <select
+                        disabled={!autoCanManage || autoMigrationRequired}
+                        value={autoTrigger}
+                        onChange={(e) => setAutoTrigger(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                      >
+                        {Object.entries(t.triggers).map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t.autoActionLabel}
+                      <select
+                        disabled={!autoCanManage || autoMigrationRequired}
+                        value={autoAction}
+                        onChange={(e) => setAutoAction(e.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                      >
+                        {Object.entries(t.actions).map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {autoAction === 'move_column' && (
+                      <label className="block text-xs font-semibold text-slate-700">
+                        {t.autoTargetColLabel}
+                        <select
+                          required
+                          disabled={!autoCanManage || autoMigrationRequired}
+                          value={autoTargetColumn}
+                          onChange={(e) => setAutoTargetColumn(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                        >
+                          {boardColumns.map((col) => (
+                            <option key={col.id} value={col.id}>
+                              {col.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {autoCanManage && !autoMigrationRequired && button(t.autoSaveBtn)}
+                  </form>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 bg-white p-6">
+                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                    {t.autoRulesList} ({automations.length})
+                  </h2>
+                  {automations.length === 0 ? (
+                    <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                      {t.autoNoRules}
+                    </p>
+                  ) : (
+                    <ul className="mt-4 space-y-2.5">
+                      {automations.map((rule) => {
+                        const targetCol = boardColumns.find(
+                          (c) => c.id === rule.target_column_id
+                        );
+                        return (
+                          <li
+                            key={rule.id}
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900">{rule.name}</p>
+                                <p className="mt-1 text-[11px] text-slate-600">
+                                  {(t.triggers as Record<string, string>)[rule.trigger_type] ||
+                                    rule.trigger_type}{' '}
+                                  →{' '}
+                                  {(t.actions as Record<string, string>)[rule.action_type] ||
+                                    rule.action_type}
+                                  {rule.action_type === 'move_column' && rule.target_column_id
+                                    ? ` (${targetCol?.name || rule.target_column_id})`
+                                    : ''}
+                                </p>
+                                <p className="mt-1 font-mono text-[10px] tabular-nums text-slate-400">
+                                  {rule.trigger_count} {t.autoRunsSuffix}
+                                  {rule.last_triggered_at
+                                    ? ` · ${new Date(rule.last_triggered_at).toLocaleString(
+                                        lang === 'id' ? 'id-ID' : 'en-US'
+                                      )}`
+                                    : ''}
+                                </p>
+                              </div>
+                              {autoCanManage && (
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void toggleAutomationRule(rule.id, !rule.enabled)
+                                    }
+                                    className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                                      rule.enabled
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                        : 'border-slate-200 bg-white text-slate-500'
+                                    }`}
+                                  >
+                                    {rule.enabled ? t.autoEnabled : t.autoDisabled}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void deleteAutomationRule(rule.id)}
+                                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    aria-label="Delete rule"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+              </div>
             )}
 
             {activeTab === 'filters' && (

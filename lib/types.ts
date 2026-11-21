@@ -49,10 +49,27 @@ export interface KanbanCard {
     name: string;
     initials: string;
   };
+  startDate?: string;
   dueDate?: string;
+  blockedBy?: string[];
+  estimatedHours?: number;
+  loggedHours?: number;
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ItemAttachment {
+  id: string;
+  project_key: string;
+  item_id: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number;
+  content_data_url: string;
+  uploaded_by: string;
+  uploaded_by_email: string;
+  created_at: string;
 }
 
 export interface CardBugReport {
