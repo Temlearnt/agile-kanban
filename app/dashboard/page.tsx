@@ -7,10 +7,20 @@ import {
   AlertCircle,
   ArrowRight,
   BarChart3,
+  Bell,
+  BookOpen,
+  Calendar,
   Check,
+  CheckCheck,
+  CheckSquare,
   CircleDashed,
+  Clock,
+  Copy,
   FileText,
+  FileUp,
   FolderKanban,
+  GitMerge,
+  Kanban,
   Layers,
   Loader2,
   LogOut,
@@ -21,6 +31,7 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Terminal,
   Trash2,
   UsersRound,
   X,
@@ -33,13 +44,38 @@ import { isNeonConfigured, neon } from '../../lib/neon';
 
 type ProjectRole = 'superadmin' | 'admin' | 'developer' | 'viewer';
 
+type DashboardCard = {
+  id?: string;
+  title?: string;
+  columnId?: string;
+  priority?: string;
+  epic?: string;
+  dueDate?: string;
+  assignee?: { name?: string; initials?: string };
+  checklist?: Array<{ id?: string; text?: string; completed?: boolean }>;
+  updatedAt?: string;
+};
+
+type DashboardHistory = {
+  id?: string;
+  cardId?: string;
+  cardTitle?: string;
+  action?: string;
+  fromColumn?: string;
+  toColumn?: string;
+  userName?: string;
+  userRole?: string;
+  timestamp?: string;
+};
+
 type Project = {
   project_key: string;
   name: string;
   role: ProjectRole;
   data: {
-    cards?: Array<{ columnId?: string }>;
-    columns?: Array<{ id: string; name?: string }>;
+    cards?: DashboardCard[];
+    columns?: Array<{ id: string; name?: string; color?: string }>;
+    history?: DashboardHistory[];
   };
   release_major: number;
   release_minor: number;
@@ -48,6 +84,19 @@ type Project = {
   updated_at: string;
 };
 
+type WorkspaceNotification = {
+  id: number;
+  project_key: string;
+  item_id: string | null;
+  kind: string;
+  read_at: string | null;
+  created_at: string;
+  project_name: string | null;
+  item_key: string | null;
+  item_title: string | null;
+};
+
+type WorkspaceSection = 'overview' | 'tasks' | 'inbox' | 'activity' | 'tools';
 type RoleFilter = 'all' | 'admin' | 'developer' | 'viewer';
 type SortOption = 'updated' | 'name' | 'progress';
 
@@ -55,22 +104,38 @@ const COPY = {
   id: {
     workspaceBrand: 'Workspace FlowBoard',
     accountLabel: 'Akun aktif',
-    navOverview: 'Ringkasan',
-    navProjects: 'Semua proyek',
-    navSuperadmin: 'Panel sistem',
-    quickProjects: 'Akses cepat papan',
-    noQuickProjects: 'Belum ada proyek.',
-    collabTitle: 'Ruang kerja terpisah',
-    collabBody:
-      'Daftar ini hanya menampilkan proyek milik Anda atau proyek yang dibagikan ke email Anda.',
+    groupWorkspace: 'Ruang Kerja',
+    groupProject: 'Proyek Aktif',
+    groupSupport: 'Alat & Panduan',
+    navOverview: 'Ringkasan Proyek',
+    navMyTasks: 'Tugas Lintas Proyek',
+    navInbox: 'Inbox Notifikasi',
+    navActivity: 'Aktivitas Tim',
+    navTools: 'CLI, Pintasan & Panduan',
+    navSuperadmin: 'Panel Sistem',
+    selectActiveProject: 'Pilih proyek aktif',
+    projBoard: 'Papan Kanban',
+    projOps: 'Sprints, QA & Rilis',
+    projTools: 'Workflow & Pohon Fitur',
+    projDocs: 'Dokumen & Git',
+    projMembers: 'Anggota & Peran',
+    projImport: 'Impor CSV',
+    noQuickProjects: 'Buat proyek untuk membuka pintasan modul.',
+    scopedHint: 'Menampilkan proyek milik Anda atau yang dibagikan ke email ini.',
     signOut: 'Keluar',
     openMenu: 'Buka navigasi',
     closeMenu: 'Tutup navigasi',
     breadcrumbRoot: 'FlowBoard',
-    breadcrumbCurrent: 'Workspace',
+    breadcrumbMap: {
+      overview: 'Ringkasan Workspace',
+      tasks: 'Tugas Lintas Proyek',
+      inbox: 'Inbox Notifikasi',
+      activity: 'Aktivitas Tim',
+      tools: 'CLI, Pintasan & Panduan',
+    },
     pageTitle: 'Ruang kerja Anda',
     pageSubtitle:
-      'Pantau seluruh proyek backlog, progres penyelesaian kartu, dan akses cepat ke papan tim.',
+      'Pantau seluruh proyek backlog, progres penyelesaian kartu, dan akses cepat ke modul tim.',
     createPlaceholder: 'Nama proyek baru...',
     createButton: 'Buat proyek',
     kpiProjects: 'Total proyek',
@@ -103,7 +168,7 @@ const COPY = {
     openBoard: 'Buka papan',
     quickMembers: 'Anggota',
     quickDocs: 'Dokumen',
-    quickOps: 'Operasi',
+    quickOps: 'QA & Ops',
     editNameTitle: 'Ubah nama proyek',
     deleteTitle: 'Hapus proyek',
     newNameLabel: 'Nama proyek baru',
@@ -123,6 +188,62 @@ const COPY = {
       `Anda akan menghapus proyek "${name}". Tindakan ini tidak dapat dibatalkan.`,
     deleteCancel: 'Batal',
     deleteConfirm: 'Ya, hapus proyek',
+    tasksTitle: 'Tugas Lintas Proyek',
+    tasksSubtitle:
+      'Lihat seluruh kartu aktif atau yang ditugaskan kepada Anda di semua proyek tanpa membuka board satu per satu.',
+    tasksScopeMine: 'Ditugaskan ke saya',
+    tasksScopeAll: 'Semua tugas aktif',
+    tasksFilterProject: 'Semua proyek',
+    tasksSearchPlaceholder: 'Cari judul tugas atau epic...',
+    tasksOpenBoard: 'Buka di Papan',
+    tasksNoDate: 'Tanpa tanggal',
+    tasksEmptyMine: 'Belum ada kartu yang di-assign ke nama akun Anda.',
+    tasksEmptyAll: 'Belum ada kartu aktif di proyek mana pun.',
+    inboxTitle: 'Inbox Notifikasi',
+    inboxSubtitle:
+      'Mention, penugasan kartu, pembaruan bug, dan aktivitas proyek yang ditujukan ke akun Anda.',
+    inboxMarkAll: 'Tandai semua dibaca',
+    inboxUnreadOnly: 'Belum dibaca saja',
+    inboxEmpty: 'Inbox bersih — belum ada notifikasi baru.',
+    inboxMarkRead: 'Tandai dibaca',
+    inboxOpenProject: 'Buka papan',
+    activityTitle: 'Aktivitas Tim Lintas Proyek',
+    activitySubtitle:
+      'Jejak terbaru perpindahan kartu, pembaruan status, dan kolaborasi anggota di seluruh workspace.',
+    activityEmpty: 'Belum ada riwayat aktivitas di proyek Anda.',
+    toolsTitle: 'CLI Developer, Pintasan & Panduan Peran',
+    toolsSubtitle:
+      'Pusat rujukan cepat untuk tim IT (CLI & VS Code) maupun tim non-IT (PM, BA, QA, Stakeholder).',
+    cliCardTitle: 'FlowBoard CLI & Sinkronisasi VS Code',
+    cliCardDesc:
+      'Tarik dan dorong snapshot papan langsung dari terminal atau ekstensi editor Anda.',
+    copyBtn: 'Salin',
+    copiedBtn: 'Tersalin',
+    shortcutsTitle: 'Pintasan Keyboard di Papan Kanban',
+    roleGuideTitle: 'Peta Fitur per Peran Tim',
+    roleGuideItems: [
+      {
+        role: 'Product Manager & Business Analyst',
+        desc: 'Susun BRD/User Story di Dokumen, visualisasikan hierarki Epic ke Task di Pohon Fitur, dan pantau progres KPI lintas proyek.',
+      },
+      {
+        role: 'QA Engineer & Tester',
+        desc: 'Kelola Test Case terstruktur, impor CSV/XLSX dari Excel, jalankan Test Run, dan verifikasi perbaikan bug langsung di kartu.',
+      },
+      {
+        role: 'Frontend, Backend & DevOps',
+        desc: 'Gunakan Lensa Teknis IT + Cmd/Ctrl+K di papan, sinkronkan commit/PR lewat webhook Git, dan catat rilis/environment di Operasi.',
+      },
+      {
+        role: 'Stakeholder & Viewer',
+        desc: 'Pantau progres kalender/linimasa dan baca dokumen status "Dibagikan" tanpa khawatir mengubah data tim secara tidak sengaja.',
+      },
+    ],
+    shortcutItems: [
+      { keys: 'Ctrl / ⌘ + K', desc: 'Buka Command Palette untuk cari item atau lompat modul' },
+      { keys: 'Drag & Drop', desc: 'Pindahkan kartu antar kolom dengan validasi batas WIP otomatis' },
+      { keys: 'Esc', desc: 'Tutup modal, drawer histori, atau panel perintah aktif' },
+    ],
     errNeon: 'Neon belum dikonfigurasi. Isi NEXT_PUBLIC_NEON_URL.',
     errInvalidServer: (status: number) =>
       `Server mengembalikan respons tidak valid (HTTP ${status}).`,
@@ -135,22 +256,38 @@ const COPY = {
   en: {
     workspaceBrand: 'FlowBoard Workspace',
     accountLabel: 'Signed-in account',
-    navOverview: 'Overview',
-    navProjects: 'All projects',
-    navSuperadmin: 'System admin',
-    quickProjects: 'Quick board jump',
-    noQuickProjects: 'No projects yet.',
-    collabTitle: 'Scoped workspace',
-    collabBody:
-      'This list includes projects you own and team workspaces explicitly shared with your email.',
+    groupWorkspace: 'Workspace',
+    groupProject: 'Active Project',
+    groupSupport: 'Tools & Guides',
+    navOverview: 'Project Overview',
+    navMyTasks: 'Cross-Project Tasks',
+    navInbox: 'Notification Inbox',
+    navActivity: 'Team Activity',
+    navTools: 'CLI, Shortcuts & Guides',
+    navSuperadmin: 'System Admin',
+    selectActiveProject: 'Select active project',
+    projBoard: 'Kanban Board',
+    projOps: 'Sprints, QA & Releases',
+    projTools: 'Workflows & Feature Tree',
+    projDocs: 'Docs & Git',
+    projMembers: 'Members & Roles',
+    projImport: 'Import CSV',
+    noQuickProjects: 'Create a project to unlock module shortcuts.',
+    scopedHint: 'Shows projects you own or workspaces shared with your email.',
     signOut: 'Sign out',
     openMenu: 'Open navigation',
     closeMenu: 'Close navigation',
     breadcrumbRoot: 'FlowBoard',
-    breadcrumbCurrent: 'Workspace',
+    breadcrumbMap: {
+      overview: 'Workspace Overview',
+      tasks: 'Cross-Project Tasks',
+      inbox: 'Notification Inbox',
+      activity: 'Team Activity',
+      tools: 'CLI, Shortcuts & Guides',
+    },
     pageTitle: 'Your workspace',
     pageSubtitle:
-      'Monitor your project backlogs, card completion progress, and jump straight into team boards.',
+      'Monitor project backlogs, completion progress, and jump straight into any team module.',
     createPlaceholder: 'New project name...',
     createButton: 'Create project',
     kpiProjects: 'Total projects',
@@ -183,7 +320,7 @@ const COPY = {
     openBoard: 'Open board',
     quickMembers: 'Members',
     quickDocs: 'Docs',
-    quickOps: 'Operations',
+    quickOps: 'QA & Ops',
     editNameTitle: 'Rename project',
     deleteTitle: 'Delete project',
     newNameLabel: 'New project name',
@@ -203,6 +340,62 @@ const COPY = {
       `You are about to delete "${name}". This action cannot be undone.`,
     deleteCancel: 'Cancel',
     deleteConfirm: 'Delete project',
+    tasksTitle: 'Cross-Project Tasks',
+    tasksSubtitle:
+      'Inspect all active cards or items assigned to you across every project without opening boards one by one.',
+    tasksScopeMine: 'Assigned to me',
+    tasksScopeAll: 'All active tasks',
+    tasksFilterProject: 'All projects',
+    tasksSearchPlaceholder: 'Search task title or epic...',
+    tasksOpenBoard: 'Open in Board',
+    tasksNoDate: 'No date',
+    tasksEmptyMine: 'No cards are currently assigned to your account name.',
+    tasksEmptyAll: 'No active cards found across your projects yet.',
+    inboxTitle: 'Notification Inbox',
+    inboxSubtitle:
+      'Mentions, card assignments, bug workflow updates, and project alerts across your workspace.',
+    inboxMarkAll: 'Mark all read',
+    inboxUnreadOnly: 'Unread only',
+    inboxEmpty: 'Inbox clear — no notifications yet.',
+    inboxMarkRead: 'Mark read',
+    inboxOpenProject: 'Open board',
+    activityTitle: 'Cross-Project Team Activity',
+    activitySubtitle:
+      'Recent card moves, creations, and collaboration events aggregated across your workspace.',
+    activityEmpty: 'No activity recorded across your projects yet.',
+    toolsTitle: 'Developer CLI, Shortcuts & Role Guides',
+    toolsSubtitle:
+      'Quick reference for engineering teams (CLI & VS Code) and cross-functional roles (PM, BA, QA, Stakeholders).',
+    cliCardTitle: 'FlowBoard CLI & VS Code Sync',
+    cliCardDesc:
+      'Pull and push board snapshots straight from your terminal or editor extension.',
+    copyBtn: 'Copy',
+    copiedBtn: 'Copied',
+    shortcutsTitle: 'Kanban Board Keyboard Shortcuts',
+    roleGuideTitle: 'Role-Based Feature Map',
+    roleGuideItems: [
+      {
+        role: 'Product Manager & Business Analyst',
+        desc: 'Author BRDs & User Stories in Docs, browse Epic-to-Task trees in Workflows, and track cross-project KPIs.',
+      },
+      {
+        role: 'QA Engineer & Tester',
+        desc: 'Manage structured Test Cases, import CSV/XLSX sheets, execute Test Runs, and verify bug fixes directly on cards.',
+      },
+      {
+        role: 'Frontend, Backend & DevOps',
+        desc: 'Use the Engineering IT lens + Cmd/Ctrl+K on boards, link GitHub/GitLab webhooks, and manage releases & environments.',
+      },
+      {
+        role: 'Stakeholder & Viewer',
+        desc: 'Track calendar/timeline progress and read shared project documents safely in read-only mode.',
+      },
+    ],
+    shortcutItems: [
+      { keys: 'Ctrl / ⌘ + K', desc: 'Open Command Palette to search items or jump to modules' },
+      { keys: 'Drag & Drop', desc: 'Move cards across columns with automatic WIP limit checks' },
+      { keys: 'Esc', desc: 'Close active modals, drawers, or command palette' },
+    ],
     errNeon: 'Neon is not configured. Set NEXT_PUBLIC_NEON_URL.',
     errInvalidServer: (status: number) =>
       `Server returned an invalid response (HTTP ${status}).`,
@@ -222,6 +415,8 @@ export default function DashboardPage() {
   const createInputRef = useRef<HTMLInputElement>(null);
 
   const [projects, setProjects] = useState<Project[]>([]);
+  const [notifications, setNotifications] = useState<WorkspaceNotification[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [email, setEmail] = useState('');
   const [accountRole, setAccountRole] = useState<'superadmin' | 'user'>('user');
   const [name, setName] = useState('');
@@ -229,17 +424,30 @@ export default function DashboardPage() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
 
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>('overview');
+  const [selectedSidebarProject, setSelectedSidebarProject] = useState('');
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('updated');
+
+  // Cross-project Tasks state
+  const [taskScope, setTaskScope] = useState<'all' | 'mine'>('all');
+  const [taskProjectFilter, setTaskProjectFilter] = useState('all');
+  const [taskSearch, setTaskSearch] = useState('');
+
+  // Inbox state
+  const [inboxUnreadOnly, setInboxUnreadOnly] = useState(false);
+
+  // Tools clipboard feedback
+  const [copiedCmd, setCopiedCmd] = useState('');
 
   const [editingProjectKey, setEditingProjectKey] = useState<string | null>(null);
   const [editingProjectName, setEditingProjectName] = useState('');
   const [savingProjectKey, setSavingProjectKey] = useState<string | null>(null);
   const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | null>(null);
 
-  const loadProjects = useCallback(async () => {
+  const loadWorkspace = useCallback(async () => {
     if (!neon || !isNeonConfigured) {
       setError(t.errNeon);
       setLoading(false);
@@ -255,36 +463,75 @@ export default function DashboardPage() {
     }
     setEmail(session.user.email || '');
     localStorage.removeItem('flowboard.pendingRole');
-    const roleResponse = await fetch('/api/account/role', {
-      headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-      cache: 'no-store',
-    });
-    if (roleResponse.ok) {
-      const roleData = await roleResponse.json();
+    const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+
+    const [roleRes, projectsRes, notifRes] = await Promise.all([
+      fetch('/api/account/role', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+      fetch('/api/projects', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+      fetch('/api/notifications', { headers: { Authorization: authHeader }, cache: 'no-store' }).catch(
+        () => null
+      ),
+    ]);
+
+    if (roleRes.ok) {
+      const roleData = await roleRes.json();
       setAccountRole(roleData.role);
     }
-    const response = await fetch('/api/projects', {
-      headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-      cache: 'no-store',
-    });
-    const result = await response
+
+    const result = await projectsRes
       .json()
-      .catch(() => ({ error: t.errInvalidServer(response.status) }));
-    if (!response.ok) {
+      .catch(() => ({ error: t.errInvalidServer(projectsRes.status) }));
+    if (!projectsRes.ok) {
       setError(result.error || t.errLoadProjects);
     } else {
-      setProjects(result.projects || []);
+      const list: Project[] = result.projects || [];
+      setProjects(list);
+      setSelectedSidebarProject((prev) =>
+        prev && list.some((p) => p.project_key === prev)
+          ? prev
+          : list[0]?.project_key || ''
+      );
       setError('');
     }
+
+    if (notifRes && notifRes.ok) {
+      const notifBody = await notifRes.json();
+      setNotifications(Array.isArray(notifBody.notifications) ? notifBody.notifications : []);
+      setUnreadNotifications(Number(notifBody.unread) || 0);
+    }
+
     setLoading(false);
   }, [router, t]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadProjects();
+      void loadWorkspace();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadProjects]);
+  }, [loadWorkspace]);
+
+  const markNotificationsRead = async (id?: number) => {
+    if (!neon) return;
+    try {
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+      await fetch('/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify(id ? { id } : { markAllRead: true }),
+      });
+      const notifRes = await fetch('/api/notifications', {
+        headers: { Authorization: authHeader },
+        cache: 'no-store',
+      });
+      if (notifRes.ok) {
+        const body = await notifRes.json();
+        setNotifications(Array.isArray(body.notifications) ? body.notifications : []);
+        setUnreadNotifications(Number(body.unread) || 0);
+      }
+    } catch {
+      // Ignore transient notification update errors
+    }
+  };
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
@@ -416,6 +663,7 @@ export default function DashboardPage() {
 
   const activeCount = allCards.length - doneCount;
   const percent = allCards.length ? Math.round((doneCount / allCards.length) * 100) : 0;
+  const accountHandle = (email.split('@')[0] || 'User').toLowerCase();
   const initials = (email.split('@')[0] || 'FB').slice(0, 2).toUpperCase();
   const locale = lang === 'id' ? 'id-ID' : 'en-US';
 
@@ -462,6 +710,85 @@ export default function DashboardPage() {
     });
   }, [projects, roleFilter, searchQuery, sortBy, locale, isCardComplete]);
 
+  // Cross-project tasks list
+  const crossProjectTasks = useMemo(() => {
+    const q = taskSearch.trim().toLowerCase();
+    const items: Array<{
+      projectKey: string;
+      projectName: string;
+      columnName: string;
+      columnColor: string;
+      card: DashboardCard;
+    }> = [];
+
+    for (const proj of projects) {
+      if (taskProjectFilter !== 'all' && proj.project_key !== taskProjectFilter) continue;
+      const colMap = new Map((proj.data?.columns || []).map((c) => [c.id, c]));
+      for (const card of proj.data?.cards || []) {
+        if (isCardComplete(card, proj)) continue;
+        if (taskScope === 'mine') {
+          const assigneeName = (card.assignee?.name || '').toLowerCase();
+          if (!assigneeName || !assigneeName.includes(accountHandle)) continue;
+        }
+        if (
+          q &&
+          !(card.title || '').toLowerCase().includes(q) &&
+          !(card.epic || '').toLowerCase().includes(q)
+        ) {
+          continue;
+        }
+        const col = colMap.get(card.columnId || '');
+        items.push({
+          projectKey: proj.project_key,
+          projectName: proj.name,
+          columnName: col?.name || card.columnId || 'Backlog',
+          columnColor: col?.color || '#64748B',
+          card,
+        });
+      }
+    }
+
+    const weight: Record<string, number> = { high: 0, urgent: 0, medium: 1, low: 2 };
+    return items.sort(
+      (a, b) =>
+        (weight[a.card.priority || 'medium'] ?? 1) -
+        (weight[b.card.priority || 'medium'] ?? 1)
+    );
+  }, [projects, taskProjectFilter, taskScope, taskSearch, accountHandle, isCardComplete]);
+
+  // Cross-project activity list
+  const crossProjectActivity = useMemo(() => {
+    const events: Array<{
+      projectKey: string;
+      projectName: string;
+      item: DashboardHistory;
+    }> = [];
+    for (const proj of projects) {
+      for (const entry of proj.data?.history || []) {
+        events.push({
+          projectKey: proj.project_key,
+          projectName: proj.name,
+          item: entry,
+        });
+      }
+    }
+    return events
+      .sort(
+        (a, b) =>
+          new Date(b.item.timestamp || 0).getTime() -
+          new Date(a.item.timestamp || 0).getTime()
+      )
+      .slice(0, 60);
+  }, [projects]);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.project_key === selectedSidebarProject) || projects[0],
+    [projects, selectedSidebarProject]
+  );
+
+  const canManageActiveProject =
+    activeProject?.role === 'admin' || activeProject?.role === 'superadmin';
+
   const roleLabel = (role: ProjectRole) => {
     if (role === 'superadmin') return t.roleSuperadmin;
     if (role === 'admin') return t.roleAdmin;
@@ -469,9 +796,15 @@ export default function DashboardPage() {
     return t.roleViewer;
   };
 
+  const copyCommand = (cmd: string) => {
+    void navigator.clipboard.writeText(cmd);
+    setCopiedCmd(cmd);
+    window.setTimeout(() => setCopiedCmd(''), 1800);
+  };
+
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-white">
-      <div>
+      <div className="overflow-y-auto">
         <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5">
           <Link
             href="/"
@@ -492,76 +825,182 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        <div className="mx-4 mt-4 rounded-xl border border-slate-200/90 bg-[#F8F9FB] p-3">
-          <p className="text-xs font-semibold text-slate-900 truncate">
-            {t.workspaceBrand}
+        {/* Group 1: Workspace Level Views */}
+        <div className="px-3 pt-4">
+          <p className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400">
+            {t.groupWorkspace}
           </p>
-          <p className="mt-0.5 truncate text-xs text-slate-500">
-            {email || t.accountLabel}
-          </p>
+          <nav className="space-y-0.5 text-xs">
+            {(
+              [
+                ['overview', t.navOverview, Layers, null],
+                ['tasks', t.navMyTasks, CheckSquare, crossProjectTasks.length],
+                ['inbox', t.navInbox, Bell, unreadNotifications],
+                ['activity', t.navActivity, Clock, null],
+              ] as const
+            ).map(([key, label, Icon, badge]) => {
+              const active = activeSection === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setActiveSection(key);
+                    setIsMobileNavOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors ${
+                    active
+                      ? 'bg-indigo-50 font-semibold text-indigo-700'
+                      : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        active ? 'text-indigo-600' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  {badge !== null && badge > 0 && (
+                    <span
+                      className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                        key === 'inbox'
+                          ? 'bg-rose-600 text-white'
+                          : active
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <nav className="mt-5 space-y-1 px-3 text-xs">
-          <a
-            href="#overview"
-            onClick={() => setIsMobileNavOpen(false)}
-            className="flex items-center gap-2.5 rounded-lg bg-indigo-50 px-3 py-2.5 font-semibold text-indigo-700"
-          >
-            <Layers className="h-4 w-4 text-indigo-600" />
-            <span>{t.navOverview}</span>
-          </a>
-          <a
-            href="#projects"
-            onClick={() => setIsMobileNavOpen(false)}
-            className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
-          >
-            <FolderKanban className="h-4 w-4 text-slate-400" />
-            <span>{t.navProjects}</span>
-          </a>
-          {accountRole === 'superadmin' && (
-            <Link
-              href="/superadmin"
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
-            >
-              <ShieldCheck className="h-4 w-4 text-slate-400" />
-              <span>{t.navSuperadmin}</span>
-            </Link>
+        {/* Group 2: Active Project Module Shortcuts */}
+        <div className="mt-5 border-t border-slate-100 px-3 pt-4">
+          <p className="px-3 pb-2 text-[11px] font-semibold text-slate-400">
+            {t.groupProject}
+          </p>
+          {activeProject ? (
+            <>
+              <div className="px-2 pb-2">
+                <select
+                  aria-label={t.selectActiveProject}
+                  value={activeProject.project_key}
+                  onChange={(e) => setSelectedSidebarProject(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500"
+                >
+                  {projects.map((p) => (
+                    <option key={p.project_key} value={p.project_key}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <nav className="space-y-0.5 text-xs">
+                {[
+                  {
+                    href: `/board?project=${encodeURIComponent(activeProject.project_key)}`,
+                    label: t.projBoard,
+                    Icon: Kanban,
+                  },
+                  {
+                    href: `/operations?project=${encodeURIComponent(activeProject.project_key)}`,
+                    label: t.projOps,
+                    Icon: Layers,
+                  },
+                  {
+                    href: `/project-tools?project=${encodeURIComponent(activeProject.project_key)}`,
+                    label: t.projTools,
+                    Icon: GitMerge,
+                  },
+                  {
+                    href: `/project-content?project=${encodeURIComponent(activeProject.project_key)}`,
+                    label: t.projDocs,
+                    Icon: FileText,
+                  },
+                  ...(canManageActiveProject
+                    ? [
+                        {
+                          href: `/project-members?project=${encodeURIComponent(activeProject.project_key)}`,
+                          label: t.projMembers,
+                          Icon: UsersRound,
+                        },
+                      ]
+                    : []),
+                  {
+                    href: `/import?project=${encodeURIComponent(activeProject.project_key)}`,
+                    label: t.projImport,
+                    Icon: FileUp,
+                  },
+                ].map(({ href, label, Icon }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setIsMobileNavOpen(false)}
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-indigo-700"
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-slate-400" />
+                    <span className="truncate">{label}</span>
+                  </Link>
+                ))}
+              </nav>
+            </>
+          ) : (
+            <p className="px-3 text-xs leading-relaxed text-slate-400">
+              {t.noQuickProjects}
+            </p>
           )}
-        </nav>
-
-        <div className="mt-7 px-4">
-          <p className="px-1 text-xs font-semibold text-slate-500">
-            {t.quickProjects}
-          </p>
-          <div className="mt-2.5 space-y-1">
-            {projects.slice(0, 7).map((project) => (
-              <Link
-                key={project.project_key}
-                href={`/board?project=${encodeURIComponent(project.project_key)}`}
-                className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-600 transition-colors hover:bg-slate-100 hover:text-indigo-600"
-              >
-                <span className="truncate">{project.name}</span>
-                <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
-                  {project.data?.cards?.length || 0}
-                </span>
-              </Link>
-            ))}
-            {!loading && projects.length === 0 && (
-              <p className="px-2 py-1 text-xs text-slate-400">
-                {t.noQuickProjects}
-              </p>
-            )}
-          </div>
         </div>
 
-        <div className="mx-4 mt-7 rounded-xl border border-slate-200/80 bg-[#F8F9FB] p-3.5">
-          <p className="text-xs font-semibold text-slate-800">{t.collabTitle}</p>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            {t.collabBody}
+        {/* Group 3: Support & Admin */}
+        <div className="mt-5 border-t border-slate-100 px-3 pt-4 pb-4">
+          <p className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400">
+            {t.groupSupport}
+          </p>
+          <nav className="space-y-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection('tools');
+                setIsMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
+                activeSection === 'tools'
+                  ? 'bg-indigo-50 font-semibold text-indigo-700'
+                  : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen
+                className={`h-4 w-4 shrink-0 ${
+                  activeSection === 'tools' ? 'text-indigo-600' : 'text-slate-400'
+                }`}
+              />
+              <span className="truncate">{t.navTools}</span>
+            </button>
+
+            {accountRole === 'superadmin' && (
+              <Link
+                href="/superadmin"
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-slate-400" />
+                <span className="truncate">{t.navSuperadmin}</span>
+              </Link>
+            )}
+          </nav>
+          <p className="mt-4 px-3 text-[11px] leading-relaxed text-slate-400">
+            {t.scopedHint}
           </p>
         </div>
       </div>
 
+      {/* Signed-in User Footer */}
       <div className="flex items-center justify-between gap-2.5 border-t border-slate-200/80 p-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-semibold text-white">
@@ -590,7 +1029,7 @@ export default function DashboardPage() {
   return (
     <main className="flex min-h-screen bg-[#F8F9FB] text-slate-900">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-[248px] shrink-0 border-r border-slate-200 bg-white lg:block">
+      <aside className="hidden w-[256px] shrink-0 border-r border-slate-200 bg-white lg:block">
         {sidebarContent}
       </aside>
 
@@ -603,7 +1042,7 @@ export default function DashboardPage() {
           }}
         >
           <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs" aria-hidden="true" />
-          <aside className="relative z-10 h-full w-[264px] border-r border-slate-200 bg-white shadow-2xl">
+          <aside className="relative z-10 h-full w-[272px] border-r border-slate-200 bg-white shadow-2xl">
             {sidebarContent}
           </aside>
         </div>
@@ -633,12 +1072,25 @@ export default function DashboardPage() {
                 /
               </span>
               <span className="font-semibold text-slate-900">
-                {t.breadcrumbCurrent}
+                {t.breadcrumbMap[activeSection]}
               </span>
             </nav>
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveSection('inbox')}
+              aria-label={t.navInbox}
+              className="relative rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
+            </button>
             <LanguageToggle lang={lang} onChange={setLang} />
             {accountRole === 'superadmin' && (
               <Link
@@ -662,437 +1114,824 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        <div id="overview" className="mx-auto w-full max-w-[1400px] px-5 py-7 sm:px-8 sm:py-8">
-          {/* Page Header & Create Project Form */}
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-            <div className="max-w-2xl">
-              <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl text-balance">
-                {t.pageTitle}
-              </h1>
-              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                {t.pageSubtitle}
-              </p>
-            </div>
-
-            <form
-              onSubmit={createProject}
-              className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto"
-            >
-              <input
-                ref={createInputRef}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                maxLength={120}
-                placeholder={t.createPlaceholder}
-                aria-label={t.createPlaceholder}
-                className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 sm:w-64"
-              />
-              <button
-                type="submit"
-                disabled={creating || !isNeonConfigured}
-                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50"
-              >
-                {creating ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                <span>{t.createButton}</span>
-              </button>
-            </form>
-          </div>
-
+        {/* Active View Content */}
+        <div className="mx-auto w-full max-w-[1400px] px-5 py-7 sm:px-8 sm:py-8">
           {error && (
             <div
               role="alert"
-              className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
+              className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* 4-Column KPI Strip */}
-          <div className="mt-7 grid grid-cols-2 gap-4 xl:grid-cols-4">
-            {[
-              { label: t.kpiProjects, value: projects.length, Icon: FolderKanban },
-              { label: t.kpiCards, value: allCards.length, Icon: Layers },
-              { label: t.kpiActive, value: activeCount, Icon: CircleDashed },
-              { label: t.kpiProgress, value: `${percent}%`, Icon: BarChart3 },
-            ].map(({ label, value, Icon }) => (
-              <div
-                key={label}
-                className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-4"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                  <Icon className="h-5 w-5" />
-                </span>
-                <div className="min-w-0">
-                  <p className="font-display text-2xl font-semibold leading-none tabular-nums text-slate-900">
-                    {value}
+          {/* SECTION 1: OVERVIEW & PROJECTS */}
+          {activeSection === 'overview' && (
+            <>
+              <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+                <div className="max-w-2xl">
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl text-balance">
+                    {t.pageTitle}
+                  </h1>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    {t.pageSubtitle}
                   </p>
-                  <p className="mt-1.5 truncate text-xs text-slate-500">{label}</p>
                 </div>
-              </div>
-            ))}
-          </div>
 
-          {/* Projects Toolbar: Segmented Filter + Search + Sort + Refresh */}
-          <div
-            id="projects"
-            className="mt-8 flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 xl:flex-row xl:items-center"
-          >
-            <div className="flex flex-wrap items-center gap-3">
+                <form
+                  onSubmit={createProject}
+                  className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto"
+                >
+                  <input
+                    ref={createInputRef}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    required
+                    maxLength={120}
+                    placeholder={t.createPlaceholder}
+                    aria-label={t.createPlaceholder}
+                    className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 sm:w-64"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creating || !isNeonConfigured}
+                    className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    {creating ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Plus className="h-4 w-4" />
+                    )}
+                    <span>{t.createButton}</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* 4-Column KPI Strip */}
+              <div className="mt-7 grid grid-cols-2 gap-4 xl:grid-cols-4">
+                {[
+                  { label: t.kpiProjects, value: projects.length, Icon: FolderKanban },
+                  { label: t.kpiCards, value: allCards.length, Icon: Layers },
+                  { label: t.kpiActive, value: activeCount, Icon: CircleDashed },
+                  { label: t.kpiProgress, value: `${percent}%`, Icon: BarChart3 },
+                ].map(({ label, value, Icon }) => (
+                  <div
+                    key={label}
+                    className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-4"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-display text-2xl font-semibold leading-none tabular-nums text-slate-900">
+                        {value}
+                      </p>
+                      <p className="mt-1.5 truncate text-xs text-slate-500">{label}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Projects Toolbar */}
               <div
-                role="tablist"
-                aria-label={t.navProjects}
-                className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1"
+                id="projects"
+                className="mt-8 flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 xl:flex-row xl:items-center"
               >
-                {(
-                  [
-                    ['all', t.filterAll, roleCounts.all],
-                    ['admin', t.filterAdmin, roleCounts.admin],
-                    ['developer', t.filterDeveloper, roleCounts.developer],
-                    ['viewer', t.filterViewer, roleCounts.viewer],
-                  ] as const
-                ).map(([key, label, count]) => {
-                  const active = roleFilter === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setRoleFilter(key)}
-                      className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                        active
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
+                <div className="flex flex-wrap items-center gap-3">
+                  <div
+                    role="tablist"
+                    aria-label={t.navOverview}
+                    className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1"
+                  >
+                    {(
+                      [
+                        ['all', t.filterAll, roleCounts.all],
+                        ['admin', t.filterAdmin, roleCounts.admin],
+                        ['developer', t.filterDeveloper, roleCounts.developer],
+                        ['viewer', t.filterViewer, roleCounts.viewer],
+                      ] as const
+                    ).map(([key, label, count]) => {
+                      const active = roleFilter === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setRoleFilter(key)}
+                          className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                            active
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <span>{label}</span>
+                          <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <span className="text-xs tabular-nums text-slate-500">
+                    {t.showingCount(filteredProjects.length, projects.length)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative min-w-[210px] flex-1 sm:w-64 sm:flex-initial">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={t.searchPlaceholder}
+                      aria-label={t.searchPlaceholder}
+                      className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label={t.clearSearch}
+                        className="absolute right-2 top-2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                    <span className="sr-only">{t.sortLabel}</span>
+                    <select
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as SortOption)}
+                      aria-label={t.sortLabel}
+                      className="bg-transparent text-xs font-medium text-slate-800 outline-none"
                     >
-                      <span>{label}</span>
-                      <span className="font-mono text-[11px] tabular-nums text-slate-400">
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                      <option value="updated">{t.sortUpdated}</option>
+                      <option value="name">{t.sortName}</option>
+                      <option value="progress">{t.sortProgress}</option>
+                    </select>
+                  </label>
 
-              <span className="text-xs tabular-nums text-slate-500">
-                {t.showingCount(filteredProjects.length, projects.length)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Search */}
-              <div className="relative min-w-[210px] flex-1 sm:w-64 sm:flex-initial">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t.searchPlaceholder}
-                  aria-label={t.searchPlaceholder}
-                  className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
-                />
-                {searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label={t.clearSearch}
-                    className="absolute right-2 top-2 rounded p-0.5 text-slate-400 hover:text-slate-600"
+                    onClick={() => {
+                      setLoading(true);
+                      void loadWorkspace();
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    <span>{t.refresh}</span>
                   </button>
-                )}
+                </div>
               </div>
 
-              {/* Sort */}
-              <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
-                <span className="sr-only">{t.sortLabel}</span>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  aria-label={t.sortLabel}
-                  className="bg-transparent text-xs font-medium text-slate-800 outline-none"
-                >
-                  <option value="updated">{t.sortUpdated}</option>
-                  <option value="name">{t.sortName}</option>
-                  <option value="progress">{t.sortProgress}</option>
-                </select>
-              </label>
-
-              {/* Refresh */}
-              <button
-                type="button"
-                onClick={() => {
-                  setLoading(true);
-                  void loadProjects();
-                }}
-                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>{t.refresh}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Projects Content States */}
-          {loading ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-              {[0, 1, 2].map((skeleton) => (
-                <div
-                  key={skeleton}
-                  className="animate-pulse rounded-xl border border-slate-200 bg-white p-5"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="h-4 w-28 rounded bg-slate-100" />
-                    <div className="h-4 w-14 rounded bg-slate-100" />
-                  </div>
-                  <div className="mt-4 h-5 w-48 rounded bg-slate-200/80" />
-                  <div className="mt-2 h-3.5 w-36 rounded bg-slate-100" />
-                  <div className="mt-6 h-2 w-full rounded-full bg-slate-100" />
-                  <div className="mt-5 flex justify-between border-t border-slate-100 pt-3">
-                    <div className="h-4 w-24 rounded bg-slate-100" />
-                    <div className="h-4 w-20 rounded bg-slate-100" />
-                  </div>
+              {loading ? (
+                <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                  {[0, 1, 2].map((skeleton) => (
+                    <div
+                      key={skeleton}
+                      className="rounded-xl border border-slate-200 bg-white p-5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="h-4 w-28 rounded bg-slate-100" />
+                        <div className="h-4 w-14 rounded bg-slate-100" />
+                      </div>
+                      <div className="mt-4 h-5 w-48 rounded bg-slate-200/80" />
+                      <div className="mt-2 h-3.5 w-36 rounded bg-slate-100" />
+                      <div className="mt-6 h-2 w-full rounded-full bg-slate-100" />
+                      <div className="mt-5 flex justify-between border-t border-slate-100 pt-3">
+                        <div className="h-4 w-24 rounded bg-slate-100" />
+                        <div className="h-4 w-20 rounded bg-slate-100" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : filteredProjects.length > 0 ? (
-            <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-              {filteredProjects.map((project) => {
-                const cards = project.data?.cards || [];
-                const completed = cards.filter((card) =>
-                  isCardComplete(card, project)
-                ).length;
-                const ratio = cards.length
-                  ? Math.round((completed / cards.length) * 100)
-                  : 0;
-                const canManage =
-                  project.role === 'admin' || project.role === 'superadmin';
-                const boardHref = `/board?project=${encodeURIComponent(project.project_key)}`;
+              ) : filteredProjects.length > 0 ? (
+                <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                  {filteredProjects.map((project) => {
+                    const cards = project.data?.cards || [];
+                    const completed = cards.filter((card) =>
+                      isCardComplete(card, project)
+                    ).length;
+                    const ratio = cards.length
+                      ? Math.round((completed / cards.length) * 100)
+                      : 0;
+                    const canManage =
+                      project.role === 'admin' || project.role === 'superadmin';
+                    const boardHref = `/board?project=${encodeURIComponent(project.project_key)}`;
 
-                return (
-                  <article
-                    key={project.project_key}
-                    className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300"
-                  >
-                    <div>
-                      {/* Card Top Row: Unboxed Metadata + Admin Controls */}
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                          <span className="font-semibold text-slate-800">
-                            {roleLabel(project.role)}
-                          </span>
-                          <span aria-hidden="true" className="text-slate-300">
-                            ·
-                          </span>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {project.project_key}
-                          </span>
+                    return (
+                      <article
+                        key={project.project_key}
+                        className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                              <span className="font-semibold text-slate-800">
+                                {roleLabel(project.role)}
+                              </span>
+                              <span aria-hidden="true" className="text-slate-300">
+                                ·
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-500">
+                                {project.project_key}
+                              </span>
+                            </div>
+
+                            {canManage && (
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={savingProjectKey === project.project_key}
+                                  onClick={() => {
+                                    setEditingProjectKey(project.project_key);
+                                    setEditingProjectName(project.name);
+                                    setError('');
+                                  }}
+                                  title={t.editNameTitle}
+                                  aria-label={`${t.editNameTitle} ${project.name}`}
+                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingProjectKey === project.project_key}
+                                  onClick={() => setPendingDeleteProject(project)}
+                                  title={t.deleteTitle}
+                                  aria-label={`${t.deleteTitle} ${project.name}`}
+                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {editingProjectKey === project.project_key ? (
+                            <form
+                              onSubmit={(event) =>
+                                void saveProjectName(event, project.project_key)
+                              }
+                              className="mt-4 flex gap-2"
+                            >
+                              <input
+                                autoFocus
+                                required
+                                maxLength={120}
+                                value={editingProjectName}
+                                onChange={(event) =>
+                                  setEditingProjectName(event.target.value)
+                                }
+                                aria-label={t.newNameLabel}
+                                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                              />
+                              <button
+                                type="submit"
+                                disabled={savingProjectKey === project.project_key}
+                                title={t.saveName}
+                                aria-label={t.saveName}
+                                className="rounded-lg bg-indigo-600 px-3 py-2 text-white hover:bg-indigo-700 disabled:opacity-50"
+                              >
+                                {savingProjectKey === project.project_key ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Check className="h-4 w-4" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingProjectKey(null)}
+                                title={t.cancelEdit}
+                                aria-label={t.cancelEdit}
+                                className="rounded-lg border border-slate-200 px-3 py-2 text-slate-500 hover:bg-slate-50"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </form>
+                          ) : (
+                            <Link
+                              href={boardHref}
+                              className="mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                            >
+                              <h2 className="font-display truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600">
+                                {project.name}
+                              </h2>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                                <span className="tabular-nums">
+                                  {t.updatedAt}{' '}
+                                  {new Date(project.updated_at).toLocaleDateString(locale)}
+                                </span>
+                                <span aria-hidden="true" className="text-slate-300">
+                                  ·
+                                </span>
+                                <span className="font-mono text-[11px] tabular-nums text-emerald-700">
+                                  {project.release_revision > 0
+                                    ? `${t.releasePrefix} v${project.release_major}.${project.release_minor}.${project.release_patch} (${t.releaseRev} ${project.release_revision})`
+                                    : t.releaseDraft}
+                                </span>
+                              </div>
+
+                              <div className="mt-5 flex items-center justify-between text-xs text-slate-600">
+                                <span className="tabular-nums">
+                                  {cards.length} {t.cardsLabel} · {completed} {t.doneLabel}
+                                </span>
+                                <span className="font-mono font-semibold tabular-nums text-slate-900">
+                                  {ratio}%
+                                </span>
+                              </div>
+                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                                <div
+                                  className="h-full rounded-full bg-indigo-600 transition-all"
+                                  style={{ width: `${ratio}%` }}
+                                />
+                              </div>
+                            </Link>
+                          )}
                         </div>
 
-                        {canManage && (
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={savingProjectKey === project.project_key}
-                              onClick={() => {
-                                setEditingProjectKey(project.project_key);
-                                setEditingProjectName(project.name);
-                                setError('');
-                              }}
-                              title={t.editNameTitle}
-                              aria-label={`${t.editNameTitle} ${project.name}`}
-                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingProjectKey === project.project_key}
-                              onClick={() => setPendingDeleteProject(project)}
-                              title={t.deleteTitle}
-                              aria-label={`${t.deleteTitle} ${project.name}`}
-                              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {editingProjectKey === project.project_key ? (
-                        <form
-                          onSubmit={(event) =>
-                            void saveProjectName(event, project.project_key)
-                          }
-                          className="mt-4 flex gap-2"
-                        >
-                          <input
-                            autoFocus
-                            required
-                            maxLength={120}
-                            value={editingProjectName}
-                            onChange={(event) =>
-                              setEditingProjectName(event.target.value)
-                            }
-                            aria-label={t.newNameLabel}
-                            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
-                          />
-                          <button
-                            type="submit"
-                            disabled={savingProjectKey === project.project_key}
-                            title={t.saveName}
-                            aria-label={t.saveName}
-                            className="rounded-lg bg-indigo-600 px-3 py-2 text-white hover:bg-indigo-700 disabled:opacity-50"
-                          >
-                            {savingProjectKey === project.project_key ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Check className="h-4 w-4" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingProjectKey(null)}
-                            title={t.cancelEdit}
-                            aria-label={t.cancelEdit}
-                            className="rounded-lg border border-slate-200 px-3 py-2 text-slate-500 hover:bg-slate-50"
-                          >
-                            <X className="h-4 w-4" />
-                          </button>
-                        </form>
-                      ) : (
-                        <Link
-                          href={boardHref}
-                          className="mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                        >
-                          <h2 className="font-display truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600">
-                            {project.name}
-                          </h2>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                            <span className="tabular-nums">
-                              {t.updatedAt}{' '}
-                              {new Date(project.updated_at).toLocaleDateString(locale)}
-                            </span>
-                            <span aria-hidden="true" className="text-slate-300">
-                              ·
-                            </span>
-                            <span className="font-mono text-[11px] tabular-nums text-emerald-700">
-                              {project.release_revision > 0
-                                ? `${t.releasePrefix} v${project.release_major}.${project.release_minor}.${project.release_patch} (${t.releaseRev} ${project.release_revision})`
-                                : t.releaseDraft}
-                            </span>
-                          </div>
-
-                          {/* Progress Summary */}
-                          <div className="mt-5 flex items-center justify-between text-xs text-slate-600">
-                            <span className="tabular-nums">
-                              {cards.length} {t.cardsLabel} · {completed} {t.doneLabel}
-                            </span>
-                            <span className="font-mono font-semibold tabular-nums text-slate-900">
-                              {ratio}%
-                            </span>
-                          </div>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-full rounded-full bg-indigo-600 transition-all"
-                              style={{ width: `${ratio}%` }}
-                            />
-                          </div>
-                        </Link>
-                      )}
-                    </div>
-
-                    {/* Quick Sub-view Footer Links */}
-                    <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs">
-                      <Link
-                        href={boardHref}
-                        className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-700"
-                      >
-                        <span>{t.openBoard}</span>
-                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                      </Link>
-
-                      <div className="flex items-center gap-3 text-slate-500">
-                        {canManage && (
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs">
                           <Link
-                            href={`/project-members?project=${encodeURIComponent(project.project_key)}`}
-                            className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
+                            href={boardHref}
+                            className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-700"
                           >
-                            <UsersRound className="h-3.5 w-3.5" />
-                            <span>{t.quickMembers}</span>
+                            <span>{t.openBoard}</span>
+                            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                           </Link>
-                        )}
-                        <Link
-                          href={`/project-content?project=${encodeURIComponent(project.project_key)}`}
-                          className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
-                        >
-                          <FileText className="h-3.5 w-3.5" />
-                          <span>{t.quickDocs}</span>
-                        </Link>
-                        <Link
-                          href={`/operations?project=${encodeURIComponent(project.project_key)}`}
-                          className="transition-colors hover:text-slate-900"
-                        >
-                          {t.quickOps}
-                        </Link>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : projects.length === 0 ? (
-            <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                <FolderKanban className="h-6 w-6" />
-              </span>
-              <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
-                {t.emptyTitle}
-              </h2>
-              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-                {t.emptyDesc}
-              </p>
-              <button
-                type="button"
-                onClick={() => createInputRef.current?.focus()}
-                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{t.emptyCta}</span>
-              </button>
-            </div>
-          ) : (
-            <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
-                <Search className="h-5 w-5" />
-              </span>
-              <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
-                {t.filteredEmptyTitle}
-              </h2>
-              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-                {t.filteredEmptyDesc}
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setRoleFilter('all');
-                }}
-                className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                {t.resetFilters}
-              </button>
-            </div>
+
+                          <div className="flex items-center gap-3 text-slate-500">
+                            {canManage && (
+                              <Link
+                                href={`/project-members?project=${encodeURIComponent(project.project_key)}`}
+                                className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
+                              >
+                                <UsersRound className="h-3.5 w-3.5" />
+                                <span>{t.quickMembers}</span>
+                              </Link>
+                            )}
+                            <Link
+                              href={`/project-content?project=${encodeURIComponent(project.project_key)}`}
+                              className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
+                            >
+                              <FileText className="h-3.5 w-3.5" />
+                              <span>{t.quickDocs}</span>
+                            </Link>
+                            <Link
+                              href={`/operations?project=${encodeURIComponent(project.project_key)}`}
+                              className="transition-colors hover:text-slate-900"
+                            >
+                              {t.quickOps}
+                            </Link>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : projects.length === 0 ? (
+                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                    <FolderKanban className="h-6 w-6" />
+                  </span>
+                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
+                    {t.emptyTitle}
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+                    {t.emptyDesc}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => createInputRef.current?.focus()}
+                    className="mt-5 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{t.emptyCta}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                    <Search className="h-5 w-5" />
+                  </span>
+                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
+                    {t.filteredEmptyTitle}
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+                    {t.filteredEmptyDesc}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setRoleFilter('all');
+                    }}
+                    className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                  >
+                    {t.resetFilters}
+                  </button>
+                </div>
+              )}
+
+              <p className="mt-8 text-xs text-slate-500">{t.footerHint}</p>
+            </>
           )}
 
-          <p className="mt-8 text-xs text-slate-500">{t.footerHint}</p>
+          {/* SECTION 2: CROSS-PROJECT TASKS */}
+          {activeSection === 'tasks' && (
+            <section>
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                    {t.tasksTitle}
+                  </h1>
+                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                    {t.tasksSubtitle}
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTaskScope('all')}
+                    className={`rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
+                      taskScope === 'all'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tasksScopeAll}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskScope('mine')}
+                    className={`rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
+                      taskScope === 'mine'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {t.tasksScopeMine}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <div className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    value={taskSearch}
+                    onChange={(e) => setTaskSearch(e.target.value)}
+                    placeholder={t.tasksSearchPlaceholder}
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <select
+                  aria-label={t.tasksFilterProject}
+                  value={taskProjectFilter}
+                  onChange={(e) => setTaskProjectFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                >
+                  <option value="all">{t.tasksFilterProject}</option>
+                  {projects.map((p) => (
+                    <option key={p.project_key} value={p.project_key}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {crossProjectTasks.length === 0 ? (
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                  {taskScope === 'mine' ? t.tasksEmptyMine : t.tasksEmptyAll}
+                </div>
+              ) : (
+                <ul className="mt-5 space-y-2.5">
+                  {crossProjectTasks.map(({ projectKey, projectName, columnName, columnColor, card }, idx) => {
+                    const clTotal = card.checklist?.length || 0;
+                    const clDone = card.checklist?.filter((c) => c.completed).length || 0;
+                    return (
+                      <li
+                        key={card.id || `${projectKey}-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3.5 transition-colors hover:border-indigo-300"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-semibold text-indigo-600">{projectName}</span>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: columnColor }}
+                              />
+                              {columnName}
+                            </span>
+                            {card.epic ? (
+                              <>
+                                <span>·</span>
+                                <span>{card.epic}</span>
+                              </>
+                            ) : null}
+                            <span>·</span>
+                            <span className="capitalize font-semibold text-slate-700">
+                              {card.priority || 'medium'}
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                            {card.title || 'Untitled card'}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-4 text-xs text-slate-500">
+                          {clTotal > 0 && (
+                            <span className="font-mono tabular-nums">
+                              {clDone}/{clTotal}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] tabular-nums">
+                            <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                            {card.dueDate || t.tasksNoDate}
+                          </span>
+                          {card.assignee?.name && (
+                            <span className="hidden sm:inline">{card.assignee.name}</span>
+                          )}
+                          <Link
+                            href={`/board?project=${encodeURIComponent(projectKey)}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50"
+                          >
+                            <span>{t.tasksOpenBoard}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* SECTION 3: NOTIFICATION INBOX */}
+          {activeSection === 'inbox' && (
+            <section>
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                    {t.inboxTitle}
+                  </h1>
+                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                    {t.inboxSubtitle}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setInboxUnreadOnly((v) => !v)}
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                      inboxUnreadOnly
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                        : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    {t.inboxUnreadOnly}
+                  </button>
+                  {unreadNotifications > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void markNotificationsRead()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                    >
+                      <CheckCheck className="h-3.5 w-3.5" />
+                      <span>{t.inboxMarkAll}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {notifications.filter((n) => !inboxUnreadOnly || !n.read_at).length === 0 ? (
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                  {t.inboxEmpty}
+                </div>
+              ) : (
+                <ul className="mt-6 space-y-2.5">
+                  {notifications
+                    .filter((n) => !inboxUnreadOnly || !n.read_at)
+                    .map((notification) => (
+                      <li
+                        key={notification.id}
+                        className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white px-5 py-4 ${
+                          notification.read_at
+                            ? 'border-slate-200 opacity-75'
+                            : 'border-indigo-200'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-semibold text-slate-900">
+                              {notification.project_name || notification.project_key}
+                            </span>
+                            <span>·</span>
+                            <span className="capitalize">
+                              {notification.kind.replace(/[._]/g, ' ')}
+                            </span>
+                            <span>·</span>
+                            <span className="font-mono tabular-nums">
+                              {new Date(notification.created_at).toLocaleString(locale)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm font-semibold text-slate-900">
+                            {notification.item_key ? `${notification.item_key} · ` : ''}
+                            {notification.item_title || notification.kind}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {!notification.read_at && (
+                            <button
+                              type="button"
+                              onClick={() => void markNotificationsRead(notification.id)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+                            >
+                              {t.inboxMarkRead}
+                            </button>
+                          )}
+                          <Link
+                            href={`/board?project=${encodeURIComponent(notification.project_key)}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <span>{t.inboxOpenProject}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* SECTION 4: TEAM ACTIVITY */}
+          {activeSection === 'activity' && (
+            <section>
+              <div>
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                  {t.activityTitle}
+                </h1>
+                <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                  {t.activitySubtitle}
+                </p>
+              </div>
+
+              {crossProjectActivity.length === 0 ? (
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                  {t.activityEmpty}
+                </div>
+              ) : (
+                <ol className="mt-6 space-y-2.5">
+                  {crossProjectActivity.map(({ projectKey, projectName, item }, idx) => (
+                    <li
+                      key={item.id || `${projectKey}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                          <span className="font-semibold text-indigo-600">{projectName}</span>
+                          <span>·</span>
+                          <span className="font-medium text-slate-800">
+                            {item.userName || 'Team'}
+                          </span>
+                          <span>·</span>
+                          <span className="font-mono tabular-nums">
+                            {item.timestamp
+                              ? new Date(item.timestamp).toLocaleString(locale)
+                              : '—'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-700">
+                          <span className="font-semibold text-slate-900">
+                            {item.action || 'Update'}
+                          </span>
+                          {item.cardTitle ? ` — ${item.cardTitle}` : ''}
+                          {item.fromColumn && item.toColumn
+                            ? ` (${item.fromColumn} → ${item.toColumn})`
+                            : ''}
+                        </p>
+                      </div>
+                      <Link
+                        href={`/board?project=${encodeURIComponent(projectKey)}`}
+                        className="text-xs font-semibold text-indigo-600 hover:underline"
+                      >
+                        {t.openBoard}
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          )}
+
+          {/* SECTION 5: CLI, SHORTCUTS & ROLE GUIDES */}
+          {activeSection === 'tools' && (
+            <section>
+              <div>
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                  {t.toolsTitle}
+                </h1>
+                <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                  {t.toolsSubtitle}
+                </p>
+              </div>
+
+              <div className="mt-6 grid gap-5 lg:grid-cols-2">
+                {/* CLI & VS Code */}
+                <div className="rounded-xl border border-slate-200 bg-white p-6">
+                  <div className="flex items-center gap-2">
+                    <Terminal className="h-4 w-4 text-indigo-600" />
+                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                      {t.cliCardTitle}
+                    </h2>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                    {t.cliCardDesc}
+                  </p>
+                  <div className="mt-4 space-y-2.5">
+                    {[
+                      'npx flowboard login',
+                      `npx flowboard pull --project ${activeProject?.project_key || '<project-key>'}`,
+                      `npx flowboard push --project ${activeProject?.project_key || '<project-key>'}`,
+                    ].map((cmd) => (
+                      <div
+                        key={cmd}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2"
+                      >
+                        <code className="truncate font-mono text-xs text-slate-800">{cmd}</code>
+                        <button
+                          type="button"
+                          onClick={() => copyCommand(cmd)}
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                        >
+                          {copiedCmd === cmd ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>{copiedCmd === cmd ? t.copiedBtn : t.copyBtn}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <h3 className="mt-6 font-display text-sm font-semibold text-slate-900">
+                    {t.shortcutsTitle}
+                  </h3>
+                  <ul className="mt-3 space-y-2">
+                    {t.shortcutItems.map((shortcut) => (
+                      <li
+                        key={shortcut.keys}
+                        className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs"
+                      >
+                        <span className="text-slate-600">{shortcut.desc}</span>
+                        <kbd className="shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                          {shortcut.keys}
+                        </kbd>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Role-Based Guide */}
+                <div className="rounded-xl border border-slate-200 bg-white p-6">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-indigo-600" />
+                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                      {t.roleGuideTitle}
+                    </h2>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {t.roleGuideItems.map((item) => (
+                      <div
+                        key={item.role}
+                        className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4"
+                      >
+                        <p className="font-display text-xs font-semibold text-slate-900">
+                          {item.role}
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                          {item.desc}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </section>
 
