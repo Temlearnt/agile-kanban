@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { useLanguage } from '../lib/i18n';
 import { FlowBoardIcon } from './Logo';
 
 interface LoadingScreenProps {
@@ -9,69 +11,102 @@ interface LoadingScreenProps {
   message?: string;
 }
 
-const COLUMNS = ['Rencana', 'Proses', 'Selesai'] as const;
+const COLUMN_LABELS = {
+  id: ['Rencana', 'Proses', 'Selesai'],
+  en: ['To Do', 'Doing', 'Done'],
+} as const;
 
 export function LoadingScreen({
   progress = 85,
-  message = 'Memuat papan proyek...',
+  message,
 }: LoadingScreenProps) {
+  const { lang } = useLanguage();
   const prefersReducedMotion = useReducedMotion();
-  const clampedProgress = Math.min(100, Math.max(8, progress));
+  const [activeCol, setActiveCol] = useState(0);
+
+  useEffect(() => {
+    if (prefersReducedMotion) return;
+    const timer = window.setInterval(() => {
+      setActiveCol((prev) => (prev + 1) % 3);
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [prefersReducedMotion]);
+
+  const clampedProgress = Math.min(100, Math.max(10, progress));
+  const labels = COLUMN_LABELS[lang];
+  const displayMessage =
+    message ||
+    (lang === 'id' ? 'Menyiapkan papan proyek...' : 'Loading your project board...');
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-50/95 px-6 backdrop-blur-sm dark:bg-slate-950/95"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#F8F9FB]/95 px-6 backdrop-blur-sm dark:bg-slate-950/95"
     >
-      <div className="w-full max-w-xs text-center select-none">
-        <div className="mx-auto mb-5 flex items-center justify-center gap-2.5">
-          <FlowBoardIcon size={28} />
+      <div className="w-full max-w-[260px] text-center select-none">
+        <div className="mx-auto mb-5 flex items-center justify-center gap-2">
+          <FlowBoardIcon size={26} />
           <span className="font-display text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             flowboard
           </span>
         </div>
 
-        {/* Mini Kanban 3-column flow indicator */}
+        {/* Simple Kanban board where one task card moves across columns */}
         <div
           aria-hidden="true"
-          className="perspective-container mx-auto mb-5 grid w-44 grid-cols-3 gap-2 rounded-xl border border-slate-200/90 bg-white p-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+          className="mx-auto mb-5 grid w-full grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
         >
-          {COLUMNS.map((col, index) => (
-            <div
-              key={col}
-              className="flex h-14 flex-col justify-between rounded-lg bg-slate-100/80 p-1.5 dark:bg-slate-800/70"
-            >
-              <div className="h-1 w-6 rounded-full bg-slate-300 dark:bg-slate-600" />
-              {index === 0 && (
-                <motion.div
-                  className="h-5 w-full rounded-md bg-indigo-600 shadow-xs"
-                  animate={
-                    prefersReducedMotion
-                      ? undefined
-                      : {
-                          x: [0, 48, 96, 0],
-                          rotateY: [0, 14, 0, -14, 0],
-                          scale: [1, 1.06, 1, 0.98, 1],
-                        }
-                  }
-                  transition={{
-                    duration: 2.1,
-                    repeat: Infinity,
-                    ease: [0.16, 1, 0.3, 1],
-                    times: [0, 0.35, 0.7, 1],
-                  }}
-                />
-              )}
-              {index !== 0 && (
-                <div className="h-3 w-full rounded bg-slate-200/70 dark:bg-slate-700/50" />
-              )}
-            </div>
-          ))}
+          {labels.map((label, colIndex) => {
+            const isActive = (prefersReducedMotion ? 1 : activeCol) === colIndex;
+            const isDone = colIndex === 2;
+            return (
+              <div
+                key={label}
+                className="flex h-[68px] flex-col rounded-lg bg-slate-50 p-1.5 dark:bg-slate-800/70"
+              >
+                <span className="text-[9px] font-medium text-slate-400 dark:text-slate-500">
+                  {label}
+                </span>
+                <div className="mt-1.5 flex flex-1 items-center justify-center">
+                  {isActive ? (
+                    <motion.div
+                      layoutId="loading-kanban-card"
+                      transition={{
+                        type: 'spring',
+                        stiffness: 360,
+                        damping: 28,
+                      }}
+                      className={`flex h-9 w-full flex-col justify-center rounded-md border px-1.5 shadow-xs ${
+                        isDone
+                          ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500/70 dark:bg-emerald-950/50'
+                          : 'border-indigo-500 bg-white dark:border-indigo-400 dark:bg-slate-900'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`h-1 w-6 rounded-full ${
+                            isDone
+                              ? 'bg-emerald-600 dark:bg-emerald-400'
+                              : 'bg-indigo-600 dark:bg-indigo-400'
+                          }`}
+                        />
+                        {isDone && (
+                          <Check className="h-2.5 w-2.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        )}
+                      </div>
+                      <span className="mt-1.5 h-1 w-9 rounded-full bg-slate-200 dark:bg-slate-700" />
+                    </motion.div>
+                  ) : (
+                    <div className="h-9 w-full rounded-md border border-dashed border-slate-200/80 dark:border-slate-700/60" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        {/* Thin progress track */}
-        <div className="mx-auto mb-3 h-1 w-44 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div className="mx-auto mb-2.5 h-1 w-44 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
           <motion.div
             className="h-full rounded-full bg-indigo-600 dark:bg-indigo-500"
             initial={{ width: '10%' }}
@@ -81,7 +116,7 @@ export function LoadingScreen({
         </div>
 
         <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-          {message}
+          {displayMessage}
         </p>
       </div>
     </div>

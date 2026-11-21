@@ -3,12 +3,131 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2, LockKeyhole, Mail } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  LockKeyhole,
+  Mail,
+} from 'lucide-react';
+import { LanguageToggle } from '../../components/LanguageToggle';
 import { FlowBoardIcon } from '../../components/Logo';
+import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
+
+const COPY = {
+  id: {
+    backHome: 'Beranda',
+    sideTitle: 'Satu papan proyek untuk tim web dan editor kode lokal.',
+    sideSubtitle:
+      'Masuk untuk mengelola backlog Kanban, membagi akses peran, atau menerima undangan proyek dari rekan tim Anda.',
+    sidePoints: [
+      'Akses proyek dipisahkan per akun dan peran anggota',
+      'Tarik snapshot tugas ke VS Code tanpa mengunggah source code',
+      'Riwayat revisi dan perubahan status tersimpan otomatis',
+    ],
+    cliCaption: 'Alur terminal lokal setelah masuk:',
+    sideFooter: '© 2026 FlowBoard · Ruang kerja backlog proyek',
+    tabSignin: 'Masuk',
+    tabSignup: 'Daftar',
+    titleSignin: 'Masuk ke akun Anda',
+    titleSignup: 'Buat akun FlowBoard',
+    descSignin: 'Gunakan email dan kata sandi yang terdaftar pada proyek Anda.',
+    descSignup: 'Daftarkan email untuk membuat proyek baru atau menerima undangan.',
+    neonMissing:
+      'Neon belum dikonfigurasi. Atur NEXT_PUBLIC_NEON_URL pada environment aplikasi.',
+    emailLabel: 'Alamat email',
+    emailPlaceholder: 'nama@perusahaan.com',
+    passwordLabel: 'Kata sandi',
+    passwordPlaceholder: 'Minimal 8 karakter',
+    confirmLabel: 'Konfirmasi kata sandi',
+    confirmPlaceholder: 'Ulangi kata sandi Anda',
+    showPassword: 'Tampilkan kata sandi',
+    hidePassword: 'Sembunyikan kata sandi',
+    forgotPassword: 'Lupa kata sandi?',
+    submitSignin: 'Masuk ke Workspace',
+    submitSignup: 'Buat Akun',
+    switchToSignupPrompt: 'Belum punya akun?',
+    switchToSignupLink: 'Daftar di sini',
+    switchToSigninPrompt: 'Sudah punya akun?',
+    switchToSigninLink: 'Masuk di sini',
+    inviteHint:
+      'Sudah menerima tautan undangan lewat email? Buka tautan tersebut terlebih dahulu untuk mengatur kata sandi, lalu masuk dengan email yang sama.',
+    errPasswordMin: 'Kata sandi minimal 8 karakter.',
+    errPasswordMismatch: 'Konfirmasi kata sandi tidak sama.',
+    errRoleSave: 'Role akun gagal disimpan.',
+    errSignupFail: 'Pendaftaran gagal. Silakan coba lagi.',
+    errSigninFail: 'Autentikasi gagal. Periksa email dan kata sandi Anda.',
+    errResetNeedEmail: 'Masukkan alamat email terlebih dahulu untuk menerima tautan pemulihan.',
+    msgSignupVerify:
+      'Pendaftaran berhasil. Periksa kotak masuk email Anda untuk memverifikasi akun sebelum masuk.',
+    msgResetSent:
+      'Tautan pemulihan kata sandi dikirim jika alamat email tersebut terdaftar.',
+    privacyNote: 'Autentikasi terenkripsi via Neon Managed Better Auth',
+  },
+  en: {
+    backHome: 'Home',
+    sideTitle: 'One project board linking your team and local code editor.',
+    sideSubtitle:
+      'Sign in to manage Kanban backlogs, assign role-based permissions, or accept an email invitation from your team.',
+    sidePoints: [
+      'Project data isolated per account and member role',
+      'Pull task snapshots to VS Code without uploading source code',
+      'Automatic revision checks and item change history',
+    ],
+    cliCaption: 'Local terminal workflow after signing in:',
+    sideFooter: '© 2026 FlowBoard · Project backlog workspace',
+    tabSignin: 'Sign in',
+    tabSignup: 'Sign up',
+    titleSignin: 'Sign in to your account',
+    titleSignup: 'Create a FlowBoard account',
+    descSignin: 'Use the email and password registered for your projects.',
+    descSignup: 'Register with your email to start a project or accept an invite.',
+    neonMissing:
+      'Neon is not configured. Set NEXT_PUBLIC_NEON_URL in the application environment.',
+    emailLabel: 'Email address',
+    emailPlaceholder: 'you@company.com',
+    passwordLabel: 'Password',
+    passwordPlaceholder: 'At least 8 characters',
+    confirmLabel: 'Confirm password',
+    confirmPlaceholder: 'Re-enter your password',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    forgotPassword: 'Forgot password?',
+    submitSignin: 'Sign in to Workspace',
+    submitSignup: 'Create Account',
+    switchToSignupPrompt: "Don't have an account?",
+    switchToSignupLink: 'Sign up',
+    switchToSigninPrompt: 'Already have an account?',
+    switchToSigninLink: 'Sign in',
+    inviteHint:
+      'Received a project invite via email? Open the invitation link first to set your password, then sign in using that same email address.',
+    errPasswordMin: 'Password must be at least 8 characters.',
+    errPasswordMismatch: 'Password confirmation does not match.',
+    errRoleSave: 'Failed to initialize account role.',
+    errSignupFail: 'Sign up failed. Please try again.',
+    errSigninFail: 'Authentication failed. Check your email and password.',
+    errResetNeedEmail: 'Enter your email address to receive a password recovery link.',
+    msgSignupVerify:
+      'Account created. Check your email inbox to verify your address before signing in.',
+    msgResetSent:
+      'A password recovery link has been sent if that email is registered.',
+    privacyNote: 'Encrypted authentication via Neon Managed Better Auth',
+  },
+} as const;
 
 export default function LoginPage() {
   const router = useRouter();
+  const { lang, setLang } = useLanguage();
+  const prefersReducedMotion = useReducedMotion();
+  const t = COPY[lang];
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -17,40 +136,60 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
   const nextPath = () => {
     const value = new URLSearchParams(window.location.search).get('next') || '/dashboard';
     return value.startsWith('/') && !value.startsWith('//') ? value : '/dashboard';
   };
-  const previewColumns = [
-    { name: 'Rencana', color: 'bg-indigo-300', cards: ['Susun halaman beranda', 'Tulis konten layanan'] },
-    { name: 'Dikerjakan', color: 'bg-violet-300', cards: ['Integrasi formulir kontak', 'Optimalkan tampilan mobile'] },
-    { name: 'Selesai', color: 'bg-emerald-300', cards: ['Buat struktur navigasi', 'Pilih palet warna brand'] },
-  ];
+
+  const switchMode = (nextMode: 'signin' | 'signup') => {
+    setMode(nextMode);
+    setError('');
+    setSuccess('');
+  };
 
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setError(''); setSuccess('');
-    if (!isNeonConfigured || !neon) { setError('Neon belum dikonfigurasi. Atur NEXT_PUBLIC_NEON_URL pada environment website.'); return; }
-    if (password.length < 8) { setError('Kata sandi minimal 8 karakter.'); return; }
-    if (mode === 'signup' && password !== confirmPassword) { setError('Konfirmasi kata sandi tidak sama.'); return; }
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+    if (!isNeonConfigured || !neon) {
+      setError(t.neonMissing);
+      return;
+    }
+    if (password.length < 8) {
+      setError(t.errPasswordMin);
+      return;
+    }
+    if (mode === 'signup' && password !== confirmPassword) {
+      setError(t.errPasswordMismatch);
+      return;
+    }
     setLoading(true);
     try {
       if (mode === 'signup') {
         const { data, error: authError } = await neon.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}` },
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath())}`,
+          },
         });
         if (authError) throw authError;
         if (data.session) {
           const roleResponse = await fetch('/api/account/role', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${await neon.auth.getJWTToken(false)}`,
+            },
             body: JSON.stringify({}),
           });
-          if (!roleResponse.ok) throw new Error((await roleResponse.json()).error || 'Role akun gagal disimpan.');
+          if (!roleResponse.ok) {
+            throw new Error((await roleResponse.json()).error || t.errRoleSave);
+          }
           router.replace(nextPath());
         } else {
-          setSuccess('Pendaftaran berhasil. Periksa email Anda untuk memverifikasi akun sebelum masuk.');
+          setSuccess(t.msgSignupVerify);
         }
       } else {
         const { error: authError } = await neon.auth.signInWithPassword({ email, password });
@@ -58,98 +197,323 @@ export default function LoginPage() {
         localStorage.removeItem('flowboard.pendingRole');
         const roleResponse = await fetch('/api/account/role', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${await neon.auth.getJWTToken(false)}`,
+          },
           body: JSON.stringify({}),
         });
-        if (!roleResponse.ok) throw new Error((await roleResponse.json()).error || 'Role akun gagal disimpan.');
+        if (!roleResponse.ok) {
+          throw new Error((await roleResponse.json()).error || t.errRoleSave);
+        }
         router.replace(nextPath());
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : mode === 'signup' ? 'Pendaftaran gagal.' : 'Autentikasi gagal. Periksa email dan kata sandi.');
-    } finally { setLoading(false); }
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : mode === 'signup'
+            ? t.errSignupFail
+            : t.errSigninFail
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!neon || !email) {
+      setError(t.errResetNeedEmail);
+      return;
+    }
+    setError('');
+    setSuccess('');
+    const { error: resetError } = await neon.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/auth/callback?next=/set-password`,
+    });
+    if (resetError) {
+      setError(resetError.message);
+    } else {
+      setSuccess(t.msgResetSent);
+    }
   };
 
   return (
-    <main className="min-h-screen grid lg:grid-cols-[43%_57%] bg-white text-slate-900">
-      <aside className="hidden lg:flex min-h-screen flex-col p-10 xl:p-14 text-white bg-[#171b3a] relative overflow-hidden">
-        <div className="absolute -right-40 top-32 h-96 w-96 rounded-full bg-indigo-500/10 blur-3xl" />
-        <Link href="/" className="relative inline-flex items-center gap-3 w-fit">
-          <FlowBoardIcon size={36} />
-          <span className="text-xl font-semibold tracking-tight">flowboard</span>
-        </Link>
-        <div className="relative mt-20 xl:mt-24 max-w-xl">
-          <span className="inline-flex rounded-md bg-indigo-500/15 text-indigo-200 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider">Satu papan. Satu arah.</span>
-          <h2 className="mt-6 text-4xl xl:text-[46px] font-medium leading-[1.15] tracking-tight">Kerja lebih selaras. Progres lebih jelas.</h2>
-          <p className="mt-5 text-sm leading-relaxed text-slate-300">Atur backlog proyek dari web, lalu sinkronkan dengan folder kode lokal lewat terminal.</p>
+    <main className="min-h-screen grid lg:grid-cols-[44%_56%] bg-[#F8F9FB] text-slate-900">
+      {/* Left Architectural Context Panel */}
+      <aside className="hidden lg:flex min-h-screen flex-col justify-between bg-slate-900 p-12 text-slate-100 xl:p-14">
+        <div className="flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          >
+            <FlowBoardIcon size={30} />
+            <span className="font-display text-lg font-semibold tracking-tight text-white">
+              flowboard
+            </span>
+          </Link>
         </div>
-        <div className="relative mt-10 rounded-2xl border border-white/10 bg-white/[0.07] p-5 shadow-2xl backdrop-blur-sm">
-          <div className="flex items-center justify-between">
-            <div><p className="text-sm font-semibold">Company Profile</p><p className="text-[11px] text-slate-400 mt-1">Contoh backlog proyek</p></div>
-            <span className="rounded-lg bg-indigo-400/15 px-2.5 py-1.5 text-[10px] font-semibold text-indigo-200">Kanban</span>
+
+        <div className="my-auto max-w-md py-10">
+          <h2 className="font-display text-3xl font-semibold leading-[1.15] tracking-tight text-white xl:text-4xl text-balance">
+            {t.sideTitle}
+          </h2>
+          <p className="mt-4 text-sm leading-relaxed text-slate-300">
+            {t.sideSubtitle}
+          </p>
+
+          <ul className="mt-8 space-y-3 border-t border-slate-800 pt-6">
+            {t.sidePoints.map((point) => (
+              <li
+                key={point}
+                className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-200"
+              >
+                <Check className="mt-1 h-4 w-4 shrink-0 text-indigo-400" />
+                <span>{point}</span>
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-8 rounded-xl border border-slate-800 bg-slate-950/80 p-4">
+            <p className="text-xs text-slate-400">{t.cliCaption}</p>
+            <pre className="mt-2 font-mono text-xs leading-relaxed text-indigo-300">
+              {`flowboard login\nflowboard link <project-key>\nflowboard pull`}
+            </pre>
           </div>
-          <div className="mt-6 grid grid-cols-3 gap-3">
-            {previewColumns.map((column) => <div key={column.name}>
-              <div className="flex items-center justify-between text-[10px] text-slate-300"><span>{column.name}</span><span>{column.cards.length}</span></div>
-              <div className={`mt-2 h-1 rounded-full ${column.color}`} />
-              <div className="mt-3 flex min-h-20 flex-col gap-1.5">
-                {column.cards.map((card) => <div key={card} className="rounded-md border border-white/10 bg-white/[0.06] px-2 py-2 text-[9px] leading-snug text-slate-200 shadow-sm">{card}</div>)}
-              </div>
-            </div>)}
-          </div>
-          <div className="mt-5 flex items-center gap-2 border-t border-white/10 pt-4 text-[11px] text-slate-300"><LockKeyhole className="w-3.5 h-3.5 text-indigo-300" /> Backlog tersimpan di akun Anda</div>
         </div>
-        <div className="relative mt-auto pt-10 text-[11px] text-slate-500">© 2026 FlowBoard · Ruang kerja untuk proyek Anda</div>
+
+        <div className="text-xs text-slate-500">{t.sideFooter}</div>
       </aside>
 
-      <section className="min-h-screen flex flex-col px-5 sm:px-10 lg:px-16 xl:px-24 py-6 sm:py-9">
-        <div className="flex items-center justify-between lg:justify-end text-xs text-slate-500">
-          <Link href="/" className="lg:hidden inline-flex items-center gap-2"><FlowBoardIcon size={27} /><span className="font-semibold text-slate-800">flowboard</span></Link>
-          <span className="text-right">Kelola proyek Anda di satu tempat.</span>
+      {/* Right Auth Form Column */}
+      <section className="flex min-h-screen flex-col px-5 py-6 sm:px-10 lg:px-14">
+        {/* Clean Top Utility Row */}
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{t.backHome}</span>
+            </Link>
+            <span className="lg:hidden inline-flex items-center gap-2">
+              <FlowBoardIcon size={24} />
+              <span className="font-display text-sm font-semibold text-slate-900">
+                flowboard
+              </span>
+            </span>
+          </div>
+
+          <LanguageToggle lang={lang} onChange={setLang} />
         </div>
 
-        <div className="w-full max-w-[560px] mx-auto my-auto py-10">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600">{mode === 'signup' ? 'Mulai bersama FlowBoard' : 'Selamat datang kembali'}</p>
-          <h1 className="mt-3 text-3xl sm:text-[38px] font-bold tracking-tight text-slate-900">{mode === 'signup' ? 'Buat akun Anda.' : 'Lanjutkan alur Anda.'}</h1>
-          <p className="mt-2 text-sm text-slate-500">{mode === 'signup' ? 'Daftar dengan email untuk bergabung ke proyek FlowBoard.' : 'Masuk untuk melihat progres dan proyek yang dibagikan kepada Anda.'}</p>
+        {/* Centered Form Card with 3D Mode Transition */}
+        <div className="perspective-container mx-auto my-auto w-full max-w-[440px] py-8">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+            {/* Segmented Mode Switcher */}
+            <div
+              role="tablist"
+              aria-label={mode === 'signin' ? t.tabSignin : t.tabSignup}
+              className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signin'}
+                onClick={() => switchMode('signin')}
+                className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  mode === 'signin'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {t.tabSignin}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signup'}
+                onClick={() => switchMode('signup')}
+                className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  mode === 'signup'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {t.tabSignup}
+              </button>
+            </div>
 
-          {!isNeonConfigured && <div className="mt-5 p-3 rounded-lg border border-amber-200 bg-amber-50 text-xs text-amber-800">Neon belum dikonfigurasi. Atur <code>NEXT_PUBLIC_NEON_URL</code> di environment website.</div>}
-          {error && <div className="mt-5 p-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
-          {success && <div className="mt-5 p-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs flex gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" />{success}</div>}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${mode}-${lang}`}
+                initial={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, rotateY: mode === 'signup' ? 8 : -8, scale: 0.98 }
+                }
+                animate={{ opacity: 1, rotateY: 0, scale: 1 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, rotateY: mode === 'signup' ? -8 : 8, scale: 0.98 }
+                }
+                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="backface-hidden mt-6"
+              >
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                  {mode === 'signup' ? t.titleSignup : t.titleSignin}
+                </h1>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                  {mode === 'signup' ? t.descSignup : t.descSignin}
+                </p>
 
-          <form onSubmit={submit} className="mt-8 flex flex-col gap-5">
-            <label className="text-xs font-semibold text-slate-800">Email
-              <span className="relative block mt-2"><input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@perusahaan.com" className="w-full pl-4 pr-11 py-3 rounded-lg border border-slate-200 bg-white text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><Mail className="absolute right-4 top-3.5 w-4 h-4 text-slate-400" /></span>
-            </label>
-            <label className="text-xs font-semibold text-slate-800">Kata sandi
-              <span className="relative block mt-2"><input required autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Masukkan kata sandi" className="w-full pl-4 pr-11 py-3 rounded-lg border border-slate-200 bg-white text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 p-0.5 text-slate-400" aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}>{showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button></span>
-            </label>
-            {mode === 'signup' && <label className="text-xs font-semibold text-slate-800">Konfirmasi kata sandi
-              <input required minLength={8} autoComplete="new-password" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Ulangi kata sandi" className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-normal outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
-            </label>}
-            {mode === 'signin' && <div className="flex items-center justify-between text-[11px] text-slate-500"><label className="flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> Ingat saya</label><button type="button" onClick={async () => {
-              if (!neon || !email) { setError('Masukkan email untuk menerima tautan pemulihan.'); return; }
-              const { error: resetError } = await neon.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth/callback?next=/set-password` });
-              setError(resetError?.message || ''); setSuccess(resetError ? '' : 'Tautan pemulihan dikirim jika email terdaftar.');
-            }} className="font-semibold text-indigo-600 hover:underline">Lupa kata sandi?</button></div>
-            }
-            <button disabled={loading || !isNeonConfigured} className="mt-1 flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm py-3.5 transition disabled:opacity-50">
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>{mode === 'signup' ? 'Buat akun' : 'Masuk'}<ArrowRight className="w-4 h-4" /></>}
-            </button>
-          </form>
+                {!isNeonConfigured && (
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    {t.neonMissing}
+                  </div>
+                )}
 
-          <p className="mt-6 text-center text-xs text-slate-500">
-            {mode === 'signup' ? 'Sudah punya akun?' : 'Belum punya akun?'}{' '}
-            <button type="button" onClick={() => {
-              setMode(mode === 'signup' ? 'signin' : 'signup');
-              setError('');
-              setSuccess('');
-            }} className="font-semibold text-indigo-600 hover:underline">
-              {mode === 'signup' ? 'Masuk' : 'Daftar'}
-            </button>
+                {error && (
+                  <div
+                    role="alert"
+                    className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
+                {success && (
+                  <div
+                    role="status"
+                    className="mt-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+                  >
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{success}</span>
+                  </div>
+                )}
+
+                <form onSubmit={submit} className="mt-6 space-y-4">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    {t.emailLabel}
+                    <span className="relative mt-1.5 block">
+                      <input
+                        required
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder={t.emailPlaceholder}
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                      />
+                      <Mail className="pointer-events-none absolute right-3.5 top-3 h-4 w-4 text-slate-400" />
+                    </span>
+                  </label>
+
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="auth-password"
+                        className="text-xs font-semibold text-slate-700"
+                      >
+                        {t.passwordLabel}
+                      </label>
+                      {mode === 'signin' && (
+                        <button
+                          type="button"
+                          onClick={handleResetPassword}
+                          className="text-xs font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                        >
+                          {t.forgotPassword}
+                        </button>
+                      )}
+                    </div>
+                    <span className="relative mt-1.5 block">
+                      <input
+                        id="auth-password"
+                        required
+                        minLength={8}
+                        autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t.passwordPlaceholder}
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? t.hidePassword : t.showPassword}
+                        className="absolute right-2.5 top-2 rounded-md p-1 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </span>
+                  </div>
+
+                  {mode === 'signup' && (
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {t.confirmLabel}
+                      <input
+                        required
+                        minLength={8}
+                        autoComplete="new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder={t.confirmPlaceholder}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                      />
+                    </label>
+                  )}
+
+                  <button
+                    disabled={loading || !isNeonConfigured}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <>
+                        <span>{mode === 'signup' ? t.submitSignup : t.submitSignin}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {mode === 'signup' && (
+                  <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 text-xs leading-relaxed text-slate-600">
+                    <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+                    <span>{t.inviteHint}</span>
+                  </div>
+                )}
+
+                <p className="mt-5 text-center text-xs text-slate-500">
+                  {mode === 'signup' ? t.switchToSigninPrompt : t.switchToSignupPrompt}{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchMode(mode === 'signup' ? 'signin' : 'signup')}
+                    className="font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                  >
+                    {mode === 'signup' ? t.switchToSigninLink : t.switchToSignupLink}
+                  </button>
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500">
+            <LockKeyhole className="h-3.5 w-3.5 text-slate-400" />
+            <span>{t.privacyNote}</span>
           </p>
-          {mode === 'signup' && <div className="mt-4 rounded-xl bg-indigo-50 px-4 py-3.5 flex items-start gap-3 text-[11px] leading-relaxed text-indigo-800"><LockKeyhole className="w-4 h-4 shrink-0 text-indigo-500 mt-0.5" /><span>Sudah diundang lewat email? Buka tautan undangan untuk membuat kata sandi. Setelah itu, masuk dengan email yang menerima undangan. Verifikasi email mungkin diperlukan.</span></div>}
         </div>
-        <div className="hidden lg:flex justify-between text-[10px] text-slate-400"><span>Kebijakan privasi</span><span>FlowBoard · Backlog proyek Anda</span></div>
       </section>
     </main>
   );
