@@ -43,7 +43,10 @@ import {
   BarChart3,
   UsersRound,
   Bell,
+  FileUp,
 } from 'lucide-react';
+
+type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
 
 export default function BoardPage() {
   const router = useRouter();
@@ -71,6 +74,9 @@ export default function BoardPage() {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
+  const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
+  const [savedFilters, setSavedFilters] = useState<SavedBoardFilter[]>([]);
+  const [activeSavedFilter, setActiveSavedFilter] = useState('');
 
   const boardRef = useRef({ columns, cards, history, comments });
   const userIdRef = useRef<string | null>(null);
@@ -191,6 +197,9 @@ export default function BoardPage() {
           loadBugReports(projectKeyRef.current),
           loadDesignLinks(projectKeyRef.current),
           loadNotifications(),
+          fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' }).then(async (response) => {
+            if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
+          }).catch(() => undefined),
         ]);
         setSyncMessage(`Tersinkron ? revision ${data.revision}`);
       }
@@ -790,20 +799,25 @@ export default function BoardPage() {
 
   // Filtered Cards
   const filteredCards = useMemo(() => {
+    const savedQuery = savedFilters.find((filter) => filter.id === activeSavedFilter)?.query || {};
+    const savedSearch = typeof savedQuery.search === 'string' ? savedQuery.search.toLowerCase() : '';
+    const savedPriority = typeof savedQuery.priority === 'string' ? savedQuery.priority : '';
+    const savedStatus = typeof savedQuery.status === 'string' ? savedQuery.status : '';
     return cards.filter((card) => {
       const matchesSearch =
         card.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         card.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
         card.epic.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSavedSearch = !savedSearch || card.title.toLowerCase().includes(savedSearch) || card.description.toLowerCase().includes(savedSearch) || card.epic.toLowerCase().includes(savedSearch);
 
       const matchesPriority =
-        selectedPriority === 'all' || card.priority === selectedPriority;
+        (selectedPriority === 'all' || card.priority === selectedPriority) && (!savedPriority || card.priority === savedPriority);
 
-      const matchesEpic = selectedEpic === 'all' || card.epic === selectedEpic;
+      const matchesEpic = (selectedEpic === 'all' || card.epic === selectedEpic) && (!savedStatus || card.columnId === savedStatus);
 
-      return matchesSearch && matchesPriority && matchesEpic;
+      return matchesSearch && matchesSavedSearch && matchesPriority && matchesEpic;
     });
-  }, [cards, searchQuery, selectedPriority, selectedEpic]);
+  }, [cards, searchQuery, selectedPriority, selectedEpic, savedFilters, activeSavedFilter]);
 
   // Unique Epics
   const epics = useMemo(() => {
@@ -871,6 +885,16 @@ export default function BoardPage() {
             <Link href={`/operations?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
               <Layers className="w-4 h-4 text-slate-400" />
               Sprint, QA, dan rilis
+            </Link>
+
+            <Link href={`/project-tools?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+              <Settings className="w-4 h-4 text-slate-400" />
+              Workflow dan desain
+            </Link>
+
+            <Link href={`/import?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+              <FileUp className="w-4 h-4 text-slate-400" />
+              Impor dari CSV
             </Link>
 
             <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
@@ -1059,10 +1083,10 @@ export default function BoardPage() {
 
         <div className="flex items-center justify-between border-b border-slate-200/80 px-4 sm:px-6 shrink-0">
           <div className="flex items-center gap-5 text-[11px]">
-            <span className="border-b-2 border-indigo-500 py-3 font-semibold text-indigo-600">Papan Kanban</span>
+            {([['board','Board'],['list','List'],['calendar','Kalender'],['timeline','Timeline']] as const).map(([view,label]) => <button key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold ${boardView === view ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-slate-500 hover:text-indigo-600'}`}>{label}</button>)}
             <button onClick={() => setIsHistoryDrawerOpen(true)} className="py-3 text-slate-500 hover:text-indigo-600">Histori perpindahan</button>
           </div>
-          <span className="hidden sm:inline text-[9px] text-slate-400">{syncMessage || 'Perubahan tersimpan di akun Anda'}</span>
+          <div className="flex items-center gap-3"><label className="text-[10px] text-slate-500">Filter tersimpan<select aria-label="Filter tersimpan" value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="ml-2 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700"><option value="">Semua item</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label><span className="hidden sm:inline text-[9px] text-slate-400">{syncMessage || 'Perubahan tersimpan di akun Anda'}</span></div>
         </div>
 
         {/* --- MOBILE COLUMN QUICK SWITCHER --- */}
@@ -1093,7 +1117,7 @@ export default function BoardPage() {
         </div>
 
         {/* --- KANBAN COLUMNS CANVAS --- */}
-        <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
+        {boardView === 'board' ? <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
           <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
             {columns.map((column) => {
               const columnCards = filteredCards.filter((c) => c.columnId === column.id);
@@ -1300,7 +1324,11 @@ export default function BoardPage() {
               );
             })}
           </div>
-        </div>
+        </div> : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
+          {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">Judul</th><th className="p-3">Status</th><th className="p-3">Prioritas</th><th className="p-3">Assignee</th><th className="p-3">Target</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/50 dark:border-slate-800"><td className="p-3 font-semibold">{card.title}</td><td className="p-3">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3">{card.priority}</td><td className="p-3">{card.assignee?.name || '—'}</td><td className="p-3">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">Tidak ada item yang cocok dengan filter.</p>}</div>}
+          {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || 'Tanpa tanggal'))).sort((a,b) => a === 'Tanpa tanggal' ? 1 : b === 'Tanpa tanggal' ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b pb-2 text-xs font-bold text-slate-700 dark:text-slate-200">{date === 'Tanpa tanggal' ? date : new Date(`${date}T00:00:00`).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2 space-y-2">{filteredCards.filter((card) => (card.dueDate || 'Tanpa tanggal') === date).map((card) => <li key={card.id}><button onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[10px] opacity-70">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
+          {boardView === 'timeline' && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p className="mb-3 text-[11px] text-slate-500">Garis menunjukkan rentang tanggal dibuat sampai target. Item tanpa target tetap tampil di antrean.</p>{filteredCards.map((card) => { const start = new Date(card.createdAt || '1970-01-01'); const end = card.dueDate ? new Date(`${card.dueDate}T00:00:00`) : start; const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000)); const width = Math.min(100, Math.max(8, span * 3)); return <button key={card.id} onClick={() => setActiveCardModal(card)} className="grid w-full grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 rounded-lg p-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span className="truncate text-xs font-medium">{card.title}<small className="block text-[10px] text-slate-500">{card.dueDate || 'Tanpa target'}</small></span><span className="h-5 rounded-full bg-slate-100 dark:bg-slate-700"><span className="block h-5 rounded-full bg-indigo-500" style={{ width: `${width}%` }} title={`${span} hari`} /></span></button>; })}{filteredCards.length === 0 && <p className="p-6 text-center text-xs text-slate-500">Tidak ada item yang cocok dengan filter.</p>}</div>}
+        </div>}
       </main>
 
       {/* --- MODALS & DRAWERS --- */}

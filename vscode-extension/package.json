@@ -1,0 +1,22 @@
+{
+  "name": "flowboard-vscode",
+  "displayName": "FlowBoard",
+  "description": "Lihat backlog lokal FlowBoard dan gunakan CLI dari VS Code.",
+  "version": "0.1.0",
+  "publisher": "flowboard",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "flowboard.refreshTasks", "title": "FlowBoard: Muat Ulang Tugas" },
+      { "command": "flowboard.context", "title": "FlowBoard: Buka Konteks Item" },
+      { "command": "flowboard.branch", "title": "FlowBoard: Buat Branch dari Item" },
+      { "command": "flowboard.pull", "title": "FlowBoard: Pull Konteks" },
+      { "command": "flowboard.push", "title": "FlowBoard: Push Perubahan" }
+    ],
+    "views": { "explorer": [{ "id": "flowboard.tasks", "name": "FlowBoard: Tugas Saya" }] },
+    "configuration": { "title": "FlowBoard", "properties": { "flowboard.cliPath": { "type": "string", "default": "flowboard", "description": "Path ke FlowBoard CLI." } } }
+  }
+}
