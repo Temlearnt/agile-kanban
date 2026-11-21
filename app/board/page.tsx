@@ -3,8 +3,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { LanguageToggle } from '../../components/LanguageToggle';
 import { Logo } from '../../components/Logo';
 import { LoadingScreen } from '../../components/LoadingScreen';
+import { useLanguage } from '../../lib/i18n';
 import {
   KanbanCard,
   KanbanColumn,
@@ -48,12 +50,170 @@ import {
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
 
+const BOARD_COPY = {
+  id: {
+    defaultUser: 'Pengguna',
+    defaultProject: 'Proyek',
+    activeProject: 'Proyek Aktif',
+    allProjects: 'Semua proyek',
+    notDeployed: 'Belum deploy · v1.0.0',
+    releasePrefix: 'rilis',
+    navBoard: 'Papan Kanban',
+    navHistory: 'Histori perpindahan',
+    navOps: 'Sprint, QA & rilis',
+    navTools: 'Workflow & desain',
+    navImport: 'Impor CSV',
+    navDocs: 'Dokumen & Git',
+    navSettings: 'Pengaturan',
+    accountSync: 'Sinkronisasi akun',
+    signOut: 'Keluar',
+    openMenu: 'Buka navigasi',
+    closeMenu: 'Tutup navigasi',
+    cardsSuffix: 'kartu',
+    connectingBackend: 'Menghubungkan ke server…',
+    notifications: 'Notifikasi',
+    unreadLabel: 'belum dibaca',
+    markAllRead: 'Tandai semua dibaca',
+    noNotifications: 'Belum ada notifikasi.',
+    searchPlaceholder: 'Cari tugas / epic…',
+    allPriorities: 'Semua Prioritas',
+    prioHigh: 'Tinggi',
+    prioMedium: 'Sedang',
+    prioLow: 'Rendah',
+    allEpics: 'Semua Epic',
+    membersBtn: 'Anggota',
+    docsBtn: 'Dokumen',
+    addCardBtn: 'Tambah Kartu',
+    kpiTotal: 'Total kartu',
+    kpiDoing: 'Dikerjakan',
+    kpiDone: 'Selesai',
+    kpiProgress: 'Progres proyek',
+    viewBoard: 'Papan',
+    viewList: 'Daftar',
+    viewCalendar: 'Kalender',
+    viewTimeline: 'Linimasa',
+    savedFilterLabel: 'Filter tersimpan',
+    allItemsOption: 'Semua item',
+    savedHint: 'Perubahan tersimpan di akun Anda',
+    mobileColumnsLabel: 'Kolom:',
+    wipExceeded: 'WIP Terlampaui!',
+    wipFull: 'WIP Penuh (Kapasitas Maksimal)',
+    wipLimitTitle: 'Batas WIP',
+    bugSingular: 'bug',
+    subtasksLabel: 'sub-tugas',
+    noDate: 'Tanpa tanggal',
+    moveNextTitle: 'Geser ke kolom berikutnya',
+    emptyColTitle: 'Belum ada kartu',
+    emptyColDrag: 'Tarik kartu ke sini atau buat baru',
+    emptyColReadonly: 'Kolom ini masih kosong',
+    listTitle: 'Judul',
+    listStatus: 'Status',
+    listPriority: 'Prioritas',
+    listAssignee: 'Assignee',
+    listDue: 'Target',
+    noFilterMatch: 'Tidak ada item yang cocok dengan filter.',
+    timelineHint:
+      'Batang menunjukkan rentang tanggal dibuat hingga target. Item tanpa target tetap tampil di antrean.',
+    noTarget: 'Tanpa target',
+    daysSuffix: 'hari',
+    cmdTitle: 'Command palette FlowBoard',
+    cmdPlaceholder: 'Cari tugas atau perintah…',
+    cmdSearchBoard: 'Cari item di papan',
+    cmdNewCard: 'Buat item baru',
+    cmdOps: 'Buka sprint, QA, dan rilis',
+    cmdDocs: 'Buka dokumen, diagram, dan Git',
+    cmdHistory: 'Buka histori aktivitas',
+    cmdSearchPrefix: 'Cari',
+    cmdSearchSuffix: 'di item papan',
+    cmdHint: 'Gunakan Ctrl/Cmd+K untuk membuka panel ini dari papan.',
+  },
+  en: {
+    defaultUser: 'User',
+    defaultProject: 'Project',
+    activeProject: 'Active Project',
+    allProjects: 'All projects',
+    notDeployed: 'Not deployed · v1.0.0',
+    releasePrefix: 'release',
+    navBoard: 'Kanban Board',
+    navHistory: 'Activity history',
+    navOps: 'Sprints, QA & releases',
+    navTools: 'Workflows & design',
+    navImport: 'Import CSV',
+    navDocs: 'Docs & Git',
+    navSettings: 'Settings',
+    accountSync: 'Account synced',
+    signOut: 'Sign out',
+    openMenu: 'Open navigation',
+    closeMenu: 'Close navigation',
+    cardsSuffix: 'cards',
+    connectingBackend: 'Connecting to backend…',
+    notifications: 'Notifications',
+    unreadLabel: 'unread',
+    markAllRead: 'Mark all read',
+    noNotifications: 'No notifications yet.',
+    searchPlaceholder: 'Search tasks / epics…',
+    allPriorities: 'All Priorities',
+    prioHigh: 'High',
+    prioMedium: 'Medium',
+    prioLow: 'Low',
+    allEpics: 'All Epics',
+    membersBtn: 'Members',
+    docsBtn: 'Docs',
+    addCardBtn: 'Add Card',
+    kpiTotal: 'Total cards',
+    kpiDoing: 'In progress',
+    kpiDone: 'Completed',
+    kpiProgress: 'Project progress',
+    viewBoard: 'Board',
+    viewList: 'List',
+    viewCalendar: 'Calendar',
+    viewTimeline: 'Timeline',
+    savedFilterLabel: 'Saved filter',
+    allItemsOption: 'All items',
+    savedHint: 'Changes sync to your account',
+    mobileColumnsLabel: 'Columns:',
+    wipExceeded: 'WIP Limit Exceeded!',
+    wipFull: 'WIP Full (Max Capacity)',
+    wipLimitTitle: 'WIP Limit',
+    bugSingular: 'bugs',
+    subtasksLabel: 'subtasks',
+    noDate: 'No date',
+    moveNextTitle: 'Move to next column',
+    emptyColTitle: 'No cards yet',
+    emptyColDrag: 'Drag a card here or create a new one',
+    emptyColReadonly: 'This column is empty',
+    listTitle: 'Title',
+    listStatus: 'Status',
+    listPriority: 'Priority',
+    listAssignee: 'Assignee',
+    listDue: 'Due date',
+    noFilterMatch: 'No items match your active filters.',
+    timelineHint:
+      'Bars show span from creation date to target date. Items without a target stay queued.',
+    noTarget: 'No due date',
+    daysSuffix: 'days',
+    cmdTitle: 'FlowBoard Command Palette',
+    cmdPlaceholder: 'Search tasks or commands…',
+    cmdSearchBoard: 'Filter items on board',
+    cmdNewCard: 'Create new item',
+    cmdOps: 'Open sprints, QA, and releases',
+    cmdDocs: 'Open docs, diagrams, and Git',
+    cmdHistory: 'Open activity history',
+    cmdSearchPrefix: 'Search',
+    cmdSearchSuffix: 'in board items',
+    cmdHint: 'Press Ctrl/Cmd+K anytime to open this command palette.',
+  },
+} as const;
+
 export default function BoardPage() {
   const router = useRouter();
+  const { lang, setLang } = useLanguage();
+  const t = BOARD_COPY[lang];
+  const locale = lang === 'id' ? 'id-ID' : 'en-US';
 
   const [userRole, setUserRole] = useState<UserRole>('viewer');
-  const [userName, setUserName] = useState('Pengguna');
-  const [projectName, setProjectName] = useState('Proyek');
+  const [userName, setUserName] = useState<string>(t.defaultUser);
+  const [projectName, setProjectName] = useState<string>(t.defaultProject);
   const [projectKey, setProjectKey] = useState('default');
   const [releaseVersion, setReleaseVersion] = useState('1.0.0');
   const [releaseRevision, setReleaseRevision] = useState(0);
@@ -201,7 +361,7 @@ export default function BoardPage() {
             if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
           }).catch(() => undefined),
         ]);
-        setSyncMessage(`Tersinkron ? revision ${data.revision}`);
+        setSyncMessage(`Tersinkron · revision ${data.revision}`);
       }
       setLoadingProgress(100); setIsAppLoading(false);
     };
@@ -828,7 +988,7 @@ export default function BoardPage() {
   const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
 
   return (
-    <div className="min-h-screen flex bg-[#f6f7fb] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
+    <div className="min-h-screen flex bg-[#F8F9FB] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
       {/* Loading Splash Screen */}
       {isAppLoading && <LoadingScreen progress={loadingProgress} />}
 
@@ -837,105 +997,138 @@ export default function BoardPage() {
 
       {/* --- SIDEBAR (Desktop & Mobile Drawer) --- */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-52 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-[248px] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
           isSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         }`}
       >
         <div className="flex flex-col">
           {/* Logo & Mobile Close */}
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="h-16 px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
             <Link href="/">
               <Logo size={28} showTagline={false} />
             </Link>
             <button
               onClick={() => setIsSidebarOpen(false)}
-              className="lg:hidden p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-              aria-label="Tutup sidebar"
+              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              aria-label={t.closeMenu}
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Project Box */}
-          <div className="p-4 mx-3 my-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-              Proyek Aktif
+          <div className="p-3.5 mx-4 my-4 rounded-xl bg-[#F8F9FB] dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
+            <span className="text-[11px] font-medium text-slate-500 block mb-1">
+              {t.activeProject}
             </span>
-            <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{projectName}</p><p className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{releaseRevision > 0 ? `v${releaseVersion} · rilis #${releaseRevision}` : 'Belum deploy · v1.0.0'}</p>
-            <Link href="/dashboard" className="text-[11px] text-indigo-600 mt-0.5 inline-block">Semua proyek</Link>
+            <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {projectName}
+            </p>
+            <p className="mt-1 font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-300">
+              {releaseRevision > 0
+                ? `v${releaseVersion} · ${t.releasePrefix} #${releaseRevision}`
+                : t.notDeployed}
+            </p>
+            <Link
+              href="/dashboard"
+              className="text-xs font-semibold text-indigo-600 hover:underline mt-2 inline-block"
+            >
+              {t.allProjects}
+            </Link>
           </div>
 
           {/* Nav Links */}
-          <nav className="px-3 flex flex-col gap-1 mt-2">
+          <nav className="px-3 flex flex-col gap-1">
             <button
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
+              type="button"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
             >
               <Kanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              Papan Kanban
+              <span>{t.navBoard}</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setIsHistoryDrawerOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              <Clock className="w-4 h-4 text-slate-400" />
-              Histori Perpindahan ({history.length})
+              <span className="flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-slate-400" />
+                <span>{t.navHistory}</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                {history.length}
+              </span>
             </button>
 
-            <Link href={`/operations?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+            <Link
+              href={`/operations?project=${encodeURIComponent(projectKey)}`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
               <Layers className="w-4 h-4 text-slate-400" />
-              Sprint, QA, dan rilis
+              <span>{t.navOps}</span>
             </Link>
 
-            <Link href={`/project-tools?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-              <Settings className="w-4 h-4 text-slate-400" />
-              Workflow dan desain
-            </Link>
-
-            <Link href={`/import?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-              <FileUp className="w-4 h-4 text-slate-400" />
-              Impor dari CSV
-            </Link>
-
-            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-              <Search className="w-4 h-4 text-slate-400" />
-              Dokumen, diagram, dan Git
-            </Link>
-
-            {/* Admin only Settings menu */}
-            {userRole !== 'viewer' && <button
-              onClick={() => setIsSettingsOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            <Link
+              href={`/project-tools?project=${encodeURIComponent(projectKey)}`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <Settings className="w-4 h-4 text-slate-400" />
-              Pengaturan
-            </button>}
+              <span>{t.navTools}</span>
+            </Link>
+
+            <Link
+              href={`/import?project=${encodeURIComponent(projectKey)}`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <FileUp className="w-4 h-4 text-slate-400" />
+              <span>{t.navImport}</span>
+            </Link>
+
+            <Link
+              href={`/project-content?project=${encodeURIComponent(projectKey)}`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Search className="w-4 h-4 text-slate-400" />
+              <span>{t.navDocs}</span>
+            </Link>
+
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Settings className="w-4 h-4 text-slate-400" />
+                <span>{t.navSettings}</span>
+              </button>
+            )}
           </nav>
         </div>
 
-        {/* Bottom User & Role Switcher */}
-        <div className="p-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-          {/* User profile & logout */}
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-full bg-slate-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
+        {/* Bottom User & Language Switcher */}
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0">
                 {userName.slice(0, 2).toUpperCase()}
               </div>
               <div className="truncate text-left">
-                <p className="text-xs font-semibold truncate text-slate-800 dark:text-slate-200">
+                <p className="text-xs font-semibold truncate text-slate-900 dark:text-slate-200">
                   {userName}
                 </p>
-                <p className="text-[10px] text-slate-400 truncate">
-                  Sinkronisasi akun
+                <p className="text-[11px] text-slate-500 truncate">
+                  {t.accountSync}
                 </p>
               </div>
             </div>
 
             <button
+              type="button"
               onClick={handleLogout}
-              title="Keluar"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              aria-label="Keluar akun"
+              title={t.signOut}
+              className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-slate-800 transition-colors"
+              aria-label={t.signOut}
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -947,53 +1140,79 @@ export default function BoardPage() {
       {isSidebarOpen && (
         <div
           onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+          className="fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-xs lg:hidden"
         />
       )}
 
       {/* --- MAIN BOARD CONTENT --- */}
       <main className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         {/* Topbar */}
-        <header className="h-16 px-4 sm:px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 px-4 sm:px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
           {/* Left: Mobile hamburger + Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
+              type="button"
               onClick={() => setIsSidebarOpen(true)}
               className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Buka menu"
+              aria-label={t.openMenu}
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div>
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                {projectName}
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{cards.length} kartu</span><span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">{releaseRevision > 0 ? `v${releaseVersion} · rilis #${releaseRevision}` : 'Belum deploy · v1.0.0'}</span>
-              </h1>
-              <p className="text-[11px] text-slate-400 hidden sm:block">
-                {projectName} &bull; {syncMessage || 'Menghubungkan ke backend...'}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
+                  {projectName}
+                </h1>
+                <span className="hidden sm:inline text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+                  · {cards.length} {t.cardsSuffix} ·{' '}
+                  {releaseRevision > 0
+                    ? `v${releaseVersion} (#${releaseRevision})`
+                    : 'v1.0.0'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 hidden sm:block truncate">
+                {syncMessage || t.connectingBackend}
               </p>
             </div>
           </div>
 
-          {/* Right: Search, Filter & New Card Action */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          {/* Right: Language, Notifications, Search, Filter & New Card Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <LanguageToggle lang={lang} onChange={setLang} />
+
             {/* Notifications inbox */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setIsNotificationsOpen((open) => !open)}
                 className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                aria-label={`Notifikasi${unreadNotifications ? `, ${unreadNotifications} belum dibaca` : ''}`}
+                aria-label={`${t.notifications}${unreadNotifications ? `, ${unreadNotifications} ${t.unreadLabel}` : ''}`}
                 aria-expanded={isNotificationsOpen}
               >
                 <Bell className="h-4 w-4" />
-                {unreadNotifications > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white">{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}
+                {unreadNotifications > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white tabular-nums">
+                    {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                  </span>
+                )}
               </button>
-              {isNotificationsOpen && <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Notifikasi</p>
-                  {unreadNotifications > 0 && <button onClick={() => void markNotificationsRead()} className="text-[11px] font-semibold text-indigo-600 hover:underline">Tandai semua dibaca</button>}
-                </div>
+              {isNotificationsOpen && (
+                <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="mb-2 flex items-center justify-between">
+                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {t.notifications}
+                    </p>
+                    {unreadNotifications > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void markNotificationsRead()}
+                        className="text-xs font-semibold text-indigo-600 hover:underline"
+                      >
+                        {t.markAllRead}
+                      </button>
+                    )}
+                  </div>
                 <div className="max-h-72 space-y-1 overflow-y-auto">
                   {notifications.map((notification) => (
                     <button
@@ -1003,22 +1222,23 @@ export default function BoardPage() {
                     >
                       <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{notification.item_key ? `${notification.item_key} · ` : ''}{notification.kind.replace(/[._]/g, ' ')}</p>
                       {notification.item_title && <p className="truncate text-[11px] text-slate-500">{notification.item_title}</p>}
-                      <p className="text-[10px] text-slate-400">{new Date(notification.created_at).toLocaleString('id-ID')}</p>
+                      <p className="text-[10px] tabular-nums text-slate-400">{new Date(notification.created_at).toLocaleString(locale)}</p>
                     </button>
                   ))}
-                  {!notifications.length && <p className="py-6 text-center text-[11px] italic text-slate-400">Belum ada notifikasi.</p>}
+                  {!notifications.length && <p className="py-6 text-center text-xs text-slate-400">{t.noNotifications}</p>}
                 </div>
-              </div>}
+              </div>
+              )}
             </div>
 
             {/* Search Input */}
-            <div className="relative hidden md:block w-48 lg:w-60">
+            <div className="relative hidden md:block w-44 lg:w-56">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari tugas / epic..."
+                placeholder={t.searchPlaceholder}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -1029,19 +1249,19 @@ export default function BoardPage() {
               onChange={(e) => setSelectedPriority(e.target.value)}
               className="hidden sm:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="all">Semua Prioritas</option>
-              <option value="high">Tinggi</option>
-              <option value="medium">Sedang</option>
-              <option value="low">Rendah</option>
+              <option value="all">{t.allPriorities}</option>
+              <option value="high">{t.prioHigh}</option>
+              <option value="medium">{t.prioMedium}</option>
+              <option value="low">{t.prioLow}</option>
             </select>
 
             {/* Epic Filter */}
             <select
               value={selectedEpic}
               onChange={(e) => setSelectedEpic(e.target.value)}
-              className="hidden md:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="hidden xl:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="all">Semua Epic</option>
+              <option value="all">{t.allEpics}</option>
               {epics.map((epic) => (
                 <option key={epic} value={epic}>
                   {epic}
@@ -1051,73 +1271,75 @@ export default function BoardPage() {
 
             {(userRole === 'admin' || userRole === 'superadmin') && <Link
               href={`/project-members?project=${encodeURIComponent(projectKey)}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"
-            ><UsersRound className="h-3.5 w-3.5" /><span className="hidden sm:inline">Anggota</span></Link>}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            ><UsersRound className="h-3.5 w-3.5" /><span className="hidden xl:inline">{t.membersBtn}</span></Link>}
 
-            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600"><span>Dokumen & Diagram</span></Link>
+            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"><span>{t.docsBtn}</span></Link>
 
             {userRole !== 'viewer' && <button
+              type="button"
               onClick={() => {
                 setTargetColumnForNewCard('backlog');
                 setIsNewCardModalOpen(true);
               }}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg shadow-xs flex items-center gap-1.5 transition-colors shrink-0"
+              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors shrink-0"
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Tambah Kartu</span>
+              <span className="hidden sm:inline">{t.addCardBtn}</span>
             </button>}
           </div>
         </header>
 
         <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-3 shrink-0">
           {[
-            { label: 'Total kartu', value: cards.length, Icon: Layers },
-            { label: 'Dikerjakan', value: inProgressCount, Icon: CircleDashed },
-            { label: 'Selesai', value: doneCount, Icon: CircleCheck },
-            { label: 'Progres proyek', value: `${progressPercent}%`, Icon: BarChart3 },
-          ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-500 dark:bg-indigo-950/60"><Icon className="h-4 w-4" /></span>
-            <div><p className="text-lg font-medium leading-none text-slate-800 dark:text-slate-100">{value}</p><p className="mt-1 text-[9px] text-slate-400">{label}</p></div>
+            { label: t.kpiTotal, value: cards.length, Icon: Layers },
+            { label: t.kpiDoing, value: inProgressCount, Icon: CircleDashed },
+            { label: t.kpiDone, value: doneCount, Icon: CircleCheck },
+            { label: t.kpiProgress, value: `${progressPercent}%`, Icon: BarChart3 },
+          ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><Icon className="h-4 w-4" /></span>
+            <div className="min-w-0"><p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 truncate text-xs text-slate-500">{label}</p></div>
           </div>)}
         </section>
 
-        <div className="flex items-center justify-between border-b border-slate-200/80 px-4 sm:px-6 shrink-0">
-          <div className="flex items-center gap-5 text-[11px]">
-            {([['board','Board'],['list','List'],['calendar','Kalender'],['timeline','Timeline']] as const).map(([view,label]) => <button key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold ${boardView === view ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-slate-500 hover:text-indigo-600'}`}>{label}</button>)}
-            <button onClick={() => setIsHistoryDrawerOpen(true)} className="py-3 text-slate-500 hover:text-indigo-600">Histori perpindahan</button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 sm:px-6 shrink-0 dark:border-slate-800">
+          <div className="flex items-center gap-5 text-xs">
+            {([['board',t.viewBoard],['list',t.viewList],['calendar',t.viewCalendar],['timeline',t.viewTimeline]] as const).map(([view,label]) => <button type="button" key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold transition-colors ${boardView === view ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'}`}>{label}</button>)}
+            <button type="button" onClick={() => setIsHistoryDrawerOpen(true)} className="hidden sm:inline py-3 font-medium text-slate-500 hover:text-indigo-600">{t.navHistory}</button>
           </div>
-          <div className="flex items-center gap-3"><label className="text-[10px] text-slate-500">Filter tersimpan<select aria-label="Filter tersimpan" value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="ml-2 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700"><option value="">Semua item</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label><span className="hidden sm:inline text-[9px] text-slate-400">{syncMessage || 'Perubahan tersimpan di akun Anda'}</span></div>
+          <div className="flex items-center gap-3 py-1.5"><label className="text-xs text-slate-500">{t.savedFilterLabel}<select aria-label={t.savedFilterLabel} value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><option value="">{t.allItemsOption}</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label><span className="hidden md:inline text-xs text-slate-400">{syncMessage || t.savedHint}</span></div>
         </div>
 
         {/* --- MOBILE COLUMN QUICK SWITCHER --- */}
         <div className="flex sm:hidden overflow-x-auto gap-1.5 px-4 py-2.5 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 scrollbar-none items-center justify-start shrink-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
-            Kolom:
+          <span className="text-xs font-semibold text-slate-400 shrink-0 mr-1">
+            {t.mobileColumnsLabel}
           </span>
           {columns.map((col) => {
             const count = filteredCards.filter((c) => c.columnId === col.id).length;
             return (
               <button
+                type="button"
                 key={col.id}
                 onClick={() => {
                   const el = document.getElementById(`col-view-${col.id}`);
                   el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
                 }}
-                className="px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 transition-colors flex items-center gap-1 shrink-0"
+                className="px-2.5 py-1 text-xs font-semibold whitespace-nowrap rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 transition-colors flex items-center gap-1.5 shrink-0"
               >
                 <span
                   className="w-1.5 h-1.5 rounded-full"
                   style={{ backgroundColor: col.color }}
                 />
                 {col.name}
-                <span className="text-[10px] opacity-75">({count})</span>
+                <span className="font-mono text-[11px] tabular-nums opacity-75">({count})</span>
               </button>
             );
           })}
         </div>
 
         {/* --- KANBAN COLUMNS CANVAS --- */}
-        {boardView === 'board' ? <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
+        {boardView === 'board' ? <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
           <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
             {columns.map((column) => {
               const columnCards = filteredCards.filter((c) => c.columnId === column.id);
@@ -1157,22 +1379,22 @@ export default function BoardPage() {
                         <span
                           title={
                             isOverWip
-                              ? 'WIP Terlampaui!'
+                              ? t.wipExceeded
                               : isAtWip
-                              ? 'WIP Penuh (Kapasitas Maksimal)'
-                              : 'Batas WIP'
+                              ? t.wipFull
+                              : t.wipLimitTitle
                           }
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 transition-colors ${
+                          className={`font-mono text-[11px] tabular-nums font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
                             isOverWip || isAtWip
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 ring-1 ring-amber-400'
-                              : 'bg-slate-200/70 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                              : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
-                          {(isOverWip || isAtWip) && <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />}
+                          {(isOverWip || isAtWip) && <AlertTriangle className="w-3 h-3 text-amber-600" />}
                           WIP {cardCount}/{column.wipLimit}
                         </span>
                       ) : (
-                        <span className="text-[10px] font-medium text-slate-400 px-1.5 py-0.5 rounded bg-slate-200/50 dark:bg-slate-800">
+                        <span className="font-mono text-xs tabular-nums font-medium text-slate-400 px-1.5 py-0.5">
                           {cardCount}
                         </span>
                       )}
@@ -1193,7 +1415,7 @@ export default function BoardPage() {
                           draggable={isDraggable}
                           onDragStart={(e) => handleDragStart(e, card.id)}
                           onClick={() => setActiveCardModal(card)}
-                          className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm transition-all hover:border-indigo-200 hover:shadow-md flex flex-col gap-2 text-left select-none relative ${
+                          className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
                             isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
                           } ${
                             isDraggable
@@ -1202,20 +1424,20 @@ export default function BoardPage() {
                           }`}
                         >
                           {/* Card Header: Epic & Priority */}
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate max-w-[140px]">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
                               {card.epic}
                             </span>
                             <span
-                              className={`px-1.5 py-0.2 rounded font-medium capitalize ${
+                              className={`font-semibold ${
                                 card.priority === 'high'
-                                  ? 'bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-red-400'
+                                  ? 'text-red-600 dark:text-red-400'
                                   : card.priority === 'medium'
-                                  ? 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400'
-                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
-                              {card.priority === 'high' ? 'Tinggi' : card.priority === 'medium' ? 'Sedang' : 'Rendah'}
+                              {card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}
                             </span>
                           </div>
 
@@ -1223,7 +1445,7 @@ export default function BoardPage() {
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
                             {card.title}
                           </h3>
-                          {bugReports[card.id]?.length ? <span className="inline-flex w-fit items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-[9px] font-semibold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} bug</span> : null}
+                          {bugReports[card.id]?.length ? <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}</span> : null}
 
                           {/* Card Description Snippet */}
                           {card.description && (
@@ -1235,12 +1457,12 @@ export default function BoardPage() {
                           {/* Checklist Progress Bar */}
                           {totalChecklist > 0 && (
                             <div className="flex flex-col gap-1 pt-1">
-                              <div className="flex items-center justify-between text-[10px] text-slate-400">
-                                <span className="flex items-center gap-1">
+                              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                                <span className="flex items-center gap-1 tabular-nums">
                                   <CheckSquare className="w-3 h-3 text-slate-400" />
-                                  {completedCount}/{totalChecklist} sub-tugas
+                                  {completedCount}/{totalChecklist} {t.subtasksLabel}
                                 </span>
-                                <span>{Math.round((completedCount / totalChecklist) * 100)}%</span>
+                                <span className="font-mono tabular-nums">{Math.round((completedCount / totalChecklist) * 100)}%</span>
                               </div>
                               <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
                                 <div
@@ -1252,16 +1474,16 @@ export default function BoardPage() {
                           )}
 
                           {/* Footer: Due date & Assignee & Quick Move */}
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-400">
-                            <span className="flex items-center gap-1">
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+                            <span className="flex items-center gap-1 tabular-nums">
                               <Calendar className="w-3 h-3 text-slate-400" />
-                              {card.dueDate || 'No date'}
+                              {card.dueDate || t.noDate}
                             </span>
 
                             <div className="flex items-center gap-1.5">
-                              {/* Quick Move Button (Admin Only) */}
                               {userRole !== 'viewer' && (
                                 <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     const colIndex = columns.findIndex((c) => c.id === card.columnId);
@@ -1270,17 +1492,17 @@ export default function BoardPage() {
                                       handleMoveCard(card.id, nextCol.id);
                                     }
                                   }}
-                                  title="Geser ke kolom berikutnya"
+                                  title={t.moveNextTitle}
                                   className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
                                 >
-                                  <MoveRight className="w-3 h-3" />
+                                  <MoveRight className="w-3.5 h-3.5" />
                                 </button>
                               )}
 
                               {/* Assignee Avatar */}
                               <span
                                 title={card.assignee.name}
-                                className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[9px] flex items-center justify-center ring-1 ring-white dark:ring-slate-900"
+                                className="w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px] flex items-center justify-center"
                               >
                                 {card.assignee.initials}
                               </span>
@@ -1292,23 +1514,24 @@ export default function BoardPage() {
 
                     {/* Empty State */}
                     {columnCards.length === 0 && (
-                      <div className="flex-1 flex flex-col items-center justify-center p-6 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-center">
-                        <p className="text-xs font-medium text-slate-400">
-                          Belum ada kartu
+                      <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-center">
+                        <p className="text-xs font-medium text-slate-500">
+                          {t.emptyColTitle}
                         </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
+                        <p className="text-[11px] text-slate-400 mt-1">
                           {userRole !== 'viewer'
-                            ? 'Tarik kartu ke sini atau buat baru'
-                            : 'Kolom ini masih kosong'}
+                            ? t.emptyColDrag
+                            : t.emptyColReadonly}
                         </p>
                       </div>
                     )}
                   </div>
 
-                  {/* Column Bottom Quick Add (Admin Only) */}
+                  {/* Column Bottom Quick Add */}
                   {userRole !== 'viewer' && (
                     <div className="p-2 border-t border-slate-200/60 dark:border-slate-800/80">
                       <button
+                        type="button"
                         onClick={() => {
                           setTargetColumnForNewCard(column.id);
                           setIsNewCardModalOpen(true);
@@ -1316,7 +1539,7 @@ export default function BoardPage() {
                         className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        Tambah Kartu
+                        <span>{t.addCardBtn}</span>
                       </button>
                     </div>
                   )}
@@ -1324,10 +1547,10 @@ export default function BoardPage() {
               );
             })}
           </div>
-        </div> : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#f6f7fb] dark:bg-slate-950">
-          {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b text-slate-500"><th className="p-3">Judul</th><th className="p-3">Status</th><th className="p-3">Prioritas</th><th className="p-3">Assignee</th><th className="p-3">Target</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/50 dark:border-slate-800"><td className="p-3 font-semibold">{card.title}</td><td className="p-3">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3">{card.priority}</td><td className="p-3">{card.assignee?.name || '—'}</td><td className="p-3">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">Tidak ada item yang cocok dengan filter.</p>}</div>}
-          {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || 'Tanpa tanggal'))).sort((a,b) => a === 'Tanpa tanggal' ? 1 : b === 'Tanpa tanggal' ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b pb-2 text-xs font-bold text-slate-700 dark:text-slate-200">{date === 'Tanpa tanggal' ? date : new Date(`${date}T00:00:00`).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2 space-y-2">{filteredCards.filter((card) => (card.dueDate || 'Tanpa tanggal') === date).map((card) => <li key={card.id}><button onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[10px] opacity-70">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
-          {boardView === 'timeline' && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p className="mb-3 text-[11px] text-slate-500">Garis menunjukkan rentang tanggal dibuat sampai target. Item tanpa target tetap tampil di antrean.</p>{filteredCards.map((card) => { const start = new Date(card.createdAt || '1970-01-01'); const end = card.dueDate ? new Date(`${card.dueDate}T00:00:00`) : start; const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000)); const width = Math.min(100, Math.max(8, span * 3)); return <button key={card.id} onClick={() => setActiveCardModal(card)} className="grid w-full grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 rounded-lg p-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span className="truncate text-xs font-medium">{card.title}<small className="block text-[10px] text-slate-500">{card.dueDate || 'Tanpa target'}</small></span><span className="h-5 rounded-full bg-slate-100 dark:bg-slate-700"><span className="block h-5 rounded-full bg-indigo-500" style={{ width: `${width}%` }} title={`${span} hari`} /></span></button>; })}{filteredCards.length === 0 && <p className="p-6 text-center text-xs text-slate-500">Tidak ada item yang cocok dengan filter.</p>}</div>}
+        </div> : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
+          {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b border-slate-200 bg-[#F8F9FB] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50"><th className="p-3.5 font-semibold">{t.listTitle}</th><th className="p-3.5 font-semibold">{t.listStatus}</th><th className="p-3.5 font-semibold">{t.listPriority}</th><th className="p-3.5 font-semibold">{t.listAssignee}</th><th className="p-3.5 font-semibold">{t.listDue}</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800"><td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">{card.title}</td><td className="p-3.5">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3.5 capitalize">{card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}</td><td className="p-3.5">{card.assignee?.name || '—'}</td><td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
+          {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || t.noDate))).sort((a,b) => a === t.noDate ? 1 : b === t.noDate ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b border-slate-100 pb-2 text-xs font-semibold tabular-nums text-slate-800 dark:border-slate-800 dark:text-slate-200">{date === t.noDate ? date : new Date(`${date}T00:00:00`).toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2.5 space-y-2">{filteredCards.filter((card) => (card.dueDate || t.noDate) === date).map((card) => <li key={card.id}><button type="button" onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[11px] opacity-75">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
+          {boardView === 'timeline' && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><p className="mb-3 text-xs text-slate-500">{t.timelineHint}</p>{filteredCards.map((card) => { const start = new Date(card.createdAt || '1970-01-01'); const end = card.dueDate ? new Date(`${card.dueDate}T00:00:00`) : start; const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000)); const width = Math.min(100, Math.max(8, span * 3)); return <button type="button" key={card.id} onClick={() => setActiveCardModal(card)} className="grid w-full grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 rounded-lg p-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span className="truncate text-xs font-medium">{card.title}<small className="block text-[11px] tabular-nums text-slate-500">{card.dueDate || t.noTarget}</small></span><span className="h-4 rounded-full bg-slate-100 dark:bg-slate-700"><span className="block h-4 rounded-full bg-indigo-600" style={{ width: `${width}%` }} title={`${span} ${t.daysSuffix}`} /></span></button>; })}{filteredCards.length === 0 && <p className="p-6 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
         </div>}
       </main>
 
@@ -1388,18 +1611,18 @@ export default function BoardPage() {
 
       {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="command-palette-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-          <h2 id="command-palette-title" className="sr-only">Command palette FlowBoard</h2>
-          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder="Cari tugas atau perintah…" aria-label="Cari tugas atau perintah" className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400">ESC</kbd></label>
+          <h2 id="command-palette-title" className="sr-only">{t.cmdTitle}</h2>
+          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder={t.cmdPlaceholder} aria-label={t.cmdPlaceholder} className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400">ESC</kbd></label>
           <div className="max-h-[50vh] overflow-y-auto p-2">
             {[
-              { label: 'Cari item di board', run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },
-              { label: 'Buat item baru', run: () => { setTargetColumnForNewCard(columns[0]?.id || 'backlog'); setIsNewCardModalOpen(true); setIsCommandPaletteOpen(false); } },
-              { label: 'Buka sprint, QA, dan rilis', run: () => router.push(`/operations?project=${encodeURIComponent(projectKey)}`) },
-              { label: 'Buka dokumen, diagram, dan Git', run: () => router.push(`/project-content?project=${encodeURIComponent(projectKey)}`) },
-              { label: 'Buka histori aktivitas', run: () => { setIsHistoryDrawerOpen(true); setIsCommandPaletteOpen(false); } },
-            ].filter((item) => !commandQuery || item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button key={item.label} onClick={item.run} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"><Search className="h-4 w-4 text-slate-400" />{item.label}<span className="ml-auto text-[10px] text-slate-400">Enter</span></button>)}
-            {commandQuery && !['Cari item di board','Buat item baru','Buka sprint, QA, dan rilis','Buka dokumen, diagram, dan Git','Buka histori aktivitas'].some((label) => label.toLowerCase().includes(commandQuery.toLowerCase())) && <button onClick={() => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 hover:bg-indigo-50 dark:text-slate-200"><Search className="h-4 w-4 text-slate-400" />Cari “{commandQuery}” di item board</button>}
-            {!commandQuery && <p className="px-3 py-2 text-[10px] text-slate-400">Gunakan Ctrl/Cmd+K untuk membuka panel ini dari board.</p>}
+              { label: t.cmdSearchBoard, run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },
+              { label: t.cmdNewCard, run: () => { setTargetColumnForNewCard(columns[0]?.id || 'backlog'); setIsNewCardModalOpen(true); setIsCommandPaletteOpen(false); } },
+              { label: t.cmdOps, run: () => router.push(`/operations?project=${encodeURIComponent(projectKey)}`) },
+              { label: t.cmdDocs, run: () => router.push(`/project-content?project=${encodeURIComponent(projectKey)}`) },
+              { label: t.cmdHistory, run: () => { setIsHistoryDrawerOpen(true); setIsCommandPaletteOpen(false); } },
+            ].filter((item) => !commandQuery || item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button type="button" key={item.label} onClick={item.run} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"><Search className="h-4 w-4 text-slate-400" />{item.label}<span className="ml-auto text-[10px] text-slate-400">Enter</span></button>)}
+            {commandQuery && ![t.cmdSearchBoard,t.cmdNewCard,t.cmdOps,t.cmdDocs,t.cmdHistory].some((label) => label.toLowerCase().includes(commandQuery.toLowerCase())) && <button type="button" onClick={() => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 hover:bg-indigo-50 dark:text-slate-200"><Search className="h-4 w-4 text-slate-400" />{t.cmdSearchPrefix} “{commandQuery}” {t.cmdSearchSuffix}</button>}
+            {!commandQuery && <p className="px-3 py-2 text-xs text-slate-400">{t.cmdHint}</p>}
           </div>
         </section>
       </div>}

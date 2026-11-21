@@ -1,8 +1,9 @@
 'use client';
 
 import React from 'react';
+import { ArrowRight, Clock, Eye, ShieldCheck, X } from 'lucide-react';
+import { useLanguage } from '../lib/i18n';
 import { CardHistoryItem } from '../lib/types';
-import { X, Clock, ArrowRight, ShieldCheck, Eye } from 'lucide-react';
 
 interface HistoryDrawerProps {
   isOpen: boolean;
@@ -11,69 +12,78 @@ interface HistoryDrawerProps {
 }
 
 export function HistoryDrawer({ isOpen, onClose, history }: HistoryDrawerProps) {
+  const { lang } = useLanguage();
   if (!isOpen) return null;
 
+  const locale = lang === 'id' ? 'id-ID' : 'en-US';
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200 border-l border-slate-200 dark:border-slate-800">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Histori Aktivitas Papan
+            <Clock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+              {lang === 'id' ? 'Histori Aktivitas Papan' : 'Board Activity History'}
             </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
-            aria-label="Tutup histori"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+            aria-label={lang === 'id' ? 'Tutup histori' : 'Close history'}
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
+        <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-5">
           {history.map((item) => (
             <div
               key={item.id}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs flex flex-col gap-1.5"
+              className="flex flex-col gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/40"
             >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-900 dark:text-white line-clamp-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="line-clamp-1 font-semibold text-slate-900 dark:text-white">
                   {item.cardTitle}
                 </span>
-                <span className="text-[10px] text-slate-400 shrink-0 ml-2">
-                  {new Date(item.timestamp).toLocaleTimeString('id-ID', {
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
+                  {new Date(item.timestamp).toLocaleTimeString(locale, {
                     hour: '2-digit',
                     minute: '2-digit',
                   })}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+              <div className="flex flex-wrap items-center gap-1.5 text-slate-600 dark:text-slate-300">
                 <span>{item.action}</span>
                 {item.fromColumn && item.toColumn && (
                   <span className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400">
                     <span>{item.fromColumn}</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <ArrowRight className="h-3 w-3" />
                     <span>{item.toColumn}</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-700/50 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between border-t border-slate-200/70 pt-1.5 text-[11px] text-slate-400 dark:border-slate-700/50">
                 <span className="flex items-center gap-1">
                   {item.userRole === 'admin' ? (
-                    <ShieldCheck className="w-3 h-3 text-indigo-500" />
+                    <ShieldCheck className="h-3 w-3 text-indigo-500" />
                   ) : (
-                    <Eye className="w-3 h-3 text-slate-400" />
+                    <Eye className="h-3 w-3 text-slate-400" />
                   )}
                   {item.userName}
                 </span>
-                <span>
-                  {new Date(item.timestamp).toLocaleDateString('id-ID', {
+                <span className="font-mono tabular-nums">
+                  {new Date(item.timestamp).toLocaleDateString(locale, {
                     day: 'numeric',
                     month: 'short',
                   })}
@@ -83,8 +93,10 @@ export function HistoryDrawer({ isOpen, onClose, history }: HistoryDrawerProps) 
           ))}
 
           {history.length === 0 && (
-            <p className="text-xs text-slate-400 italic py-10 text-center">
-              Belum ada riwayat pergerakan kartu.
+            <p className="py-12 text-center text-xs text-slate-400">
+              {lang === 'id'
+                ? 'Belum ada riwayat pergerakan kartu.'
+                : 'No card movement history yet.'}
             </p>
           )}
         </div>
