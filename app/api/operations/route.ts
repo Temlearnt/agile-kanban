@@ -15,9 +15,9 @@ function migrationError(error: unknown) {
 
 function missingSchema() {
   return json({
-    error: 'Modul operasi memerlukan migration 008 dan/atau 009. Terapkan migrasi berurutan setelah membuat backup, lalu coba lagi.',
+    error: 'Modul operasi memerlukan migration 008, 009, dan/atau 010. Terapkan migrasi berurutan setelah membuat backup, lalu coba lagi.',
     code: 'OPERATIONS_MIGRATION_REQUIRED',
-    migrations: ['migrations/008_phase2_work_management.sql', 'migrations/009_phase3_specialization.sql'],
+    migrations: ['migrations/008_phase2_work_management.sql', 'migrations/009_phase3_specialization.sql', 'migrations/010_qa_grid.sql'],
   }, 503);
 }
 
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   if (!project) return json({ error: 'Project key tidak valid.' }, 400);
   if (!await readAccess(result.auth, project)) return json({ error: 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, 404);
   try {
-    const [sprints, releases, environments, testPlans, testRuns, findings, incidents, traceability] = await Promise.all([
+    const [sprints, releases, environments, testPlans, testCases, testRuns, findings, incidents, traceability] = await Promise.all([
       sql`SELECT sprint.*, COALESCE(jsonb_agg(jsonb_build_object('id', item.id, 'key', item.item_key, 'title', item.title, 'estimate', item.estimate, 'status', item.status)) FILTER (WHERE item.id IS NOT NULL), '[]'::jsonb) AS items
         FROM flowboard_sprints sprint LEFT JOIN flowboard_sprint_items sprint_item ON sprint_item.sprint_id = sprint.id
         LEFT JOIN flowboard_items item ON item.id = sprint_item.item_id AND item.deleted_at IS NULL
@@ -55,13 +55,14 @@ export async function GET(request: Request) {
         WHERE release.project_key = ${project} GROUP BY release.id ORDER BY release.created_at DESC`,
       sql`SELECT id, name, kind, url, pipeline_url, notes, updated_at FROM flowboard_environments WHERE project_key = ${project} ORDER BY name`,
       sql`SELECT id, title, description, status, owner_user_id, created_at, updated_at FROM flowboard_test_plans WHERE project_key = ${project} ORDER BY updated_at DESC`,
-      sql`SELECT run.id, run.build_version, run.status, run.started_at, run.completed_at, plan.title AS plan_title,
+      sql`SELECT id, item_key, case_key, title, description, requirement_ref, scenario, preconditions, test_data, test_environment, steps, expected_result, priority, test_type, test_tags, test_status, test_owner, test_revision, created_by_ai, updated_at FROM flowboard_items WHERE project_key = ${project} AND type = 'test_case' AND deleted_at IS NULL ORDER BY case_key NULLS LAST, created_at`,
+      sql`SELECT run.id, run.run_key, run.build_version, run.status, run.started_at, run.completed_at, COALESCE(plan.title,'Run mandiri') AS plan_title,
           count(result.id)::int AS total, count(*) FILTER (WHERE result.result = 'passed')::int AS passed,
           count(*) FILTER (WHERE result.result = 'failed')::int AS failed,
           count(*) FILTER (WHERE result.result = 'blocked')::int AS blocked
-        FROM flowboard_test_runs run JOIN flowboard_test_plans plan ON plan.id = run.plan_id
+        FROM flowboard_test_runs run LEFT JOIN flowboard_test_plans plan ON plan.id = run.plan_id
         LEFT JOIN flowboard_test_results result ON result.run_id = run.id
-        WHERE plan.project_key = ${project} GROUP BY run.id, plan.title ORDER BY run.started_at DESC LIMIT 50`,
+        WHERE run.project_key = ${project} GROUP BY run.id, plan.title ORDER BY run.started_at DESC LIMIT 50`,
       await can(result.auth, project, 'security.manage')
         ? sql`SELECT id, visibility, item_key, title, status, priority, cvss_score, owasp_category, cwe_id, remediation_due_at, accepted_risk, accepted_risk_reason, remediation_evidence, updated_at FROM flowboard_items WHERE project_key = ${project} AND type = 'finding' AND deleted_at IS NULL ORDER BY accepted_risk, cvss_score DESC NULLS LAST`
         : Promise.resolve([]),
@@ -77,16 +78,19 @@ export async function GET(request: Request) {
 
     const sprintItems = sprints.flatMap((sprint) => (Array.isArray(sprint.items) ? sprint.items : []).map((item: { id: string }) => item.id));
     const traceItemIds = traceability.flatMap((link) => [String(link.source_id), String(link.target_id)]);
-    const visible = new Set(await visibleItemIds(result.auth, project, [...new Set([...sprintItems, ...findings.map((item) => String(item.id)), ...incidents.map((item) => String(item.id)), ...traceItemIds])]));
+    const visible = new Set(await visibleItemIds(result.auth, project, [...new Set([...sprintItems, ...testCases.map((item) => String(item.id)), ...findings.map((item) => String(item.id)), ...incidents.map((item) => String(item.id)), ...traceItemIds])]));
     const safeSprints = sprints.map((sprint) => ({ ...sprint, items: (Array.isArray(sprint.items) ? sprint.items : []).filter((item: { id: string }) => visible.has(item.id)) }));
     return json({
       sprints: safeSprints, releases, environments, testPlans, testRuns,
+      testCases: testCases.filter((item) => visible.has(String(item.id))),
       findings: findings.filter((item) => visible.has(String(item.id))).map((item) => ({ item_key: item.item_key, title: item.title, status: item.status, priority: item.priority, cvss_score: item.cvss_score, owasp_category: item.owasp_category, cwe_id: item.cwe_id, remediation_due_at: item.remediation_due_at, accepted_risk: item.accepted_risk, accepted_risk_reason: item.accepted_risk_reason, remediation_evidence: item.remediation_evidence, updated_at: item.updated_at })),
       incidents: incidents.filter((item) => visible.has(String(item.id))).map((item) => ({ item_key: item.item_key, title: item.title, status: item.status, incident_severity: item.incident_severity, incident_started_at: item.incident_started_at, incident_resolved_at: item.incident_resolved_at, incident_timeline: item.incident_timeline, environment: item.environment, postmortem_document_id: item.postmortem_document_id, updated_at: item.updated_at })),
       traceability: traceability.filter((link) => visible.has(String(link.source_id)) && visible.has(String(link.target_id))).map((link) => ({ link_type: link.link_type, source_key: link.source_key, source_title: link.source_title, target_key: link.target_key, target_title: link.target_title })),
       permissions: {
         sprintManage: await can(result.auth, project, 'sprint.manage'),
         testManage: await can(result.auth, project, 'test.manage'),
+        qaManage: await can(result.auth, project, 'qa.manage'),
+        qaExecute: await can(result.auth, project, 'qa.execute'),
         releaseManage: await can(result.auth, project, 'release.manage'),
         securityManage: await can(result.auth, project, 'security.manage'),
         incidentManage: await can(result.auth, project, 'incident.manage'),
@@ -179,41 +183,82 @@ export async function POST(request: Request) {
       return json({ environment }, 201);
     }
     if (kind === 'test_plan') {
-      if (!await can(result.auth, project, 'test.manage')) return json({ error: 'Anda tidak berhak mengelola test plan.' }, 403);
+      if (!await can(result.auth, project, 'qa.manage')) return json({ error: 'Anda tidak berhak mengelola test plan.' }, 403);
       const title = text(body.title, 180);
       if (!title) return json({ error: 'Judul test plan wajib diisi.' }, 400);
       const [plan] = await sql`INSERT INTO flowboard_test_plans (id, project_key, title, description, owner_user_id, created_by) VALUES (${uuid()}, ${project}, ${title}, ${text(body.description, 10_000)}, ${result.auth.userId}, ${result.auth.userId}) RETURNING *`;
       return json({ plan }, 201);
     }
     if (kind === 'test_case') {
-      if (!await can(result.auth, project, 'test.manage')) return json({ error: 'Anda tidak berhak membuat test case.' }, 403);
+      if (!await can(result.auth, project, 'qa.manage')) return json({ error: 'Anda tidak berhak membuat test case.' }, 403);
       const title = text(body.title, 500);
       if (!title) return json({ error: 'Judul test case wajib diisi.' }, 400);
       const item = await createSpecialItem(project, 'test_case', title, text(body.description, 20_000), 'internal', result.auth);
+      await sql`INSERT INTO flowboard_test_case_counters(project_key,next_number) VALUES (${project},1) ON CONFLICT(project_key) DO NOTHING`;
+      const [counter] = await sql`UPDATE flowboard_test_case_counters SET next_number=next_number+1 WHERE project_key=${project} RETURNING next_number-1 AS number`;
+      const caseKey = `TC-${String(counter.number).padStart(3,'0')}`;
+      await sql`UPDATE flowboard_items SET case_key=${caseKey}, requirement_ref=${text(body.requirementRef,500)}, scenario=${text(body.scenario,2000) || title}, preconditions=${text(body.preconditions,5000)}, test_data=${text(body.testData,5000)}, test_environment=${text(body.environment,200)}, steps=${JSON.stringify(Array.isArray(body.steps) ? body.steps.slice(0,100) : [])}::jsonb, expected_result=${text(body.expectedResult,5000)}, test_type=${['functional','regression','smoke','negative','api','ui'].includes(String(body.testType)) ? String(body.testType) : 'functional'}, test_tags=${JSON.stringify(Array.isArray(body.tags) ? body.tags.filter((tag): tag is string => typeof tag === 'string').slice(0,30).map((tag) => tag.slice(0,50)) : [])}::text[], test_status='ready', test_owner=${result.auth.userId} WHERE id=${item.id}`;
       await sql`INSERT INTO flowboard_item_activity (item_id, actor_user_id, action, details) VALUES (${item.id}, ${result.auth.userId}, 'test_case.created', '{}'::jsonb)`;
-      return json({ testCase: item }, 201);
+      return json({ testCase: { ...item, case_key: caseKey }, }, 201);
+    }
+    if (kind === 'test_cases_bulk') {
+      if (!await can(result.auth, project, 'qa.manage')) return json({ error: 'Anda tidak berhak mengimpor test case.' }, 403);
+      if (!Array.isArray(body.cases) || body.cases.length < 1 || body.cases.length > 100) return json({ error: 'Impor harus berisi 1 sampai 100 baris.' }, 400);
+      const created = [];
+      for (const value of body.cases) {
+        if (!value || typeof value !== 'object') continue;
+        const row = value as Record<string, unknown>;
+        const title = text(row.scenario,500);
+        if (!title) continue;
+        const sourceId = body.duplicatePolicy === 'duplicate' ? '' : text(row.testId,160);
+        const steps = text(row.steps,20_000).split(/\r?\n/).filter(Boolean).slice(0,100).map((line) => ({ action:line.replace(/^\s*\d+[.)]\s*/,''), expected:'' }));
+        const tags = Array.isArray(row.tags) ? row.tags.filter((tag): tag is string => typeof tag === 'string').slice(0,30).map((tag) => tag.trim().slice(0,50)) : text(row.tags,1500).split(/[;,]/).map((tag) => tag.trim().slice(0,50)).filter(Boolean);
+        const testStatus = ['draft','ready','obsolete'].includes(String(row.testStatus)) ? String(row.testStatus) : 'ready';
+        if (sourceId) {
+          const [existing] = await sql`SELECT id,test_revision FROM flowboard_items WHERE project_key=${project} AND type='test_case' AND (import_source_id=${sourceId} OR case_key=${sourceId}) AND deleted_at IS NULL`;
+          if (existing) {
+            if (body.duplicatePolicy === 'skip') continue;
+            if (!await can(result.auth,project,'qa.manage',String(existing.id))) continue;
+            await sql`UPDATE flowboard_items SET title=${title}, scenario=${text(row.scenario,2000)}, requirement_ref=${text(row.requirementRef,500)}, preconditions=${text(row.preconditions,5000)}, test_data=${text(row.testData,5000)}, test_environment=${text(row.environment,200)}, steps=${JSON.stringify(steps)}::jsonb, expected_result=${text(row.expectedResult,5000)}, priority=${['low','medium','high','urgent'].includes(String(row.priority))?String(row.priority):'medium'}, test_type=${['functional','regression','smoke','negative','api','ui'].includes(String(row.testType))?String(row.testType):'functional'}, test_tags=${JSON.stringify(tags)}::text[],test_status=${testStatus},test_revision=test_revision+1, revision=revision+1, updated_at=now() WHERE id=${existing.id}`;
+            created.push({id:existing.id,updated:true,title});
+            continue;
+          }
+        }
+        const item = await createSpecialItem(project,'test_case',title,[text(row.preconditions,5000),text(row.testData,5000),text(row.expectedResult,5000)].filter(Boolean).join('\n\n'), 'internal', result.auth);
+        await sql`INSERT INTO flowboard_test_case_counters(project_key,next_number) VALUES (${project},1) ON CONFLICT(project_key) DO NOTHING`;
+        const [counter] = await sql`UPDATE flowboard_test_case_counters SET next_number=next_number+1 WHERE project_key=${project} RETURNING next_number-1 AS number`;
+        const caseKey = `TC-${String(counter.number).padStart(3,'0')}`;
+        await sql`UPDATE flowboard_items SET case_key=${caseKey}, import_source_id=${sourceId || null}, requirement_ref=${text(row.requirementRef,500)}, scenario=${title}, preconditions=${text(row.preconditions,5000)}, test_data=${text(row.testData,5000)}, test_environment=${text(row.environment,200)}, steps=${JSON.stringify(steps)}::jsonb, expected_result=${text(row.expectedResult,5000)}, test_type=${['functional','regression','smoke','negative','api','ui'].includes(String(row.testType)) ? String(row.testType) : 'functional'},test_tags=${JSON.stringify(tags)}::text[],test_status=${testStatus}, test_owner=${result.auth.userId} WHERE id=${item.id}`;
+        created.push({ id:item.id, case_key:caseKey, title });
+      }
+      return json({ created }, 201);
     }
     if (kind === 'test_run') {
-      if (!await can(result.auth, project, 'test.manage')) return json({ error: 'Anda tidak berhak menjalankan test plan.' }, 403);
+      if (!await can(result.auth, project, 'qa.execute')) return json({ error: 'Anda tidak berhak menjalankan test.' }, 403);
       const planId = text(body.planId, 80);
-      const [plan] = await sql`SELECT id FROM flowboard_test_plans WHERE id = ${planId} AND project_key = ${project}`;
-      if (!plan) return json({ error: 'Test plan tidak ditemukan.' }, 404);
+      if (planId) {
+        const [plan] = await sql`SELECT id FROM flowboard_test_plans WHERE id = ${planId} AND project_key = ${project}`;
+        if (!plan) return json({ error: 'Test plan tidak ditemukan.' }, 404);
+      }
       const environmentId = text(body.environmentId, 80);
       if (environmentId) {
         const [environment] = await sql`SELECT id FROM flowboard_environments WHERE id = ${environmentId} AND project_key = ${project}`;
         if (!environment) return json({ error: 'Environment tidak ditemukan di proyek ini.' }, 404);
       }
       const runId = uuid();
-      const [run] = await sql`INSERT INTO flowboard_test_runs (id, plan_id, build_version, environment_id, started_by) VALUES (${runId}, ${planId}, ${text(body.buildVersion, 80)}, ${environmentId || null}, ${result.auth.userId}) RETURNING *`;
+      await sql`INSERT INTO flowboard_test_run_counters(project_key,next_number) VALUES (${project},1) ON CONFLICT(project_key) DO NOTHING`;
+      const [counter] = await sql`UPDATE flowboard_test_run_counters SET next_number=next_number+1 WHERE project_key=${project} RETURNING next_number-1 AS number`;
+      const runKey = `RUN-${String(counter.number).padStart(3,'0')}`;
+      const [run] = await sql`INSERT INTO flowboard_test_runs (id, project_key, plan_id, build_version, environment_id, started_by, run_key) VALUES (${runId}, ${project}, ${planId || null}, ${text(body.buildVersion, 80)}, ${environmentId || null}, ${result.auth.userId}, ${runKey}) RETURNING *`;
       return json({ run }, 201);
     }
     if (kind === 'test_result') {
-      if (!await can(result.auth, project, 'test.manage')) return json({ error: 'Anda tidak berhak mencatat hasil test.' }, 403);
+      if (!await can(result.auth, project, 'qa.execute')) return json({ error: 'Anda tidak berhak mencatat hasil test.' }, 403);
       const runId = text(body.runId, 80);
       const itemKey = text(body.testCaseKey, 32).toUpperCase();
       const outcome = ['passed','failed','blocked','skipped'].includes(String(body.result)) ? String(body.result) : '';
-      const [run] = await sql`SELECT run.id FROM flowboard_test_runs run JOIN flowboard_test_plans plan ON plan.id = run.plan_id WHERE run.id = ${runId} AND plan.project_key = ${project}`;
-      const [testCase] = await sql`SELECT id, type, visibility FROM flowboard_items WHERE project_key = ${project} AND item_key = ${itemKey} AND deleted_at IS NULL`;
+      const [run] = await sql`SELECT run.id FROM flowboard_test_runs run WHERE run.project_key = ${project} AND (run.id = ${runId} OR run.run_key = ${runId}) LIMIT 1`;
+      const [testCase] = await sql`SELECT id, type, visibility FROM flowboard_items WHERE project_key = ${project} AND (item_key = ${itemKey} OR case_key = ${itemKey}) AND deleted_at IS NULL`;
       if (!run || testCase?.type !== 'test_case' || !outcome) return json({ error: 'Run, test case, atau hasil tidak valid.' }, 400);
       const viewPermission = testCase.visibility === 'confidential' ? 'item.view_confidential' : testCase.visibility === 'shared' ? 'item.view_shared' : 'item.view_internal';
       if (!await can(result.auth, project, viewPermission, String(testCase.id))) return json({ error: 'Anda tidak berhak melihat test case ini.' }, 404);
@@ -253,6 +298,18 @@ export async function PATCH(request: Request) {
       if (!release) return json({ error: 'Rilis tidak ditemukan.' }, 404);
       await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, target_id) VALUES (${result.auth.userId}, ${project}, ${'release.' + status}, 'release', ${id})`;
       return json({ release, notice: 'FlowBoard hanya mencatat rilis; deployment tidak dijalankan.' });
+    }
+    if (kind === 'test_case') {
+      if (!await can(result.auth, project, 'qa.manage', id)) return json({ error: 'Test case tidak ditemukan atau Anda tidak berhak mengelolanya.' }, 404);
+      const expectedRevision = Number(body.revision);
+      if (!Number.isInteger(expectedRevision) || expectedRevision < 1) return json({ error: 'Versi baris tidak valid; muat ulang sebelum menyimpan.' }, 400);
+      const steps = Array.isArray(body.steps) ? body.steps.slice(0,100).map((step) => ({ action:text((step as Record<string,unknown>)?.action,2000), expected:text((step as Record<string,unknown>)?.expected,2000) })) : [];
+      const tags = Array.isArray(body.tags) ? body.tags.filter((tag): tag is string => typeof tag === 'string').slice(0,30).map((tag) => tag.trim().slice(0,50)) : [];
+      const testType = ['functional','regression','smoke','negative','api','ui'].includes(String(body.testType)) ? String(body.testType) : 'functional';
+      const testStatus = ['draft','ready','obsolete'].includes(String(body.testStatus)) ? String(body.testStatus) : 'ready';
+      const [item] = await sql`UPDATE flowboard_items SET title=${text(body.scenario,500)}, description=COALESCE(${typeof body.description === 'string' ? text(body.description,20000) : null},description), requirement_ref=${text(body.requirementRef,500)}, scenario=${text(body.scenario,2000)}, preconditions=${text(body.preconditions,5000)}, test_data=${text(body.testData,5000)}, test_environment=${text(body.environment,200)}, steps=${JSON.stringify(steps)}::jsonb, expected_result=${text(body.expectedResult,5000)}, priority=${['low','medium','high','urgent'].includes(String(body.priority)) ? String(body.priority) : 'medium'}, test_type=${testType}, test_tags=${JSON.stringify(tags)}::text[], test_status=${testStatus}, test_revision=test_revision+1, revision=revision+1, updated_at=now() WHERE id=${id} AND project_key=${project} AND type='test_case' AND deleted_at IS NULL AND test_revision=${expectedRevision} RETURNING id, case_key, item_key, title, description, scenario, requirement_ref, preconditions, test_data, test_environment, steps, expected_result, priority, test_type, test_tags, test_status, test_revision, updated_at`;
+      if (!item) return json({ error: 'Baris berubah sejak terakhir dimuat. Salin perubahan Anda, muat ulang, lalu gabungkan secara manual.', code:'QA_REVISION_CONFLICT' }, 409);
+      return json({ testCase:item });
     }
     if (kind === 'finding') {
       const itemKey = text(body.itemKey, 32).toUpperCase();

@@ -7,24 +7,24 @@ export type Permission =
   | 'project.manage' | 'members.manage' | 'item.create' | 'item.edit' | 'item.transition'
   | 'item.comment' | 'item.view_internal' | 'item.view_shared' | 'item.view_confidential'
   | 'bug.verify' | 'doc.create' | 'doc.approve' | 'diagram.edit' | 'release.manage'
-  | 'security.manage' | 'incident.manage' | 'integration.manage' | 'sprint.manage' | 'test.manage' | 'workflow.manage'
+  | 'security.manage' | 'incident.manage' | 'integration.manage' | 'sprint.manage' | 'test.manage' | 'qa.execute' | 'qa.manage' | 'workflow.manage'
   | 'cli.push' | 'cli.pull' | 'export.data';
 
 const LEGACY_PERMISSIONS: Record<string, Permission[]> = {
-  owner: ['project.manage','members.manage','item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','item.view_confidential','bug.verify','doc.create','doc.approve','diagram.edit','release.manage','security.manage','incident.manage','integration.manage','sprint.manage','test.manage','workflow.manage','cli.push','cli.pull','export.data'],
-  manager: ['members.manage','item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','item.view_confidential','bug.verify','doc.create','doc.approve','diagram.edit','release.manage','security.manage','incident.manage','integration.manage','sprint.manage','test.manage','workflow.manage','cli.push','cli.pull','export.data'],
+  owner: ['project.manage','members.manage','item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','item.view_confidential','bug.verify','doc.create','doc.approve','diagram.edit','release.manage','security.manage','incident.manage','integration.manage','sprint.manage','test.manage','qa.execute','qa.manage','workflow.manage','cli.push','cli.pull','export.data'],
+  manager: ['members.manage','item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','item.view_confidential','bug.verify','doc.create','doc.approve','diagram.edit','release.manage','security.manage','incident.manage','integration.manage','sprint.manage','test.manage','qa.execute','qa.manage','workflow.manage','cli.push','cli.pull','export.data'],
   member: ['item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','doc.create','diagram.edit','cli.push','cli.pull'],
   stakeholder: ['item.comment','item.view_shared'],
 };
 
 const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   developer: ['item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','cli.push','cli.pull'],
-  qa: ['item.comment','item.view_internal','item.view_shared','bug.verify','test.manage','cli.pull'],
+  qa: ['item.comment','item.view_internal','item.view_shared','bug.verify','test.manage','qa.execute','qa.manage','cli.pull'],
   devops: ['item.comment','item.view_internal','item.view_shared','release.manage','incident.manage','cli.push','cli.pull'],
   designer: ['item.create','item.edit','item.comment','item.view_internal','item.view_shared','diagram.edit','doc.create'],
   analyst: ['item.create','item.edit','item.comment','item.view_internal','item.view_shared','doc.create','doc.approve','diagram.edit'],
   security: ['item.comment','item.view_internal','item.view_shared','item.view_confidential','bug.verify','security.manage','cli.pull'],
-  pm_po: ['item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','doc.create','doc.approve','release.manage','sprint.manage','test.manage','workflow.manage','export.data'],
+  pm_po: ['item.create','item.edit','item.transition','item.comment','item.view_internal','item.view_shared','doc.create','doc.approve','release.manage','sprint.manage','test.manage','qa.manage','workflow.manage','export.data'],
 };
 
 function migrationMissing(error: unknown) {

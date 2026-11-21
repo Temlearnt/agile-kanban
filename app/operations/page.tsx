@@ -5,19 +5,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Plus, RefreshCw } from 'lucide-react';
 import { FlowBoardIcon } from '../../components/Logo';
+import { QaCaseGrid } from '../../components/QaCaseGrid';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
 type Row = Record<string, unknown> & { id?: string; item_key?: string; title?: string; status?: string };
 type OperationsData = {
-  sprints: Row[]; releases: Row[]; environments: Row[]; testPlans: Row[]; testRuns: Row[]; findings: Row[]; incidents: Row[]; traceability: Row[];
-  permissions: { sprintManage: boolean; testManage: boolean; releaseManage: boolean; securityManage: boolean; incidentManage: boolean };
+  sprints: Row[]; releases: Row[]; environments: Row[]; testPlans: Row[]; testCases: Row[]; testRuns: Row[]; findings: Row[]; incidents: Row[]; traceability: Row[];
+  permissions: { sprintManage: boolean; testManage: boolean; qaManage: boolean; qaExecute: boolean; releaseManage: boolean; securityManage: boolean; incidentManage: boolean };
   releaseNotice: string;
 };
 type Panel = 'planning' | 'qa' | 'release' | 'security';
 
 const emptyData: OperationsData = {
-  sprints: [], releases: [], environments: [], testPlans: [], testRuns: [], findings: [], incidents: [], traceability: [],
-  permissions: { sprintManage: false, testManage: false, releaseManage: false, securityManage: false, incidentManage: false },
+  sprints: [], releases: [], environments: [], testPlans: [], testCases: [], testRuns: [], findings: [], incidents: [], traceability: [],
+  permissions: { sprintManage: false, testManage: false, qaManage: false, qaExecute: false, releaseManage: false, securityManage: false, incidentManage: false },
   releaseNotice: 'FlowBoard mencatat rilis dan tidak menjalankan deployment.',
 };
 
@@ -44,7 +45,7 @@ export default function OperationsPage() {
     sprintName: '', sprintGoal: '', sprintStart: '', sprintEnd: '', sprintId: '', sprintItemKey: '',
     releaseVersion: '', releaseTitle: '', releaseNotes: '', releaseId: '', releaseItemKey: '',
     environmentName: '', environmentKind: 'staging', environmentUrl: '', pipelineUrl: '',
-    testPlanTitle: '', testPlanDescription: '', testPlanId: '', buildVersion: '', runId: '', testCaseTitle: '', testCaseDescription: '', testCaseKey: '', testOutcome: 'passed', actualResult: '',
+    testPlanTitle: '', testPlanDescription: '', testPlanId: '', buildVersion: '', runId: '', testCaseKey: '', testOutcome: 'passed', actualResult: '',
     findingTitle: '', findingDescription: '', findingKey: '', cvssScore: '', owaspCategory: '', cweId: '', remediationDueAt: '', acceptedRiskReason: '', remediationEvidence: '',
     incidentTitle: '', incidentDescription: '', incidentKey: '', incidentUpdate: '', incidentSeverity: 'medium',
   });
@@ -113,16 +114,12 @@ export default function OperationsPage() {
   });
   const startTestRun = submit(async () => {
     const result = await send({ kind: 'test_run', planId: form.testPlanId, buildVersion: form.buildVersion });
-    setForm((previous) => ({ ...previous, runId: result.run.id })); setNotice(`Test run dimulai. ID run: ${result.run.id}`);
+    const runKey = result.run.run_key || result.run.id;
+    setForm((previous) => ({ ...previous, runId: runKey })); setNotice(`Test run dimulai: ${runKey}`);
   });
   const saveTestResult = submit(async () => {
     await send({ kind: 'test_result', runId: form.runId, testCaseKey: form.testCaseKey, result: form.testOutcome, actualResult: form.actualResult });
     setNotice('Hasil test tersimpan.');
-  });
-  const createTestCase = submit(async () => {
-    const result = await send({ kind: 'test_case', title: form.testCaseTitle, description: form.testCaseDescription });
-    setForm((previous) => ({ ...previous, testCaseTitle: '', testCaseDescription: '', testCaseKey: result.testCase.item_key }));
-    setNotice(`Test case dibuat: ${result.testCase.item_key}.`);
   });
   const addSprintItem = submit(async () => {
     await send({ kind: 'sprint_item', sprintId: form.sprintId, itemKey: form.sprintItemKey });
@@ -173,12 +170,12 @@ export default function OperationsPage() {
           {data.permissions.sprintManage && data.sprints.length > 0 && card('Masukkan item ke sprint', <form onSubmit={addSprintItem} className="mt-4 space-y-3"><label className="block text-xs font-medium text-slate-600">Sprint<select required value={form.sprintId} onChange={(event) => updateForm('sprintId',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm">{data.sprints.map((sprint) => <option key={String(sprint.id)} value={String(sprint.id)}>{String(sprint.name)}</option>)}</select></label>{field('Key item',form.sprintItemKey,(v) => updateForm('sprintItemKey',v),{required:true,placeholder:'FB-123'})}{submitButton('Tambahkan')}</form>)}
         </>}
         {panel === 'qa' && <>
-          {data.permissions.testManage && card('Test plan', <form onSubmit={createTestPlan} className="mt-4 space-y-3">{field('Nama test plan',form.testPlanTitle,(v) => updateForm('testPlanTitle',v),{required:true})}{area('Cakupan dan catatan',form.testPlanDescription,(v) => updateForm('testPlanDescription',v))}{submitButton('Buat test plan')}</form>)}
-          {data.permissions.testManage && card('Buat test case', <form onSubmit={createTestCase} className="mt-4 space-y-3">{field('Judul test case',form.testCaseTitle,(v) => updateForm('testCaseTitle',v),{required:true})}{area('Langkah dan acceptance criteria',form.testCaseDescription,(v) => updateForm('testCaseDescription',v))}{submitButton('Buat test case')}</form>)}
+          {data.permissions.qaManage && card('Test plan', <form onSubmit={createTestPlan} className="mt-4 space-y-3">{field('Nama test plan',form.testPlanTitle,(v) => updateForm('testPlanTitle',v),{required:true})}{area('Cakupan dan catatan',form.testPlanDescription,(v) => updateForm('testPlanDescription',v))}{submitButton('Buat test plan')}</form>)}
+          <div className="lg:col-span-2"><QaCaseGrid project={project} token={async () => (await token()) || ''} initialCases={data.testCases as never[]} canManage={data.permissions.qaManage} /></div>
           {card('Test plan tersimpan', data.testPlans.length ? <ul className="mt-3 space-y-2">{data.testPlans.map((plan) => <li key={String(plan.id)} className="rounded-lg bg-slate-50 p-3"><p className="text-sm font-semibold">{String(plan.title)}</p><p className="mt-1 text-[11px] text-slate-500">{String(plan.status)} · {String(plan.description || '')}</p></li>)}</ul> : <p className="mt-3 text-xs text-slate-500">Belum ada test plan.</p>)}
-          {data.permissions.testManage && card('Mulai test run', <form onSubmit={startTestRun} className="mt-4 space-y-3"><label className="block text-xs font-medium text-slate-600">Test plan<select required value={form.testPlanId} onChange={(event) => updateForm('testPlanId',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm">{data.testPlans.map((plan) => <option key={String(plan.id)} value={String(plan.id)}>{String(plan.title)}</option>)}</select></label>{field('Versi build',form.buildVersion,(v) => updateForm('buildVersion',v))}{submitButton('Mulai run')}</form>)}
-          {data.permissions.testManage && card('Catat hasil test case', <form onSubmit={saveTestResult} className="mt-4 space-y-3">{field('ID run',form.runId,(v) => updateForm('runId',v),{required:true})}{field('Key test case',form.testCaseKey,(v) => updateForm('testCaseKey',v),{required:true,placeholder:'FB-123'})}<label className="block text-xs font-medium text-slate-600">Hasil<select value={form.testOutcome} onChange={(event) => updateForm('testOutcome',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="passed">Lulus</option><option value="failed">Gagal</option><option value="blocked">Terblokir</option><option value="skipped">Dilewati</option></select></label>{area('Hasil aktual',form.actualResult,(v) => updateForm('actualResult',v),2)}{submitButton('Simpan hasil')}</form>)}
-          {card('Riwayat test run', data.testRuns.length ? <ul className="mt-3 space-y-2">{data.testRuns.map((run) => <li key={String(run.id)} className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold">{String(run.plan_title)} · {String(run.build_version || 'tanpa versi')}</p><p className="mt-1 text-[11px] text-slate-500">{String(run.status)} · {Number(run.passed || 0)} lulus · {Number(run.failed || 0)} gagal · {Number(run.blocked || 0)} terblokir · total {Number(run.total || 0)}</p><button onClick={() => updateForm('runId',String(run.id))} className="mt-1 text-[10px] font-semibold text-indigo-600 underline">Pakai ID run ini</button></li>)}</ul> : <p className="mt-3 text-xs text-slate-500">Belum ada hasil run.</p>)}
+          {data.permissions.qaExecute && card('Mulai test run', <form onSubmit={startTestRun} className="mt-4 space-y-3"><label className="block text-xs font-medium text-slate-600">Test plan<select required value={form.testPlanId} onChange={(event) => updateForm('testPlanId',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm">{data.testPlans.map((plan) => <option key={String(plan.id)} value={String(plan.id)}>{String(plan.title)}</option>)}</select></label>{field('Versi build',form.buildVersion,(v) => updateForm('buildVersion',v))}{submitButton('Mulai run')}</form>)}
+          {data.permissions.qaExecute && card('Catat hasil test case', <form onSubmit={saveTestResult} className="mt-4 space-y-3"><label className="block text-xs font-medium text-slate-600">Test run<select required value={form.runId} onChange={(event) => updateForm('runId',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="">Pilih run</option>{data.testRuns.map((run)=><option key={String(run.id)} value={String(run.run_key||run.id)}>{String(run.run_key||run.id)} · {String(run.plan_title)}</option>)}</select></label><label className="block text-xs font-medium text-slate-600">Test case<select required value={form.testCaseKey} onChange={(event) => updateForm('testCaseKey',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="">Pilih kasus</option>{data.testCases.map((testCase)=><option key={String(testCase.id)} value={String(testCase.case_key||testCase.item_key)}>{String(testCase.case_key||testCase.item_key)} · {String(testCase.title)}</option>)}</select></label><label className="block text-xs font-medium text-slate-600">Hasil<select value={form.testOutcome} onChange={(event) => updateForm('testOutcome',event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="passed">Lulus</option><option value="failed">Gagal</option><option value="blocked">Terblokir</option><option value="skipped">Dilewati</option></select></label>{area('Hasil aktual',form.actualResult,(v) => updateForm('actualResult',v),2)}{submitButton('Simpan hasil')}</form>)}
+          {card('Riwayat test run', data.testRuns.length ? <ul className="mt-3 space-y-2">{data.testRuns.map((run) => <li key={String(run.id)} className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold">{String(run.run_key||run.id)} · {String(run.plan_title)} · {String(run.build_version || 'tanpa versi')}</p><p className="mt-1 text-[11px] text-slate-500">{String(run.status)} · {Number(run.passed || 0)} lulus · {Number(run.failed || 0)} gagal · {Number(run.blocked || 0)} terblokir · total {Number(run.total || 0)}</p><button onClick={() => updateForm('runId',String(run.run_key||run.id))} className="mt-1 text-[10px] font-semibold text-indigo-600 underline">Pilih run ini</button></li>)}</ul> : <p className="mt-3 text-xs text-slate-500">Belum ada hasil run.</p>)}
         </>}
         {panel === 'release' && <>
           {data.permissions.releaseManage && card('Rencanakan rilis', <form onSubmit={createRelease} className="mt-4 space-y-3">{field('Versi semantik',form.releaseVersion,(v) => updateForm('releaseVersion',v),{required:true,placeholder:'1.2.3'})}{field('Judul',form.releaseTitle,(v) => updateForm('releaseTitle',v))}{area('Catatan rilis',form.releaseNotes,(v) => updateForm('releaseNotes',v))}{submitButton('Buat rilis')}</form>)}
