@@ -12,6 +12,11 @@ import {
   parseCurlCommand,
   parsePostmanOrOpenApi,
 } from '../lib/api-test-utils.mjs';
+import {
+  computeContrastInfo,
+  exportDesignTokens,
+  validateSafeImageSource,
+} from '../lib/ux-helpers.mjs';
 
 test('isPrivateOrReservedIp blocks loopback, private, CGNAT, link-local, and metadata IPs', () => {
   const blocked = [
@@ -176,3 +181,51 @@ test('parsePostmanOrOpenApi imports both Postman v2.1 collections and OpenAPI 3 
   assert.equal(openapiEndpoints[0].folder, 'System');
   assert.equal(openapiEndpoints[0].url, 'https://api.example.com/health');
 });
+
+test('validateSafeImageSource permits safe HTTPS and raster data URLs while rejecting unsafe sources', () => {
+  assert.equal(validateSafeImageSource('https://cdn.example.com/mockup.png'), 'https://cdn.example.com/mockup.png');
+  assert.equal(validateSafeImageSource('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(validateSafeImageSource('data:image/jpeg;base64,/9j/4AAQ='), 'data:image/jpeg;base64,/9j/4AAQ=');
+  assert.equal(validateSafeImageSource(''), '');
+
+  assert.equal(validateSafeImageSource('javascript:alert(1)'), null);
+  assert.equal(validateSafeImageSource('data:image/svg+xml;base64,PHN2Zz4='), null);
+  assert.equal(validateSafeImageSource('ftp://files.example.com/a.png'), null);
+});
+
+test('computeContrastInfo calculates accurate WCAG AA pass/fail ratios', () => {
+  const lightSurface = computeContrastInfo('#ffffff');
+  assert.ok(lightSurface);
+  assert.equal(lightSurface.textColor, '#0f172a');
+  assert.ok(lightSurface.contrastRatio >= 15);
+  assert.equal(lightSurface.wcagAa, true);
+
+  const indigo = computeContrastInfo('#635bff');
+  assert.ok(indigo);
+  assert.equal(indigo.hex, '#635bff');
+  assert.equal(indigo.textColor, '#ffffff');
+  assert.ok(indigo.contrastRatio >= 4.5);
+  assert.equal(indigo.wcagAa, true);
+
+  assert.equal(computeContrastInfo('not-a-hex'), null);
+});
+
+test('exportDesignTokens generates CSS variables, Tailwind theme, and JSON formats', () => {
+  const sample = [
+    { category: 'color', token_key: 'primary', value: '#635bff' },
+    { category: 'color', token_key: 'surface', value: '#ffffff' },
+    { category: 'typography', token_key: 'font-display', value: '"Plus Jakarta Sans"' },
+  ];
+  const css = exportDesignTokens(sample, 'css');
+  assert.ok(css.includes(':root {'));
+  assert.ok(css.includes('--primary: #635bff;'));
+
+  const tailwind = exportDesignTokens(sample, 'tailwind');
+  assert.ok(tailwind.includes('@theme {'));
+  assert.ok(tailwind.includes('--font-display: "Plus Jakarta Sans";'));
+
+  const jsonOut = exportDesignTokens(sample, 'json');
+  const parsed = JSON.parse(jsonOut);
+  assert.equal(parsed.color.primary, '#635bff');
+});
+

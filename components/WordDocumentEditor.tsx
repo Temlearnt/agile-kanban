@@ -17,8 +17,10 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Image as ImageIcon,
   Italic,
   KanbanSquare,
+  Link2,
   List,
   ListOrdered,
   Minus,
@@ -29,6 +31,7 @@ import {
   Trash2,
   Underline,
 } from 'lucide-react';
+import { validateSafeImageSource } from '../lib/ux-helpers.mjs';
 
 type BlockType =
   | 'h1'
@@ -40,6 +43,7 @@ type BlockType =
   | 'checklist'
   | 'quote'
   | 'table'
+  | 'image'
   | 'divider';
 
 type DocBlock = {
@@ -49,6 +53,7 @@ type DocBlock = {
   checked?: boolean;
   align?: 'left' | 'center' | 'right';
   rows?: string[][];
+  url?: string;
 };
 
 const COPY = {
@@ -73,7 +78,13 @@ const COPY = {
     addParagraph: 'Paragraf',
     addChecklist: 'Checklist',
     addTable: 'Tabel 3×3',
+    addImage: 'Gambar',
     addDivider: 'Garis Pemisah',
+    addLink: 'Sisipkan Link',
+    imageUrlPlaceholder: 'Tempel URL gambar HTTPS (https://...) atau unggah file',
+    imageUploadBtn: 'Unggah PNG/JPG/WEBP',
+    imageCaptionPlaceholder: 'Keterangan gambar / caption (opsional)…',
+    imageInvalidHint: 'Gunakan URL HTTPS valid atau file PNG/JPG/WEBP maksimal 1,5 MB.',
     addRow: '+ Baris',
     addCol: '+ Kolom',
     moveUp: 'Naik',
@@ -109,7 +120,13 @@ const COPY = {
     addParagraph: 'Paragraph',
     addChecklist: 'Checklist',
     addTable: 'Table 3×3',
+    addImage: 'Image',
     addDivider: 'Divider',
+    addLink: 'Insert Link',
+    imageUrlPlaceholder: 'Paste HTTPS image URL (https://...) or upload a file',
+    imageUploadBtn: 'Upload PNG/JPG/WEBP',
+    imageCaptionPlaceholder: 'Image caption / alt text (optional)…',
+    imageInvalidHint: 'Use a valid HTTPS URL or PNG/JPG/WEBP file up to 1.5 MB.',
     addRow: '+ Row',
     addCol: '+ Column',
     moveUp: 'Move up',
@@ -171,7 +188,15 @@ function markdownToBlocks(markdown: string): DocBlock[] {
       continue;
     }
 
-    if (/^---+$/.test(line.trim())) {
+    const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      blocks.push({
+        id: nextBlockId(),
+        type: 'image',
+        text: imgMatch[1] || '',
+        url: imgMatch[2] || '',
+      });
+    } else if (/^---+$/.test(line.trim())) {
       blocks.push({ id: nextBlockId(), type: 'divider', text: '' });
     } else if (line.startsWith('### ')) {
       blocks.push({ id: nextBlockId(), type: 'h3', text: line.slice(4) });
@@ -237,6 +262,11 @@ function blocksToMarkdown(blocks: DocBlock[]): string {
           return `> ${b.text}`;
         case 'divider':
           return '---';
+        case 'image': {
+          const safeAlt = (b.text || 'image').replace(/[\[\]\r\n]/g, '');
+          const safeUrl = (b.url || '').trim();
+          return `![${safeAlt}](${safeUrl})`;
+        }
         case 'table': {
           const rows = b.rows || [['Kolom 1', 'Kolom 2'], ['', '']];
           const cols = Math.max(1, rows[0]?.length || 2);
@@ -263,6 +293,10 @@ function escapeHtml(raw: string): string {
 
 function inlineFormatSafeHtml(raw: string): string {
   let escaped = escapeHtml(raw);
+  escaped = escaped.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
   escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   escaped = escaped.replace(/\*(.+?)\*/g, '<em>$1</em>');
   escaped = escaped.replace(/__(.+?)__/g, '<u>$1</u>');
@@ -277,7 +311,7 @@ export type EmbeddedCardRef = {
   priority?: string;
 };
 
-// Safe React JSX inline formatter supporting [[CARD:<id>]] live embeds (never uses dangerouslySetInnerHTML)
+// Safe React JSX inline formatter supporting [[CARD:<id>]] live embeds & safe HTTP(S) links
 function InlineTextPreview({
   text,
   cards = [],
@@ -285,7 +319,9 @@ function InlineTextPreview({
   text: string;
   cards?: EmbeddedCardRef[];
 }) {
-  const parts = text.split(/(\[\[CARD:[^\]]+\]\]|\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|`[^`]+`)/g);
+  const parts = text.split(
+    /(\[\[CARD:[^\]]+\]\]|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|`[^`]+`)/g
+  );
   return (
     <>
       {parts.map((part, idx) => {
@@ -305,6 +341,21 @@ function InlineTextPreview({
                 <span className="font-mono text-[10px] opacity-75">· {found.columnName}</span>
               )}
             </span>
+          );
+        }
+        const linkMatch = part.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+        if (linkMatch) {
+          return (
+            <a
+              key={idx}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="font-medium text-indigo-600 underline underline-offset-2 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+            >
+              {linkMatch[1]}
+            </a>
           );
         }
         if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
@@ -397,7 +448,8 @@ export function WordDocumentEditor({
     const newBlock: DocBlock = {
       id: nextBlockId(),
       type,
-      text: '',
+      text: type === 'image' ? 'Screenshot / Mockup' : '',
+      ...(type === 'image' ? { url: '' } : {}),
       ...(type === 'checklist' ? { checked: false } : {}),
       ...(type === 'table'
         ? {
@@ -436,7 +488,14 @@ export function WordDocumentEditor({
   };
 
   const toggleInlineMarker = (marker: '**' | '*' | '__' | '`') => {
-    if (!activeBlock || activeBlock.type === 'table' || activeBlock.type === 'divider') return;
+    if (
+      !activeBlock ||
+      activeBlock.type === 'table' ||
+      activeBlock.type === 'divider' ||
+      activeBlock.type === 'image'
+    ) {
+      return;
+    }
     const current = activeBlock.text;
     if (current.startsWith(marker) && current.endsWith(marker) && current.length >= marker.length * 2) {
       updateBlock(activeBlock.id, {
@@ -447,6 +506,20 @@ export function WordDocumentEditor({
         text: `${marker}${current || 'teks'}${marker}`,
       });
     }
+  };
+
+  const insertLinkInline = () => {
+    if (
+      !activeBlock ||
+      activeBlock.type === 'table' ||
+      activeBlock.type === 'divider' ||
+      activeBlock.type === 'image'
+    ) {
+      return;
+    }
+    const current = activeBlock.text.trim();
+    const snippet = current ? `${current} [Tautan](https://example.com)` : '[Tautan](https://example.com)';
+    updateBlock(activeBlock.id, { text: snippet });
   };
 
   const exportAsWordDoc = () => {
@@ -470,6 +543,17 @@ export function WordDocumentEditor({
             return `<blockquote>${inlineFormatSafeHtml(b.text)}</blockquote>`;
           case 'divider':
             return '<hr />';
+          case 'image': {
+            const safeImg = validateSafeImageSource(b.url || '');
+            if (!safeImg) {
+              return `<p${alignStyle}><em>[${escapeHtml(b.text || 'Image')}]</em></p>`;
+            }
+            const safeUrl = escapeHtml(safeImg);
+            const safeCap = escapeHtml(b.text || '');
+            return `<figure style="margin:14px 0;text-align:${b.align || 'left'};"><img src="${safeUrl}" alt="${safeCap}" style="max-width:100%;height:auto;border:1px solid #cbd5e1;" />${
+              safeCap ? `<figcaption style="font-size:9pt;color:#64748b;margin-top:4px;">${safeCap}</figcaption>` : ''
+            }</figure>`;
+          }
           case 'table': {
             const rows = b.rows || [];
             const rowsHtml = rows
@@ -611,9 +695,14 @@ export function WordDocumentEditor({
           <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900 print:hidden">
             <select
               aria-label={t.blockStyle}
-              value={activeBlock?.type || 'paragraph'}
+              value={activeBlock?.type === 'image' || activeBlock?.type === 'table' || activeBlock?.type === 'divider' ? 'paragraph' : activeBlock?.type || 'paragraph'}
               onChange={(e) => {
-                if (activeBlock && activeBlock.type !== 'table' && activeBlock.type !== 'divider') {
+                if (
+                  activeBlock &&
+                  activeBlock.type !== 'table' &&
+                  activeBlock.type !== 'divider' &&
+                  activeBlock.type !== 'image'
+                ) {
                   updateBlock(activeBlock.id, { type: e.target.value as BlockType });
                 }
               }}
@@ -663,6 +752,14 @@ export function WordDocumentEditor({
               className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Code className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={insertLinkInline}
+              title={t.addLink}
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Link2 className="h-3.5 w-3.5" />
             </button>
 
             <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
@@ -761,6 +858,14 @@ export function WordDocumentEditor({
             </button>
             <button
               type="button"
+              onClick={() => addBlockAfter('image', activeBlock?.id)}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
+              <span>{t.addImage}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => addBlockAfter('divider', activeBlock?.id)}
               className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -805,6 +910,7 @@ export function WordDocumentEditor({
                         {onConvertBlockToCard &&
                           block.type !== 'divider' &&
                           block.type !== 'table' &&
+                          block.type !== 'image' &&
                           block.text.trim().length > 0 && (
                             <button
                               type="button"
@@ -847,8 +953,89 @@ export function WordDocumentEditor({
                           onClick={() => setFocusedBlockId(block.id)}
                           className="cursor-pointer py-3"
                         >
-                          <hr className="border-slate-200" />
+                          <hr className="border-slate-200 dark:border-slate-800" />
                         </div>
+                      ) : block.type === 'image' ? (
+                        (() => {
+                          const safeImg = validateSafeImageSource(block.url || '');
+                          const hasValidImage = Boolean(safeImg);
+                          return (
+                            <div
+                              onClick={() => setFocusedBlockId(block.id)}
+                              className={`my-2 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-700 dark:bg-slate-800/50 ${alignClass}`}
+                            >
+                              {hasValidImage && safeImg ? (
+                                <figure className="space-y-2">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={safeImg}
+                                    alt={block.text || 'Embedded mockup'}
+                                    referrerPolicy="no-referrer"
+                                    className={`max-h-96 w-auto rounded-lg border border-slate-200 object-contain dark:border-slate-700 ${
+                                      block.align === 'center'
+                                        ? 'mx-auto'
+                                        : block.align === 'right'
+                                        ? 'ml-auto'
+                                        : ''
+                                    }`}
+                                  />
+                                  {block.text && !isFocused && (
+                                    <figcaption className="text-xs text-slate-500 dark:text-slate-400">
+                                      {block.text}
+                                    </figcaption>
+                                  )}
+                                </figure>
+                              ) : (
+                                <p className="py-2 text-xs text-slate-500 dark:text-slate-400">
+                                  {t.imageInvalidHint}
+                                </p>
+                              )}
+
+                              {(isFocused || !hasValidImage) && (
+                                <div className="mt-2.5 grid gap-2 sm:grid-cols-[1fr_auto] print:hidden">
+                                  <input
+                                    type="text"
+                                    value={block.url || ''}
+                                    onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                                    placeholder={t.imageUrlPlaceholder}
+                                    className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                  />
+                                  <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400">
+                                    <ImageIcon className="h-3.5 w-3.5" />
+                                    <span>{t.imageUploadBtn}</span>
+                                    <input
+                                      type="file"
+                                      accept="image/png,image/jpeg,image/webp"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) return;
+                                        if (file.size > 1_500_000) return;
+                                        const reader = new FileReader();
+                                        reader.onload = () => {
+                                          if (typeof reader.result === 'string') {
+                                            updateBlock(block.id, {
+                                              url: reader.result,
+                                              text: block.text || file.name,
+                                            });
+                                          }
+                                        };
+                                        reader.readAsDataURL(file);
+                                      }}
+                                    />
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={block.text}
+                                    onChange={(e) => updateBlock(block.id, { text: e.target.value })}
+                                    placeholder={t.imageCaptionPlaceholder}
+                                    className="sm:col-span-2 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
                       ) : block.type === 'table' ? (
                         <div
                           onClick={() => setFocusedBlockId(block.id)}
@@ -1036,6 +1223,14 @@ export function WordDocumentEditor({
                 >
                   <Table2 className="h-3.5 w-3.5" />
                   <span>{t.addTable}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addBlockAfter('image')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>{t.addImage}</span>
                 </button>
               </div>
             </div>

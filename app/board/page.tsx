@@ -49,6 +49,9 @@ import {
   Bell,
   FileUp,
   Keyboard,
+  Palette,
+  ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -134,6 +137,25 @@ const BOARD_COPY = {
     lensTech: 'Teknis IT',
     lensQa: 'QA & Review',
     lensPm: 'PM & BA',
+    lensUiUx: 'UI/UX',
+    lensSecurity: 'Security',
+    swimlaneLabel: 'Swimlane:',
+    swimlaneNone: 'Tanpa Swimlane',
+    swimlaneAssignee: 'Per Assignee',
+    swimlaneEpic: 'Per Epic',
+    swimlanePriority: 'Per Prioritas',
+    bulkSelected: 'dipilih',
+    bulkMove: 'Pindah ke kolom…',
+    bulkPriority: 'Ubah prioritas…',
+    bulkDelete: 'Hapus',
+    bulkClear: 'Batal',
+    uiuxNoDesign: 'Belum ada link desain',
+    uiuxDesignApproved: 'Desain disetujui',
+    uiuxDesignChanges: 'Revisi desain',
+    uiuxDesignReview: 'Menunggu review desain',
+    secConfidential: 'Confidential',
+    gateWarningTitle: 'Peringatan Gate Kualitas / Desain',
+    gateWarningBody: 'Kartu dipindahkan ke Selesai, tetapi masih memiliki',
     allAssignees: 'Semua Assignee',
     onlyBugsToggle: 'Ada Bug',
     resetFilters: 'Reset Filter',
@@ -233,6 +255,25 @@ const BOARD_COPY = {
     lensTech: 'Engineering IT',
     lensQa: 'QA & Review',
     lensPm: 'PM & BA',
+    lensUiUx: 'UI/UX',
+    lensSecurity: 'Security',
+    swimlaneLabel: 'Swimlane:',
+    swimlaneNone: 'No Swimlanes',
+    swimlaneAssignee: 'By Assignee',
+    swimlaneEpic: 'By Epic',
+    swimlanePriority: 'By Priority',
+    bulkSelected: 'selected',
+    bulkMove: 'Move to column…',
+    bulkPriority: 'Set priority…',
+    bulkDelete: 'Delete',
+    bulkClear: 'Clear',
+    uiuxNoDesign: 'No design link',
+    uiuxDesignApproved: 'Design approved',
+    uiuxDesignChanges: 'Design changes requested',
+    uiuxDesignReview: 'Design in review',
+    secConfidential: 'Confidential',
+    gateWarningTitle: 'Quality / Design Gate Warning',
+    gateWarningBody: 'Card moved to Done, but still has',
     allAssignees: 'All Assignees',
     onlyBugsToggle: 'Has Bugs',
     resetFilters: 'Reset Filters',
@@ -552,7 +593,9 @@ export default function BoardPage() {
   const [selectedEpic, setSelectedEpic] = useState<string>('all');
   const [selectedAssignee, setSelectedAssignee] = useState<string>('all');
   const [onlyWithBugs, setOnlyWithBugs] = useState(false);
-  const [roleLens, setRoleLens] = useState<'all' | 'tech' | 'qa' | 'pm'>('all');
+  const [roleLens, setRoleLens] = useState<'all' | 'tech' | 'qa' | 'pm' | 'uiux' | 'security'>('all');
+  const [swimlaneBy, setSwimlaneBy] = useState<'none' | 'assignee' | 'epic' | 'priority'>('none');
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
 
   // Modals & Drawers State
   const [activeCardModal, setActiveCardModal] = useState<KanbanCard | null>(null);
@@ -937,6 +980,21 @@ export default function BoardPage() {
       'Kartu Berhasil Dipindahkan',
       `"${card.title}" dipindahkan ke ${targetCol.name}.`
     );
+
+    if (/done|selesai|complete/i.test(targetCol.name)) {
+      const openBugs = (bugReports[cardId] || []).filter(
+        (b) => b.status === 'open' || b.status === 'reopened'
+      ).length;
+      const pendingDesigns = (designLinks[cardId] || []).filter(
+        (d) => d.review_status === 'changes_requested'
+      ).length;
+      if (openBugs > 0 || pendingDesigns > 0) {
+        const parts: string[] = [];
+        if (openBugs > 0) parts.push(`${openBugs} bug aktif`);
+        if (pendingDesigns > 0) parts.push(`${pendingDesigns} revisi desain`);
+        addToast('warning', t.gateWarningTitle, `${t.gateWarningBody} ${parts.join(' & ')}.`);
+      }
+    }
   };
 
   // --- HTML5 DRAG & DROP HANDLERS ---
@@ -1055,6 +1113,58 @@ export default function BoardPage() {
     }
 
     addToast('info', 'Kartu Dihapus', 'Kartu telah berhasil dihapus dari papan.');
+  };
+
+  const toggleCardSelection = (cardId: string) => {
+    setSelectedCardIds((prev) =>
+      prev.includes(cardId) ? prev.filter((id) => id !== cardId) : [...prev, cardId]
+    );
+  };
+
+  const handleBulkMove = (targetColId: string) => {
+    if (!targetColId || selectedCardIds.length === 0) return;
+    const targetCol = columns.find((c) => c.id === targetColId);
+    if (!targetCol) return;
+    const selectedSet = new Set(selectedCardIds);
+    const updatedCards = cards.map((c) =>
+      selectedSet.has(c.id) ? { ...c, columnId: targetColId, updatedAt: getNowIso() } : c
+    );
+    saveCards(updatedCards);
+    const entries: CardHistoryItem[] = cards
+      .filter((c) => selectedSet.has(c.id) && c.columnId !== targetColId)
+      .map((c) => ({
+        id: generateId('hist'),
+        cardId: c.id,
+        cardTitle: c.title,
+        action: 'Memindahkan kartu (massal)',
+        fromColumn: columns.find((col) => col.id === c.columnId)?.name || c.columnId,
+        toColumn: targetCol.name,
+        userName,
+        userRole,
+        timestamp: getNowIso(),
+      }));
+    if (entries.length) saveHistory([...entries, ...history]);
+    addToast('success', 'Aksi Massal', `${selectedCardIds.length} kartu dipindahkan ke ${targetCol.name}.`);
+    setSelectedCardIds([]);
+  };
+
+  const handleBulkPriority = (priority: Priority) => {
+    if (selectedCardIds.length === 0) return;
+    const selectedSet = new Set(selectedCardIds);
+    saveCards(
+      cards.map((c) => (selectedSet.has(c.id) ? { ...c, priority, updatedAt: getNowIso() } : c))
+    );
+    addToast('success', 'Prioritas Diperbarui', `${selectedCardIds.length} kartu diubah ke prioritas ${priority}.`);
+    setSelectedCardIds([]);
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedCardIds.length === 0) return;
+    const selectedSet = new Set(selectedCardIds);
+    const count = selectedSet.size;
+    saveCards(cards.filter((c) => !selectedSet.has(c.id)));
+    setSelectedCardIds([]);
+    addToast('info', 'Kartu Dihapus', `${count} kartu dihapus dari papan.`);
   };
 
   // --- CHECKLIST HANDLERS ---
@@ -1235,6 +1345,205 @@ export default function BoardPage() {
   const doneCount = cards.filter((card) => /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
   const inProgressCount = cards.filter((card) => /progress|dikerjakan|berjalan/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
   const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
+
+  const swimlaneGroups = useMemo(() => {
+    if (swimlaneBy === 'none') {
+      return [{ key: 'all', label: '', cards: filteredCards }];
+    }
+    const map = new Map<string, KanbanCard[]>();
+    for (const card of filteredCards) {
+      let key = '';
+      if (swimlaneBy === 'assignee') key = card.assignee?.name || 'Unassigned';
+      else if (swimlaneBy === 'epic') key = card.epic || 'No Epic';
+      else if (swimlaneBy === 'priority') {
+        key = card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow;
+      }
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(card);
+    }
+    return Array.from(map.entries()).map(([key, list]) => ({ key, label: key, cards: list }));
+  }, [filteredCards, swimlaneBy, t.prioHigh, t.prioMedium, t.prioLow]);
+
+  const renderBoardCard = (card: KanbanCard, column: KanbanColumn) => {
+    const completedCount = card.checklist.filter((i) => i.completed).length;
+    const totalChecklist = card.checklist.length;
+    const isDraggable = userRole !== 'viewer';
+    const isDragging = draggedCardId === card.id;
+    const isSelected = selectedCardIds.includes(card.id);
+    const cardDesignLinks = designLinks[card.id] || [];
+    const hasChangesRequested = cardDesignLinks.some((d) => d.review_status === 'changes_requested');
+    const hasApprovedDesign = cardDesignLinks.some((d) => d.review_status === 'approved');
+    const openCardBugs = (bugReports[card.id] || []).filter((b) => b.status === 'open' || b.status === 'reopened').length;
+
+    return (
+      <div
+        key={card.id}
+        draggable={isDraggable}
+        onDragStart={(e) => handleDragStart(e, card.id)}
+        onClick={() => {
+          setActiveCardModal(card);
+          void loadAttachmentsForCard(card.id);
+        }}
+        className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
+          isSelected
+            ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+            : 'border-slate-200 dark:border-slate-800'
+        } ${
+          isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
+        } ${
+          isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+        }`}
+      >
+        {/* Card Header: Selection, Epic & Priority */}
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {userRole !== 'viewer' && (
+              <input
+                type="checkbox"
+                checked={isSelected}
+                onClick={(e) => e.stopPropagation()}
+                onChange={() => toggleCardSelection(card.id)}
+                aria-label={`Select ${card.title}`}
+                className={`h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 transition-opacity ${
+                  isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                }`}
+              />
+            )}
+            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[130px]">
+              {card.epic}
+            </span>
+          </div>
+          <span
+            className={`font-semibold shrink-0 ${
+              card.priority === 'high'
+                ? 'text-red-600 dark:text-red-400'
+                : card.priority === 'medium'
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}
+          </span>
+        </div>
+
+        {/* Card Title */}
+        <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
+          {card.title}
+        </h3>
+        {bugReports[card.id]?.length ? (
+          <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+            <AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}
+          </span>
+        ) : null}
+        {roleLens === 'qa' && /review|qa|test/i.test(column.name) && (
+          <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+            {t.qaReviewCue}
+          </p>
+        )}
+        {roleLens === 'uiux' && (
+          <p
+            className={`inline-flex items-center gap-1 text-[11px] font-medium ${
+              hasChangesRequested
+                ? 'text-amber-600 dark:text-amber-400'
+                : hasApprovedDesign
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : cardDesignLinks.length > 0
+                ? 'text-indigo-600 dark:text-indigo-400'
+                : 'text-slate-400'
+            }`}
+          >
+            <Palette className="h-3 w-3 shrink-0" />
+            <span>
+              {cardDesignLinks.length === 0
+                ? t.uiuxNoDesign
+                : hasChangesRequested
+                ? t.uiuxDesignChanges
+                : hasApprovedDesign
+                ? t.uiuxDesignApproved
+                : t.uiuxDesignReview}{' '}
+              {cardDesignLinks.length > 0 ? `(${cardDesignLinks.length})` : ''}
+            </span>
+          </p>
+        )}
+        {roleLens === 'security' && (card.visibility === 'confidential' || openCardBugs > 0 || (card.blockedBy?.length || 0) > 0) && (
+          <p className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+            <ShieldAlert className="h-3 w-3 shrink-0" />
+            <span>
+              {[
+                card.visibility === 'confidential' ? t.secConfidential : '',
+                openCardBugs > 0 ? `${openCardBugs} ${t.bugSingular}` : '',
+                (card.blockedBy?.length || 0) > 0 ? `${card.blockedBy!.length} blocker` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </p>
+        )}
+
+        {/* Card Description Snippet */}
+        {roleLens !== 'pm' && card.description && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+            {card.description}
+          </p>
+        )}
+
+        {/* Checklist Progress Bar */}
+        {totalChecklist > 0 && (
+          <div className="flex flex-col gap-1 pt-1">
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span className="flex items-center gap-1 tabular-nums">
+                <CheckSquare className="w-3 h-3 text-slate-400" />
+                {completedCount}/{totalChecklist} {t.subtasksLabel}
+              </span>
+              <span className="font-mono tabular-nums">{Math.round((completedCount / totalChecklist) * 100)}%</span>
+            </div>
+            <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div
+                className="bg-indigo-500 h-full rounded-full transition-all duration-300"
+                style={{ width: `${(completedCount / totalChecklist) * 100}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Footer: Due date & Assignee & Quick Move */}
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+          <span className="flex items-center gap-1 tabular-nums">
+            <Calendar className="w-3 h-3 text-slate-400" />
+            {card.dueDate || t.noDate}
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const colIndex = columns.findIndex((c) => c.id === card.columnId);
+                  if (colIndex < columns.length - 1) {
+                    const nextCol = columns[colIndex + 1];
+                    handleMoveCard(card.id, nextCol.id);
+                  }
+                }}
+                title={t.moveNextTitle}
+                className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
+              >
+                <MoveRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {/* Assignee Avatar */}
+            <span
+              title={card.assignee.name}
+              className="w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px] flex items-center justify-center"
+            >
+              {card.assignee.initials}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="min-h-screen flex bg-[#F8F9FB] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
@@ -1587,7 +1896,7 @@ export default function BoardPage() {
           <div className="flex flex-wrap items-center gap-2 py-1.5">
             <div className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
               <span className="px-2 text-slate-400">{t.lensLabel}</span>
-              {([['all',t.lensAll],['tech',t.lensTech],['qa',t.lensQa],['pm',t.lensPm]] as const).map(([id,label]) => (
+              {([['all',t.lensAll],['tech',t.lensTech],['qa',t.lensQa],['pm',t.lensPm],['uiux',t.lensUiUx],['security',t.lensSecurity]] as const).map(([id,label]) => (
                 <button
                   key={id}
                   type="button"
@@ -1598,6 +1907,21 @@ export default function BoardPage() {
                 </button>
               ))}
             </div>
+            {boardView === 'board' && (
+              <label className="text-xs text-slate-500">
+                <select
+                  aria-label={t.swimlaneLabel}
+                  value={swimlaneBy}
+                  onChange={(e) => setSwimlaneBy(e.target.value as 'none' | 'assignee' | 'epic' | 'priority')}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <option value="none">{t.swimlaneNone}</option>
+                  <option value="assignee">{t.swimlaneAssignee}</option>
+                  <option value="epic">{t.swimlaneEpic}</option>
+                  <option value="priority">{t.swimlanePriority}</option>
+                </select>
+              </label>
+            )}
             <button
               type="button"
               onClick={() => setOnlyWithBugs((v) => !v)}
@@ -1628,6 +1952,56 @@ export default function BoardPage() {
           </div>
         </div>
 
+        {/* Sticky Bulk Selection Bar */}
+        {selectedCardIds.length > 0 && userRole !== 'viewer' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-200 bg-indigo-50/90 px-4 py-2 text-xs sm:px-6 dark:border-indigo-900 dark:bg-indigo-950/50 shrink-0">
+            <span className="font-semibold text-indigo-900 tabular-nums dark:text-indigo-200">
+              {selectedCardIds.length} {t.bulkSelected}
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) handleBulkMove(e.target.value);
+                }}
+                className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="">{t.bulkMove}</option>
+                {columns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) handleBulkPriority(e.target.value as Priority);
+                }}
+                className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="">{t.bulkPriority}</option>
+                <option value="high">{t.prioHigh}</option>
+                <option value="medium">{t.prioMedium}</option>
+                <option value="low">{t.prioLow}</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{t.bulkDelete}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedCardIds([])}
+                className="rounded-lg px-2 py-1 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+              >
+                {t.bulkClear}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* --- MOBILE COLUMN QUICK SWITCHER --- */}
         <div className="flex sm:hidden overflow-x-auto gap-1.5 px-4 py-2.5 bg-white/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800 scrollbar-none items-center justify-start shrink-0">
           <span className="text-xs font-semibold text-slate-400 shrink-0 mr-1">
@@ -1657,223 +2031,167 @@ export default function BoardPage() {
         </div>
 
         {/* --- KANBAN COLUMNS CANVAS --- */}
-        {boardView === 'board' ? <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
-          <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
-            {columns.map((column) => {
-              const columnCards = filteredCards.filter((c) => c.columnId === column.id);
-              const cardCount = columnCards.length;
-              const isOverWip = column.wipLimit !== null && cardCount > column.wipLimit;
-              const isAtWip = column.wipLimit !== null && cardCount === column.wipLimit;
-              const isDragTarget = dragOverColumnId === column.id;
+        {boardView === 'board' ? (
+          swimlaneBy === 'none' ? (
+            <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
+              <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
+                {columns.map((column) => {
+                  const columnCards = filteredCards.filter((c) => c.columnId === column.id);
+                  const cardCount = columnCards.length;
+                  const isOverWip = column.wipLimit !== null && cardCount > column.wipLimit;
+                  const isAtWip = column.wipLimit !== null && cardCount === column.wipLimit;
+                  const isDragTarget = dragOverColumnId === column.id;
 
-              return (
-                <div
-                  key={column.id}
-                  id={`col-view-${column.id}`}
-                  onDragOver={(e) => handleDragOver(e, column.id)}
-                  onDragLeave={handleDragLeave}
-                  onDrop={(e) => handleDrop(e, column.id)}
-                  className={`kanban-column flex flex-col h-full max-h-full rounded-2xl bg-slate-50/90 dark:bg-slate-900 border transition-all duration-200 shrink-0 ${
-                    isDragTarget
-                      ? 'border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20'
-                      : 'border-slate-200/80 dark:border-slate-800 shadow-xs'
-                  }`}
-                >
-                  {/* Column Header */}
-                  <div className="p-3.5 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ backgroundColor: column.color }}
-                      />
-                      <h2 className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                        {column.name}
-                      </h2>
-                    </div>
+                  return (
+                    <div
+                      key={column.id}
+                      id={`col-view-${column.id}`}
+                      onDragOver={(e) => handleDragOver(e, column.id)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={(e) => handleDrop(e, column.id)}
+                      className={`kanban-column flex flex-col h-full max-h-full rounded-2xl bg-slate-50/90 dark:bg-slate-900 border transition-all duration-200 shrink-0 ${
+                        isDragTarget
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20'
+                          : 'border-slate-200/80 dark:border-slate-800 shadow-xs'
+                      }`}
+                    >
+                      {/* Column Header */}
+                      <div className="p-3.5 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: column.color }}
+                          />
+                          <h2 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                            {column.name}
+                          </h2>
+                        </div>
 
-                    {/* WIP Badge Indicator */}
-                    <div className="flex items-center gap-1.5">
-                      {column.wipLimit !== null ? (
-                        <span
-                          title={
-                            isOverWip
-                              ? t.wipExceeded
-                              : isAtWip
-                              ? t.wipFull
-                              : t.wipLimitTitle
-                          }
-                          className={`font-mono text-[11px] tabular-nums font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
-                            isOverWip || isAtWip
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                              : 'text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {(isOverWip || isAtWip) && <AlertTriangle className="w-3 h-3 text-amber-600" />}
-                          WIP {cardCount}/{column.wipLimit}
-                        </span>
-                      ) : (
-                        <span className="font-mono text-xs tabular-nums font-medium text-slate-400 px-1.5 py-0.5">
-                          {cardCount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Cards Container */}
-                  <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5 min-h-0">
-                    {columnCards.map((card) => {
-                      const completedCount = card.checklist.filter((i) => i.completed).length;
-                      const totalChecklist = card.checklist.length;
-                      const isDraggable = userRole !== 'viewer';
-                      const isDragging = draggedCardId === card.id;
-
-                      return (
-                        <div
-                          key={card.id}
-                          draggable={isDraggable}
-                          onDragStart={(e) => handleDragStart(e, card.id)}
-                          onClick={() => {
-                            setActiveCardModal(card);
-                            void loadAttachmentsForCard(card.id);
-                          }}
-                          className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
-                            isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
-                          } ${
-                            isDraggable
-                              ? 'cursor-grab active:cursor-grabbing'
-                              : 'cursor-pointer'
-                          }`}
-                        >
-                          {/* Card Header: Epic & Priority */}
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
-                              {card.epic}
-                            </span>
+                        {/* WIP Badge Indicator */}
+                        <div className="flex items-center gap-1.5">
+                          {column.wipLimit !== null ? (
                             <span
-                              className={`font-semibold ${
-                                card.priority === 'high'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : card.priority === 'medium'
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : 'text-slate-500 dark:text-slate-400'
+                              title={
+                                isOverWip
+                                  ? t.wipExceeded
+                                  : isAtWip
+                                  ? t.wipFull
+                                  : t.wipLimitTitle
+                              }
+                              className={`font-mono text-[11px] tabular-nums font-semibold px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors ${
+                                isOverWip || isAtWip
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                  : 'text-slate-600 dark:text-slate-300'
                               }`}
                             >
-                              {card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}
+                              {(isOverWip || isAtWip) && <AlertTriangle className="w-3 h-3 text-amber-600" />}
+                              WIP {cardCount}/{column.wipLimit}
+                            </span>
+                          ) : (
+                            <span className="font-mono text-xs tabular-nums font-medium text-slate-400 px-1.5 py-0.5">
+                              {cardCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Cards Container */}
+                      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5 min-h-0">
+                        {columnCards.map((card) => renderBoardCard(card, column))}
+
+                        {/* Empty State */}
+                        {columnCards.length === 0 && (
+                          <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-center">
+                            <p className="text-xs font-medium text-slate-500">
+                              {t.emptyColTitle}
+                            </p>
+                            <p className="text-[11px] text-slate-400 mt-1">
+                              {userRole !== 'viewer'
+                                ? t.emptyColDrag
+                                : t.emptyColReadonly}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Column Bottom Quick Add */}
+                      {userRole !== 'viewer' && (
+                        <div className="p-2 border-t border-slate-200/60 dark:border-slate-800/80">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTargetColumnForNewCard(column.id);
+                              setIsNewCardModalOpen(true);
+                            }}
+                            className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{t.addCardBtn}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950 space-y-6">
+              {swimlaneGroups.map((lane) => (
+                <section key={lane.key} className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
+                    <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-700 dark:text-slate-200">
+                      {lane.label}
+                    </h2>
+                    <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                      {lane.cards.length} {t.cardsSuffix}
+                    </span>
+                  </div>
+                  <div className="flex gap-4 overflow-x-auto pb-2 items-start">
+                    {columns.map((column) => {
+                      const laneColCards = lane.cards.filter((c) => c.columnId === column.id);
+                      const isDragTarget = dragOverColumnId === column.id;
+                      return (
+                        <div
+                          key={`${lane.key}-${column.id}`}
+                          onDragOver={(e) => handleDragOver(e, column.id)}
+                          onDragLeave={handleDragLeave}
+                          onDrop={(e) => handleDrop(e, column.id)}
+                          className={`kanban-column flex flex-col rounded-2xl bg-slate-50/90 dark:bg-slate-900 border transition-all duration-200 shrink-0 min-h-[160px] ${
+                            isDragTarget
+                              ? 'border-indigo-500 ring-2 ring-indigo-500/20 bg-indigo-50/30 dark:bg-indigo-950/20'
+                              : 'border-slate-200/80 dark:border-slate-800 shadow-xs'
+                          }`}
+                        >
+                          <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between">
+                            <span className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+                              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: column.color }} />
+                              {column.name}
+                            </span>
+                            <span className="font-mono text-[11px] tabular-nums text-slate-400">
+                              {laneColCards.length}
                             </span>
                           </div>
-
-                          {/* Card Title */}
-                          <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
-                            {card.title}
-                          </h3>
-                          {bugReports[card.id]?.length ? <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300"><AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}</span> : null}
-                          {roleLens === 'qa' && /review|qa|test/i.test(column.name) && (
-                            <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
-                              {t.qaReviewCue}
-                            </p>
-                          )}
-
-                          {/* Card Description Snippet */}
-                          {roleLens !== 'pm' && card.description && (
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
-                              {card.description}
-                            </p>
-                          )}
-
-                          {/* Checklist Progress Bar */}
-                          {totalChecklist > 0 && (
-                            <div className="flex flex-col gap-1 pt-1">
-                              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span className="flex items-center gap-1 tabular-nums">
-                                  <CheckSquare className="w-3 h-3 text-slate-400" />
-                                  {completedCount}/{totalChecklist} {t.subtasksLabel}
-                                </span>
-                                <span className="font-mono tabular-nums">{Math.round((completedCount / totalChecklist) * 100)}%</span>
-                              </div>
-                              <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                                <div
-                                  className="bg-indigo-500 h-full rounded-full transition-all duration-300"
-                                  style={{ width: `${(completedCount / totalChecklist) * 100}%` }}
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Footer: Due date & Assignee & Quick Move */}
-                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-                            <span className="flex items-center gap-1 tabular-nums">
-                              <Calendar className="w-3 h-3 text-slate-400" />
-                              {card.dueDate || t.noDate}
-                            </span>
-
-                            <div className="flex items-center gap-1.5">
-                              {userRole !== 'viewer' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const colIndex = columns.findIndex((c) => c.id === card.columnId);
-                                    if (colIndex < columns.length - 1) {
-                                      const nextCol = columns[colIndex + 1];
-                                      handleMoveCard(card.id, nextCol.id);
-                                    }
-                                  }}
-                                  title={t.moveNextTitle}
-                                  className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
-                                >
-                                  <MoveRight className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              {/* Assignee Avatar */}
-                              <span
-                                title={card.assignee.name}
-                                className="w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px] flex items-center justify-center"
-                              >
-                                {card.assignee.initials}
-                              </span>
-                            </div>
+                          <div className="p-3 flex flex-col gap-2.5">
+                            {laneColCards.map((card) => renderBoardCard(card, column))}
+                            {laneColCards.length === 0 && (
+                              <p className="py-4 text-center text-[11px] text-slate-400">
+                                {t.emptyColTitle}
+                              </p>
+                            )}
                           </div>
                         </div>
                       );
                     })}
-
-                    {/* Empty State */}
-                    {columnCards.length === 0 && (
-                      <div className="flex-1 flex flex-col items-center justify-center p-6 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl text-center">
-                        <p className="text-xs font-medium text-slate-500">
-                          {t.emptyColTitle}
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-1">
-                          {userRole !== 'viewer'
-                            ? t.emptyColDrag
-                            : t.emptyColReadonly}
-                        </p>
-                      </div>
-                    )}
                   </div>
-
-                  {/* Column Bottom Quick Add */}
-                  {userRole !== 'viewer' && (
-                    <div className="p-2 border-t border-slate-200/60 dark:border-slate-800/80">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTargetColumnForNewCard(column.id);
-                          setIsNewCardModalOpen(true);
-                        }}
-                        className="w-full py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/50 rounded-lg flex items-center justify-center gap-1.5 transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{t.addCardBtn}</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div> : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
+                </section>
+              ))}
+              {swimlaneGroups.length === 0 && (
+                <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>
+              )}
+            </div>
+          )
+        ) : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
           {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b border-slate-200 bg-[#F8F9FB] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50"><th className="p-3.5 font-semibold">{t.listTitle}</th><th className="p-3.5 font-semibold">{t.listStatus}</th><th className="p-3.5 font-semibold">{t.listPriority}</th><th className="p-3.5 font-semibold">{t.listAssignee}</th><th className="p-3.5 font-semibold">{t.listDue}</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800"><td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">{card.title}</td><td className="p-3.5">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3.5 capitalize">{card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}</td><td className="p-3.5">{card.assignee?.name || '—'}</td><td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
           {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || t.noDate))).sort((a,b) => a === t.noDate ? 1 : b === t.noDate ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b border-slate-100 pb-2 text-xs font-semibold tabular-nums text-slate-800 dark:border-slate-800 dark:text-slate-200">{date === t.noDate ? date : new Date(`${date}T00:00:00`).toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2.5 space-y-2">{filteredCards.filter((card) => (card.dueDate || t.noDate) === date).map((card) => <li key={card.id}><button type="button" onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[11px] opacity-75">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
           {boardView === 'timeline' && (

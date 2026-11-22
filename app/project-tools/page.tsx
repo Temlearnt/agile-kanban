@@ -9,10 +9,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   ExternalLink,
   Filter,
   FolderTree,
   GitMerge,
+  Image as ImageIcon,
   Layers,
   Loader2,
   MapPin,
@@ -21,13 +23,16 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Trash2,
+  Upload,
   Zap,
 } from 'lucide-react';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { KanbanCard, KanbanColumn } from '../../lib/types';
+import { computeContrastInfo, exportDesignTokens, validateSafeImageSource } from '../../lib/ux-helpers.mjs';
 
 type Row = Record<string, unknown>;
 type WorkflowStateDraft = {
@@ -36,6 +41,8 @@ type WorkflowStateDraft = {
   color: string;
   wipLimit: string;
   definitionOfDone: string;
+  requireQaPass?: boolean;
+  requireDesignApproved?: boolean;
 };
 type WorkflowStageRow = {
   id?: string;
@@ -45,6 +52,8 @@ type WorkflowStageRow = {
   wipLimit?: number | null;
   color?: string;
   definitionOfDone?: string;
+  requireQaPass?: boolean;
+  requireDesignApproved?: boolean;
 };
 type WorkflowRow = {
   id: string;
@@ -58,6 +67,9 @@ type ToolsData = {
   filters: Row[];
   workflows: WorkflowRow[];
   annotations: Row[];
+  designLinks: Row[];
+  items: Row[];
+  automationLogs: Row[];
   permissions: { design: boolean; workflow: boolean };
 };
 
@@ -90,6 +102,9 @@ const empty: ToolsData = {
   filters: [],
   workflows: [],
   annotations: [],
+  designLinks: [],
+  items: [],
+  automationLogs: [],
   permissions: { design: false, workflow: false },
 };
 
@@ -97,10 +112,10 @@ const STAGE_COLORS = ['#64748B', '#635bff', '#0ea5e9', '#f59e0b', '#10b981', '#e
 
 const WORKFLOW_PRESETS = {
   agile: [
-    { key: 'backlog', label: 'Backlog', color: '#64748B', wipLimit: '', definitionOfDone: 'Requirement & estimasi disepakati' },
-    { key: 'in_progress', label: 'In Progress', color: '#635bff', wipLimit: '4', definitionOfDone: 'Kode selesai & unit test lulus' },
-    { key: 'review', label: 'QA & Review', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'PR disetujui & skenario QA lulus' },
-    { key: 'done', label: 'Done', color: '#10b981', wipLimit: '', definitionOfDone: 'Siap rilis atau sudah terverifikasi' },
+    { key: 'backlog', label: 'Backlog', color: '#64748B', wipLimit: '', definitionOfDone: 'Requirement & estimasi disepakati', requireQaPass: false, requireDesignApproved: false },
+    { key: 'in_progress', label: 'In Progress', color: '#635bff', wipLimit: '4', definitionOfDone: 'Kode selesai & unit test lulus', requireQaPass: false, requireDesignApproved: false },
+    { key: 'review', label: 'QA & Review', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'PR disetujui & skenario QA lulus', requireQaPass: true, requireDesignApproved: false },
+    { key: 'done', label: 'Done', color: '#10b981', wipLimit: '', definitionOfDone: 'Siap rilis atau sudah terverifikasi', requireQaPass: true, requireDesignApproved: true },
   ],
   qa: [
     { key: 'reported', label: 'Bug Dilaporkan', color: '#ef4444', wipLimit: '', definitionOfDone: 'Langkah reproduksi & bukti lengkap' },
@@ -263,6 +278,36 @@ const COPY = {
     notifTest: 'Uji Kirim',
     notifTestSent: 'Pesan uji berhasil dikirim.',
     notifSaved: 'Saluran notifikasi berhasil disimpan.',
+    guardQaPass: 'Wajib QA Pass',
+    guardDesignApproved: 'Wajib Design Approved',
+    guardSummary: 'Guardrail transisi:',
+    guardNone: 'Tidak ada blokir wajib',
+    logsTitle: 'Riwayat Eksekusi Otomasi & Pengiriman Webhook',
+    logsEmpty: 'Belum ada catatan eksekusi otomasi atau webhook.',
+    tokenStudioTitle: 'Visual Design System Studio',
+    tokenCopyCss: 'Salin CSS Vars',
+    tokenCopyTailwind: 'Salin Tailwind @theme',
+    tokenCopyJson: 'Salin JSON',
+    tokenCopied: 'Kode design token disalin ke clipboard.',
+    annotationLinkSelect: 'Tautan desain / frame',
+    annotationItemSelect: 'Item / kartu proyek',
+    annotationCatLabel: 'Kategori anotasi',
+    annotationNewLinkBtn: 'Buat Design Link + Upload Mockup',
+    annotationHideLinkBtn: 'Tutup form link',
+    annotationLinkTitlePh: 'mis. Checkout V2 — Mobile Frame',
+    annotationLinkUrlPh: 'https://www.figma.com/file/...',
+    annotationUploadLabel: 'Upload Screenshot Frame (PNG/JPG/WEBP ≤ 1.5MB) atau URL Gambar',
+    annotationNoLinks: 'Belum ada tautan desain. Klik "Buat Design Link + Upload Mockup" untuk memulai.',
+    annotationCreatedLink: 'Tautan desain & frame mockup berhasil dibuat.',
+    annotationFilterAll: 'Semua status',
+    annotationCats: {
+      layout: 'Layout & Grid',
+      typography: 'Tipografi',
+      contrast: 'Kontras & Warna',
+      copy: 'UX Copywriting',
+      responsive: 'Responsif',
+      interaction: 'Interaksi & State',
+    },
   },
   en: {
     back: 'Back to board',
@@ -408,6 +453,36 @@ const COPY = {
     notifTest: 'Test',
     notifTestSent: 'Test notification delivered.',
     notifSaved: 'Notification channel saved.',
+    guardQaPass: 'Require QA Pass',
+    guardDesignApproved: 'Require Design Approved',
+    guardSummary: 'Transition guardrails:',
+    guardNone: 'No blocking gates',
+    logsTitle: 'Automation Execution & Webhook Delivery Logs',
+    logsEmpty: 'No automation execution or webhook delivery logs yet.',
+    tokenStudioTitle: 'Visual Design System Studio',
+    tokenCopyCss: 'Copy CSS Vars',
+    tokenCopyTailwind: 'Copy Tailwind @theme',
+    tokenCopyJson: 'Copy JSON',
+    tokenCopied: 'Design tokens copied to clipboard.',
+    annotationLinkSelect: 'Design link / frame',
+    annotationItemSelect: 'Project item / card',
+    annotationCatLabel: 'Annotation category',
+    annotationNewLinkBtn: 'Create Design Link + Upload Mockup',
+    annotationHideLinkBtn: 'Close link form',
+    annotationLinkTitlePh: 'e.g. Checkout V2 — Mobile Frame',
+    annotationLinkUrlPh: 'https://www.figma.com/file/...',
+    annotationUploadLabel: 'Upload Frame Mockup (PNG/JPG/WEBP ≤ 1.5MB) or Image URL',
+    annotationNoLinks: 'No design links yet. Click "Create Design Link + Upload Mockup" to start.',
+    annotationCreatedLink: 'Design link & frame mockup created.',
+    annotationFilterAll: 'All statuses',
+    annotationCats: {
+      layout: 'Layout & Spacing',
+      typography: 'Typography',
+      contrast: 'Color & Contrast',
+      copy: 'UX Copywriting',
+      responsive: 'Responsive',
+      interaction: 'Interaction & States',
+    },
   },
 } as const;
 
@@ -465,9 +540,17 @@ export default function ProjectToolsPage() {
   const [tokenValue, setTokenValue] = useState('#635bff');
   const [annotationLink, setAnnotationLink] = useState('');
   const [annotationItem, setAnnotationItem] = useState('');
+  const [annotationCategory, setAnnotationCategory] = useState('layout');
   const [annotationX, setAnnotationX] = useState('0.50');
   const [annotationY, setAnnotationY] = useState('0.50');
   const [annotationBody, setAnnotationBody] = useState('');
+  const [annotationStatusFilter, setAnnotationStatusFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string>('');
+  const [showNewDesignLinkForm, setShowNewDesignLinkForm] = useState(false);
+  const [newLinkTitle, setNewLinkTitle] = useState('');
+  const [newLinkUrl, setNewLinkUrl] = useState('');
+  const [newLinkItemId, setNewLinkItemId] = useState('');
+  const [newLinkFrameImage, setNewLinkFrameImage] = useState('');
 
   // Automations state
   const [automations, setAutomations] = useState<AutomationRule[]>([]);
@@ -523,7 +606,18 @@ export default function ProjectToolsPage() {
         ]);
         const toolsResult = await toolsRes.json();
         if (!toolsRes.ok) throw new Error(toolsResult.error || t.errLoad);
-        setData({ ...empty, ...toolsResult });
+        const mergedTools: ToolsData = { ...empty, ...toolsResult };
+        setData(mergedTools);
+        if (Array.isArray(mergedTools.designLinks) && mergedTools.designLinks.length > 0) {
+          const firstLink = mergedTools.designLinks[0];
+          setAnnotationLink((prev) => prev || String(firstLink.id || ''));
+          setAnnotationItem((prev) => prev || String(firstLink.item_id || ''));
+        }
+        if (Array.isArray(mergedTools.items) && mergedTools.items.length > 0) {
+          const firstItemId = String(mergedTools.items[0].id || '');
+          setAnnotationItem((prev) => prev || firstItemId);
+          setNewLinkItemId((prev) => prev || firstItemId);
+        }
 
         if (boardRes.ok) {
           const boardResult = await boardRes.json();
@@ -650,6 +744,8 @@ export default function ProjectToolsPage() {
         color: stage.color,
         wipLimit: stage.wipLimit.trim() ? Number(stage.wipLimit) : null,
         definitionOfDone: stage.definitionOfDone.trim(),
+        requireQaPass: stage.requireQaPass === true,
+        requireDesignApproved: stage.requireDesignApproved === true,
       }));
     await post({
       kind: 'workflow',
@@ -668,6 +764,7 @@ export default function ProjectToolsPage() {
       kind: 'annotation',
       designLinkId: annotationLink,
       itemId: annotationItem,
+      category: annotationCategory,
       x: Number(annotationX),
       y: Number(annotationY),
       body: annotationBody,
@@ -675,6 +772,64 @@ export default function ProjectToolsPage() {
     setNotice(t.noticeAnnotation);
     setAnnotationBody('');
   });
+
+  const createDesignLinkQuick = submit(async () => {
+    const res = await fetch('/api/design-links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+      body: JSON.stringify({
+        project,
+        itemId: newLinkItemId,
+        title: newLinkTitle,
+        url: newLinkUrl,
+        frameImageUrl: newLinkFrameImage,
+      }),
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || t.errFail);
+    if (result.link?.id) {
+      setAnnotationLink(String(result.link.id));
+      if (result.link?.item_id) setAnnotationItem(String(result.link.item_id));
+    }
+    setNewLinkTitle('');
+    setNewLinkUrl('');
+    setNewLinkFrameImage('');
+    setShowNewDesignLinkForm(false);
+    setNotice(t.annotationCreatedLink);
+  });
+
+  const handleFrameFileUpload = (file: File | undefined) => {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+      setError('Format gambar mockup harus PNG, JPG, atau WEBP.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setError('Ukuran file mockup maksimal 1.5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const encoded = typeof reader.result === 'string' ? reader.result : '';
+      if (validateSafeImageSource(encoded)) {
+        setNewLinkFrameImage(encoded);
+        setError('');
+      } else {
+        setError('Gambar frame tidak valid.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const copyTokenExport = async (format: 'css' | 'tailwind' | 'json') => {
+    const output = exportDesignTokens(data.tokens, format);
+    try {
+      await navigator.clipboard.writeText(output);
+      setNotice(t.tokenCopied);
+    } catch {
+      setError('Clipboard tidak tersedia di browser ini.');
+    }
+  };
 
   const toggleAnnotationResolved = async (id: string, resolved: boolean) => {
     setBusy(true);
@@ -1186,6 +1341,36 @@ export default function ProjectToolsPage() {
                                 }
                                 className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                               />
+                              <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300">
+                                <label className="inline-flex items-center gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={stage.requireQaPass === true}
+                                    onChange={(e) =>
+                                      setStages((prev) =>
+                                        prev.map((s, i) =>
+                                          i === index ? { ...s, requireQaPass: e.target.checked } : s
+                                        )
+                                      )
+                                    }
+                                  />
+                                  <span>{t.guardQaPass}</span>
+                                </label>
+                                <label className="inline-flex items-center gap-1.5">
+                                  <input
+                                    type="checkbox"
+                                    checked={stage.requireDesignApproved === true}
+                                    onChange={(e) =>
+                                      setStages((prev) =>
+                                        prev.map((s, i) =>
+                                          i === index ? { ...s, requireDesignApproved: e.target.checked } : s
+                                        )
+                                      )
+                                    }
+                                  />
+                                  <span>{t.guardDesignApproved}</span>
+                                </label>
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -1306,6 +1491,22 @@ export default function ProjectToolsPage() {
                                 <p className="mt-2 text-slate-600 dark:text-slate-300">
                                   <strong className="text-slate-800 dark:text-slate-100">{t.stageDodText}</strong>{' '}
                                   {activeInspector.definitionOfDone || t.noDod}
+                                </p>
+                                <p className="mt-1.5 flex flex-wrap items-center gap-2 text-slate-600 dark:text-slate-300">
+                                  <strong className="text-slate-800 dark:text-slate-100">{t.guardSummary}</strong>{' '}
+                                  {activeInspector.requireQaPass || activeInspector.requireDesignApproved ? (
+                                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-indigo-700 dark:text-indigo-300">
+                                      <ShieldCheck className="h-3.5 w-3.5" />
+                                      {[
+                                        activeInspector.requireQaPass ? t.guardQaPass : '',
+                                        activeInspector.requireDesignApproved ? t.guardDesignApproved : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                    </span>
+                                  ) : (
+                                    <span>{t.guardNone}</span>
+                                  )}
                                 </p>
                                 <p className="mt-1 font-mono text-[11px] text-slate-400">
                                   {t.stagePermission}
@@ -1515,6 +1716,7 @@ export default function ProjectToolsPage() {
             )}
 
             {activeTab === 'automations' && (
+              <>
               <div className="grid gap-5 lg:grid-cols-2">
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                   <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -1668,6 +1870,63 @@ export default function ProjectToolsPage() {
                   )}
                 </section>
               </div>
+              {/* Execution Logs Table */}
+              <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                  {t.logsTitle} ({data.automationLogs.length})
+                </h2>
+                {data.automationLogs.length === 0 ? (
+                  <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.logsEmpty}</p>
+                ) : (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 font-mono text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                          <th className="py-2 pr-3">Rule / Channel</th>
+                          <th className="py-2 pr-3">Trigger</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 pr-3">Detail</th>
+                          <th className="py-2 text-right">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {data.automationLogs.slice(0, 12).map((log) => (
+                          <tr key={String(log.id)}>
+                            <td className="py-2 pr-3 font-medium text-slate-900 dark:text-white">
+                              {String(log.rule_name || log.channel_type || '-')}
+                            </td>
+                            <td className="py-2 pr-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                              {String(log.trigger_type)} · {String(log.action_type)}
+                            </td>
+                            <td className="py-2 pr-3 font-mono text-[11px] font-semibold">
+                              <span
+                                className={
+                                  String(log.status) === 'success'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : String(log.status) === 'failed'
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : 'text-slate-500'
+                                }
+                              >
+                                {String(log.status)}
+                              </span>
+                            </td>
+                            <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">
+                              {String(log.detail || log.target_summary || '')}
+                            </td>
+                            <td className="py-2 text-right font-mono text-[11px] tabular-nums text-slate-400">
+                              {log.created_at
+                                ? new Date(String(log.created_at)).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')
+                                : ''}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+              </>
             )}
 
             {activeTab === 'notifications' && (
@@ -1916,240 +2175,487 @@ export default function ProjectToolsPage() {
               </div>
             )}
 
-            {activeTab === 'tokens' && data.permissions.design && (
-              <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.tokensCard}
-                  </h2>
-                  <form onSubmit={saveToken} className="mt-4 space-y-3">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {t.tokenKey}
-                      <input
-                        required
-                        value={tokenKey}
-                        onChange={(e) => setTokenKey(e.target.value)}
-                        placeholder="color.brand.primary"
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {t.category}
-                      <select
-                        value={tokenCategory}
-                        onChange={(e) => setTokenCategory(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      >
-                        <option value="color">{t.catColor}</option>
-                        <option value="typography">{t.catTypography}</option>
-                        <option value="spacing">{t.catSpacing}</option>
-                        <option value="component">{t.catComponent}</option>
-                        <option value="link">{t.catLink}</option>
-                      </select>
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {t.tokenValue}
-                      <div className="mt-1.5 flex items-center gap-2">
-                        {tokenCategory === 'color' && (
-                          <input
-                            type="color"
-                            aria-label="Color picker"
-                            value={/^#[0-9a-f]{6}$/i.test(tokenValue) ? tokenValue : '#635bff'}
-                            onChange={(e) => setTokenValue(e.target.value)}
-                            className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
-                          />
-                        )}
+            {activeTab === 'tokens' && data.permissions.design && (() => {
+              const liveContrast = tokenCategory === 'color' ? computeContrastInfo(tokenValue) : null;
+              return (
+                <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
+                  <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.tokensCard}
+                    </h2>
+                    <form onSubmit={saveToken} className="mt-4 space-y-3">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.tokenKey}
                         <input
                           required
-                          value={tokenValue}
-                          onChange={(e) => setTokenValue(e.target.value)}
-                          placeholder="#635bff"
-                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          value={tokenKey}
+                          onChange={(e) => setTokenKey(e.target.value)}
+                          placeholder="color.brand.primary"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
-                      </div>
-                    </label>
-                    {button(t.saveToken)}
-                  </form>
-                </section>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.category}
+                        <select
+                          value={tokenCategory}
+                          onChange={(e) => setTokenCategory(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="color">{t.catColor}</option>
+                          <option value="typography">{t.catTypography}</option>
+                          <option value="spacing">{t.catSpacing}</option>
+                          <option value="component">{t.catComponent}</option>
+                          <option value="link">{t.catLink}</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.tokenValue}
+                        <div className="mt-1.5 flex items-center gap-2">
+                          {tokenCategory === 'color' && (
+                            <input
+                              type="color"
+                              aria-label="Color picker"
+                              value={/^#[0-9a-f]{6}$/i.test(tokenValue) ? tokenValue : '#635bff'}
+                              onChange={(e) => setTokenValue(e.target.value)}
+                              className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+                            />
+                          )}
+                          <input
+                            required
+                            value={tokenValue}
+                            onChange={(e) => setTokenValue(e.target.value)}
+                            placeholder={tokenCategory === 'color' ? '#635bff' : tokenCategory === 'spacing' ? '16px' : '1.5rem / 600'}
+                            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      </label>
+                      {liveContrast && (
+                        <div
+                          className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs dark:border-slate-700"
+                          style={{ backgroundColor: liveContrast.hex, color: liveContrast.textColor }}
+                        >
+                          <span className="font-semibold">Aa · Preview Kontras</span>
+                          <span className="font-mono text-[11px] tabular-nums">
+                            {liveContrast.contrastRatio}:1 · {liveContrast.wcagAa ? 'WCAG AA' : 'Low Contrast'}
+                          </span>
+                        </div>
+                      )}
+                      {button(t.saveToken)}
+                    </form>
+                  </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.tokensCard} ({data.tokens.length})
-                  </h2>
-                  {data.tokens.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noTokens}</p>
-                  ) : (
-                    <ul className="mt-4 space-y-2">
-                      {data.tokens.map((token) => {
-                        const rawVal =
-                          typeof token.value === 'string'
-                            ? token.value
-                            : JSON.stringify(token.value);
-                        const isColor =
-                          String(token.category) === 'color' &&
-                          /^#[0-9a-f]{3,8}$/i.test(String(rawVal));
-                        return (
-                          <li
-                            key={String(token.token_key)}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                  <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        {t.tokenStudioTitle} ({data.tokens.length})
+                      </h2>
+                      {data.tokens.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void copyTokenExport('css')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                           >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              {isColor && (
-                                <span
-                                  className="h-5 w-5 shrink-0 rounded-md border border-slate-300 dark:border-slate-600"
-                                  style={{ backgroundColor: String(rawVal) }}
-                                />
-                              )}
-                              <span className="truncate font-mono font-semibold text-slate-900 dark:text-white">
-                                {String(token.token_key)}
-                              </span>
+                            <Copy className="h-3 w-3" />
+                            <span>{t.tokenCopyCss}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyTokenExport('tailwind')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>{t.tokenCopyTailwind}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyTokenExport('json')}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>{t.tokenCopyJson}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {data.tokens.length === 0 ? (
+                      <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noTokens}</p>
+                    ) : (
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        {data.tokens.map((token) => {
+                          const rawVal =
+                            typeof token.value === 'string'
+                              ? token.value
+                              : JSON.stringify(token.value);
+                          const contrast =
+                            String(token.category) === 'color' ? computeContrastInfo(String(rawVal)) : null;
+                          const isSpacing = String(token.category) === 'spacing';
+                          const pxMatch = /^(\d+(?:\.\d+)?)px$/i.exec(String(rawVal).trim());
+                          const spacingWidth = pxMatch ? Math.min(140, Math.max(8, Number(pxMatch[1]))) : 28;
+                          return (
+                            <div
+                              key={String(token.token_key)}
+                              className="overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-800 dark:bg-slate-900"
+                            >
+                              {contrast ? (
+                                <div
+                                  className="flex items-center justify-between px-3.5 py-4"
+                                  style={{ backgroundColor: contrast.hex, color: contrast.textColor }}
+                                >
+                                  <span className="font-display text-sm font-semibold">Aa</span>
+                                  <span className="font-mono text-[11px] tabular-nums">
+                                    {contrast.hex} · {contrast.contrastRatio}:1 ({contrast.wcagAa ? 'AA' : 'Check'})
+                                  </span>
+                                </div>
+                              ) : isSpacing ? (
+                                <div className="flex items-center gap-3 border-b border-slate-200 bg-white px-3.5 py-3 dark:border-slate-800 dark:bg-[#111827]">
+                                  <span
+                                    className="h-3 rounded bg-indigo-500"
+                                    style={{ width: `${spacingWidth}px` }}
+                                  />
+                                  <span className="font-mono text-[11px] text-slate-500">{rawVal}</span>
+                                </div>
+                              ) : String(token.category) === 'typography' ? (
+                                <div className="border-b border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-800 dark:bg-[#111827]">
+                                  <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                                    The quick brown fox · Specimen
+                                  </p>
+                                </div>
+                              ) : null}
+                              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                                <span className="truncate font-mono font-semibold text-slate-900 dark:text-white">
+                                  {String(token.token_key)}
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                  {String(token.category)} · {rawVal}
+                                </span>
+                              </div>
                             </div>
-                            <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">
-                              {String(token.category)} · {rawVal}
-                            </span>
-                          </li>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              );
+            })()}
+
+            {activeTab === 'annotations' && data.permissions.design && (() => {
+              const selectedLinkObj =
+                data.designLinks.find((l) => String(l.id) === annotationLink) || data.designLinks[0] || null;
+              const activeImageSrc = String(
+                selectedLinkObj?.frame_image_url || selectedLinkObj?.thumbnail_url || ''
+              ).trim();
+              const visibleAnnotations = data.annotations.filter((ann) => {
+                if (annotationLink && data.designLinks.length > 0 && String(ann.design_link_id) !== annotationLink) {
+                  return false;
+                }
+                if (annotationStatusFilter === 'open' && ann.resolved_at) return false;
+                if (annotationStatusFilter === 'resolved' && !ann.resolved_at) return false;
+                return true;
+              });
+
+              return (
+                <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+                  <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                          {t.annotationCard}
+                        </h2>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                          {t.annotationHint}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewDesignLinkForm((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{showNewDesignLinkForm ? t.annotationHideLinkBtn : t.annotationNewLinkBtn}</span>
+                      </button>
+                    </div>
+
+                    {showNewDesignLinkForm && (
+                      <form
+                        onSubmit={createDesignLinkQuick}
+                        className="mt-4 space-y-3 rounded-xl border border-indigo-200 bg-[#F8F9FB] p-4 dark:border-indigo-900/60 dark:bg-slate-900"
+                      >
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            {t.annotationItemSelect}
+                            <select
+                              required
+                              value={newLinkItemId}
+                              onChange={(e) => setNewLinkItemId(e.target.value)}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+                            >
+                              {data.items.map((item) => (
+                                <option key={String(item.id)} value={String(item.id)}>
+                                  {String(item.item_key)} · {String(item.title)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Judul Frame / Prototype
+                            <input
+                              required
+                              value={newLinkTitle}
+                              onChange={(e) => setNewLinkTitle(e.target.value)}
+                              placeholder={t.annotationLinkTitlePh}
+                              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+                            />
+                          </label>
+                        </div>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          URL Figma / Framer / Zeplin
+                          <input
+                            required
+                            type="url"
+                            value={newLinkUrl}
+                            onChange={(e) => setNewLinkUrl(e.target.value)}
+                            placeholder={t.annotationLinkUrlPh}
+                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
+                          />
+                        </label>
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            {t.annotationUploadLabel}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={(e) => handleFrameFileUpload(e.target.files?.[0])}
+                              className="text-xs text-slate-600 file:mr-2 file:rounded-md file:border file:border-slate-200 file:bg-white file:px-2.5 file:py-1 file:text-xs file:font-semibold dark:text-slate-300 dark:file:border-slate-700 dark:file:bg-slate-800"
+                            />
+                            {newLinkFrameImage && (
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                Mockup siap diunggah
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {button(t.annotationNewLinkBtn)}
+                      </form>
+                    )}
+
+                    {/* Interactive Frame / Mockup Canvas */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label={t.canvasLabel}
+                      onClick={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                        setAnnotationX(nx.toFixed(2));
+                        setAnnotationY(ny.toFixed(2));
+                      }}
+                      className="relative mt-4 flex h-72 w-full cursor-crosshair items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {activeImageSrc ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={activeImageSrc}
+                          alt={String(selectedLinkObj?.title || 'Frame mockup')}
+                          referrerPolicy="no-referrer"
+                          className="pointer-events-none h-full w-full object-contain"
+                        />
+                      ) : (
+                        <div className="pointer-events-none flex flex-col items-center justify-center px-6 text-center">
+                          <ImageIcon className="h-8 w-8 text-slate-300 dark:text-slate-600" />
+                          <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            {selectedLinkObj
+                              ? `${String(selectedLinkObj.title || 'Frame Desain')} · ${String(selectedLinkObj.provider || 'figma').toUpperCase()}`
+                              : t.annotationNoLinks}
+                          </p>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            Klik area kanvas ini untuk menempatkan pin X & Y, atau unggah gambar mockup saat membuat design link.
+                          </p>
+                        </div>
+                      )}
+                      <span className="pointer-events-none absolute left-3 top-2.5 rounded bg-slate-900/75 px-2 py-0.5 font-mono text-[11px] text-white">
+                        X {annotationX} · Y {annotationY}
+                      </span>
+                      {visibleAnnotations.map((ann, idx) => {
+                        const isSelected = selectedAnnotationId === String(ann.id);
+                        return (
+                          <button
+                            key={String(ann.id)}
+                            type="button"
+                            title={String(ann.body)}
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              setSelectedAnnotationId(String(ann.id));
+                            }}
+                            className={`absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white font-mono text-[10px] font-bold text-white shadow-md transition-transform ${
+                              isSelected
+                                ? 'scale-125 bg-indigo-600 ring-2 ring-indigo-300'
+                                : ann.resolved_at
+                                  ? 'bg-emerald-500'
+                                  : 'bg-slate-700 hover:scale-110'
+                            }`}
+                            style={{
+                              left: `${Number(ann.x) * 100}%`,
+                              top: `${Number(ann.y) * 100}%`,
+                            }}
+                          >
+                            {idx + 1}
+                          </button>
                         );
                       })}
-                    </ul>
-                  )}
-                </section>
-              </div>
-            )}
-
-            {activeTab === 'annotations' && data.permissions.design && (
-              <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.annotationCard}
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                    {t.annotationHint}
-                  </p>
-
-                  {/* Interactive 0-1 Visual Pin Canvas */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label={t.canvasLabel}
-                    onClick={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                      const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-                      setAnnotationX(nx.toFixed(2));
-                      setAnnotationY(ny.toFixed(2));
-                    }}
-                    className="relative mt-4 h-44 w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-700 dark:bg-slate-900"
-                  >
-                    <span className="pointer-events-none absolute left-3 top-2.5 font-mono text-[11px] text-slate-400">
-                      X {annotationX} · Y {annotationY}
-                    </span>
-                    {data.annotations.map((ann, idx) => (
                       <span
-                        key={String(ann.id)}
-                        title={String(ann.body)}
-                        className={`pointer-events-none absolute flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full font-mono text-[10px] font-bold text-white shadow-xs ${
-                          ann.resolved_at ? 'bg-emerald-500' : 'bg-slate-600'
-                        }`}
+                        className="pointer-events-none absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-indigo-600 text-[10px] font-bold text-white shadow-md"
                         style={{
-                          left: `${Number(ann.x) * 100}%`,
-                          top: `${Number(ann.y) * 100}%`,
+                          left: `${Math.max(0, Math.min(1, Number(annotationX) || 0.5)) * 100}%`,
+                          top: `${Math.max(0, Math.min(1, Number(annotationY) || 0.5)) * 100}%`,
                         }}
                       >
-                        {idx + 1}
+                        +
                       </span>
-                    ))}
-                    <span
-                      className="pointer-events-none absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-indigo-600 text-[10px] font-bold text-white shadow-md"
-                      style={{
-                        left: `${Math.max(0, Math.min(1, Number(annotationX) || 0.5)) * 100}%`,
-                        top: `${Math.max(0, Math.min(1, Number(annotationY) || 0.5)) * 100}%`,
-                      }}
-                    >
-                      +
-                    </span>
-                  </div>
-
-                  <form onSubmit={saveAnnotation} className="mt-4 space-y-3">
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {t.annotationLinkId}
-                        <input
-                          required
-                          value={annotationLink}
-                          onChange={(e) => setAnnotationLink(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                        />
-                      </label>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        {t.annotationItemId}
-                        <input
-                          required
-                          value={annotationItem}
-                          onChange={(e) => setAnnotationItem(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                        />
-                      </label>
                     </div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {t.annotationNote}
-                      <input
-                        required
-                        value={annotationBody}
-                        onChange={(e) => setAnnotationBody(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                      />
-                    </label>
-                    {button(t.addAnnotation)}
-                  </form>
-                </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.annotationCard} ({data.annotations.length})
-                  </h2>
-                  {data.annotations.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noAnnotations}</p>
-                  ) : (
-                    <ul className="mt-4 space-y-2.5">
-                      {data.annotations.map((annotation, idx) => (
-                        <li
-                          key={String(annotation.id)}
-                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                              #{idx + 1} · {String(annotation.item_key)} · (
-                              {String(annotation.x)}, {String(annotation.y)})
-                            </span>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void toggleAnnotationResolved(
-                                  String(annotation.id),
-                                  !annotation.resolved_at
-                                )
-                              }
-                              className={`text-[11px] font-semibold hover:underline ${
-                                annotation.resolved_at
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-indigo-600 dark:text-indigo-400'
+                    <form onSubmit={saveAnnotation} className="mt-4 space-y-3">
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.annotationLinkSelect}
+                          <select
+                            required
+                            value={annotationLink}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setAnnotationLink(nextId);
+                              const match = data.designLinks.find((l) => String(l.id) === nextId);
+                              if (match?.item_id) setAnnotationItem(String(match.item_id));
+                            }}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">-- Pilih Design Link --</option>
+                            {data.designLinks.map((link) => (
+                              <option key={String(link.id)} value={String(link.id)}>
+                                {String(link.title || link.url)} ({String(link.item_key || '')})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.annotationItemSelect}
+                          <select
+                            required
+                            value={annotationItem}
+                            onChange={(e) => setAnnotationItem(e.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">-- Pilih Item --</option>
+                            {data.items.map((item) => (
+                              <option key={String(item.id)} value={String(item.id)}>
+                                {String(item.item_key)} · {String(item.title)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.annotationCatLabel}
+                          <select
+                            value={annotationCategory}
+                            onChange={(e) => setAnnotationCategory(e.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            {Object.entries(t.annotationCats).map(([k, label]) => (
+                              <option key={k} value={k}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.annotationNote}
+                        <input
+                          required
+                          value={annotationBody}
+                          onChange={(e) => setAnnotationBody(e.target.value)}
+                          placeholder="mis. Jarak tombol CTA terlalu rapat 4px di viewport 375px"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      </label>
+                      {button(t.addAnnotation)}
+                    </form>
+                  </section>
+
+                  <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        {t.annotationCard} ({visibleAnnotations.length})
+                      </h2>
+                      <select
+                        value={annotationStatusFilter}
+                        onChange={(e) => setAnnotationStatusFilter(e.target.value as 'all' | 'open' | 'resolved')}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <option value="all">{t.annotationFilterAll}</option>
+                        <option value="open">{t.openText}</option>
+                        <option value="resolved">{t.resolvedText}</option>
+                      </select>
+                    </div>
+                    {visibleAnnotations.length === 0 ? (
+                      <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noAnnotations}</p>
+                    ) : (
+                      <ul className="mt-4 space-y-2.5">
+                        {visibleAnnotations.map((annotation, idx) => {
+                          const isSelected = selectedAnnotationId === String(annotation.id);
+                          const catKey = String(annotation.category || 'layout');
+                          return (
+                            <li
+                              key={String(annotation.id)}
+                              onClick={() => setSelectedAnnotationId(String(annotation.id))}
+                              className={`cursor-pointer rounded-xl border p-3.5 text-xs transition-colors ${
+                                isSelected
+                                  ? 'border-indigo-500 bg-indigo-50/40 dark:border-indigo-500 dark:bg-indigo-950/30'
+                                  : 'border-slate-200 bg-[#F8F9FB] hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900'
                               }`}
                             >
-                              {annotation.resolved_at ? t.reopenText : t.markResolved}
-                            </button>
-                          </div>
-                          <p className="mt-1 text-slate-700 dark:text-slate-300">{String(annotation.body)}</p>
-                          <p className="mt-1 font-mono text-[10px] text-slate-400">
-                            {annotation.resolved_at ? t.resolvedText : t.openText}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              </div>
-            )}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                  #{idx + 1} · {String(annotation.item_key)} · {catKey} · (
+                                  {Number(annotation.x).toFixed(2)}, {Number(annotation.y).toFixed(2)})
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    void toggleAnnotationResolved(
+                                      String(annotation.id),
+                                      !annotation.resolved_at
+                                    );
+                                  }}
+                                  className={`text-[11px] font-semibold hover:underline ${
+                                    annotation.resolved_at
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-indigo-600 dark:text-indigo-400'
+                                  }`}
+                                >
+                                  {annotation.resolved_at ? t.reopenText : t.markResolved}
+                                </button>
+                              </div>
+                              <p className="mt-1.5 text-slate-700 dark:text-slate-300">{String(annotation.body)}</p>
+                              <p className="mt-1 font-mono text-[10px] text-slate-400">
+                                {annotation.resolved_at ? t.resolvedText : t.openText}
+                                {annotation.design_url ? ` · ${String(annotation.design_title || annotation.design_provider)}` : ''}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

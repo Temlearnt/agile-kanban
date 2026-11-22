@@ -300,12 +300,16 @@ export async function POST(request: Request) {
         }
       }
 
+      const bodyFormat = clean(body.bodyFormat, 20).toLowerCase();
       const rawReqBody =
         method !== 'GET' && method !== 'DELETE' && typeof body.body === 'string' && body.body.trim()
           ? String(interpolateEnvVars(body.body, envVars)).slice(0, 50_000)
           : undefined;
       if (rawReqBody && !safeHeaders.has('content-type')) {
-        safeHeaders.set('content-type', 'application/json');
+        safeHeaders.set(
+          'content-type',
+          bodyFormat === 'form' ? 'application/x-www-form-urlencoded' : 'application/json'
+        );
       }
 
       const started = Date.now();

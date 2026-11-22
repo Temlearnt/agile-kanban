@@ -1,26 +1,30 @@
 'use client';
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
   BarChart3,
+  Bug,
   CalendarRange,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Download,
   ExternalLink,
   FileCheck2,
   Layers,
   Loader2,
   Plus,
+  Printer,
   RefreshCw,
   Rocket,
   ShieldAlert,
   Terminal,
   UsersRound,
+  X,
 } from 'lucide-react';
 import { QaApiTester } from '../../components/QaApiTester';
 import { QaCase, QaCaseGrid } from '../../components/QaCaseGrid';
@@ -52,6 +56,27 @@ type BoardSummaryCard = {
   createdAt: string;
 };
 
+type TestResultRow = {
+  id: string;
+  run_id: string;
+  run_key: string;
+  test_case_item_id: string;
+  case_key: string | null;
+  item_key: string;
+  result: string;
+  actual_result: string;
+  executed_at: string;
+};
+
+type ProjectItemOption = {
+  id: string;
+  item_key: string;
+  title: string;
+  type: string;
+  status: string;
+  legacy_card_id: string | null;
+};
+
 type OperationsData = {
   sprints: Row[];
   releases: Row[];
@@ -59,6 +84,8 @@ type OperationsData = {
   testPlans: Row[];
   testCases: Row[];
   testRuns: Row[];
+  testResults: TestResultRow[];
+  projectItems: ProjectItemOption[];
   findings: Row[];
   incidents: Row[];
   traceability: Row[];
@@ -86,6 +113,8 @@ const emptyData: OperationsData = {
   testPlans: [],
   testCases: [],
   testRuns: [],
+  testResults: [],
+  projectItems: [],
   findings: [],
   incidents: [],
   traceability: [],
@@ -448,6 +477,27 @@ export default function OperationsPage() {
   const [notice, setNotice] = useState('');
   const [acceptedRisk, setAcceptedRisk] = useState(false);
   const [resolveIncident, setResolveIncident] = useState(false);
+  const [rowActualNotes, setRowActualNotes] = useState<Record<string, string>>({});
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [bugModal, setBugModal] = useState<{
+    open: boolean;
+    cardId: string;
+    title: string;
+    severity: 'low' | 'medium' | 'high' | 'critical';
+    reproductionSteps: string;
+    expectedResult: string;
+    actualResult: string;
+    description: string;
+  }>({
+    open: false,
+    cardId: '',
+    title: '',
+    severity: 'high',
+    reproductionSteps: '',
+    expectedResult: '',
+    actualResult: '',
+    description: '',
+  });
   const [form, setForm] = useState({
     sprintName: '',
     sprintGoal: '',
@@ -800,14 +850,147 @@ export default function OperationsPage() {
     }
   };
 
-  const kpis = useMemo(() => {
-    const activeSprints = data.sprints.filter((s) => s.status === 'active').length;
-    const releasedCount = data.releases.filter((r) => r.status === 'released').length;
-    const totalRunItems = data.testRuns.reduce((sum, run) => sum + Number(run.total || 0), 0);
-    const totalRunPassed = data.testRuns.reduce((sum, run) => sum + Number(run.passed || 0), 0);
-    const passRate = totalRunItems > 0 ? Math.round((totalRunPassed / totalRunItems) * 100) : 0;
-    return { activeSprints, releasedCount, passRate };
-  }, [data]);
+  const quickExecuteTestCase = async (
+    runIdOrKey: string,
+    caseKey: string,
+    outcome: 'passed' | 'failed' | 'blocked' | 'skipped',
+    actualNote: string
+  ) => {
+    if (!runIdOrKey) {
+      setError(lang === 'id' ? 'Pilih atau mulai Test Run terlebih dahulu.' : 'Select or start a Test Run first.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await send({
+        kind: 'test_result',
+        runId: runIdOrKey,
+        testCaseKey: caseKey,
+        result: outcome,
+        actualResult: actualNote,
+      });
+      setNotice(`${caseKey}: ${outcome.toUpperCase()}`);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errSave);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openEscalateBugModal = (tc: Row, actualNote: string) => {
+    const ref = String(tc.requirement_ref || '').toLowerCase();
+    const matchedCard =
+      data.boardCards.find(
+        (c) =>
+          (ref && (c.title.toLowerCase().includes(ref) || c.epic.toLowerCase().includes(ref))) ||
+          c.title.toLowerCase().includes(String(tc.title || '').toLowerCase().slice(0, 12))
+      ) || data.boardCards[0];
+    const stepsText = Array.isArray(tc.steps)
+      ? (tc.steps as Array<{ action?: string; expected?: string }>)
+          .map((s, idx) => `${idx + 1}. ${s.action || ''}${s.expected ? ` -> ${s.expected}` : ''}`)
+          .join('\n')
+      : '';
+    const caseCode = String(tc.case_key || tc.item_key || 'TC');
+    setBugModal({
+      open: true,
+      cardId: matchedCard?.id || '',
+      title: `[QA Fail ${caseCode}] ${String(tc.title || 'Failed Test Case')}`,
+      severity: 'high',
+      reproductionSteps: stepsText || `Jalankan skenario uji ${caseCode}`,
+      expectedResult: String(tc.expected_result || ''),
+      actualResult: actualNote || 'Pengujian gagal saat eksekusi Test Run.',
+      description: `Dieskalasi otomatis dari hasil gagal Test Case ${caseCode}.`,
+    });
+  };
+
+  const submitBugEscalation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!bugModal.cardId) {
+      setError(lang === 'id' ? 'Pilih kartu board tujuan untuk mengaitkan bug ini.' : 'Select a target board card for this bug.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const fd = new FormData();
+      fd.append('project', project);
+      fd.append('cardId', bugModal.cardId);
+      fd.append('title', bugModal.title);
+      fd.append('severity', bugModal.severity);
+      fd.append('reproductionSteps', bugModal.reproductionSteps);
+      fd.append('expectedResult', bugModal.expectedResult);
+      fd.append('actualResult', bugModal.actualResult);
+      fd.append('description', bugModal.description);
+      const res = await fetch('/api/item-bugs', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await token()}` },
+        body: fd,
+      });
+      const out = await res.json();
+      if (!res.ok) throw new Error(out.error || t.errSave);
+      setBugModal((prev) => ({ ...prev, open: false }));
+      setNotice(lang === 'id' ? 'Bug berhasil dibuat dari test case gagal.' : 'Bug escalated from failed test case.');
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errSave);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const buildMarkdownReport = () => {
+    const activeSprint = data.sprints.find((s) => s.status === 'active') || data.sprints[0];
+    const activeProg = activeSprint ? sprintProgress(activeSprint) : null;
+    const latestRun = data.testRuns[0];
+    const lines = [
+      `# FlowBoard Executive Summary — ${project}`,
+      `Generated: ${new Date().toISOString().slice(0, 10)}`,
+      '',
+      '## 1. Sprint & Delivery',
+      activeSprint
+        ? `- Active/Latest Sprint: **${String(activeSprint.name)}** (${String(activeSprint.status)}) — ${activeProg?.percent ?? 0}% complete (${activeProg?.completed ?? 0}/${activeProg?.count ?? 0} items)`
+        : '- No sprint created yet.',
+      `- Total Board Cards: ${data.boardCards.length}`,
+      `- Traceability Links: ${data.traceability.length}`,
+      '',
+      '## 2. Quality Assurance & Bugs',
+      `- Total Test Cases: ${data.testCases.length}`,
+      `- Total Test Runs: ${data.testRuns.length} (Overall Pass Rate: ${kpis.passRate}%)`,
+      latestRun
+        ? `- Latest Run (${String(latestRun.run_key || latestRun.id)}): ${Number(latestRun.passed || 0)} passed / ${Number(latestRun.failed || 0)} failed / ${Number(latestRun.blocked || 0)} blocked`
+        : '- No test runs yet.',
+      `- Open Critical/High Bugs: ${data.openCriticalBugs}`,
+      '',
+      '## 3. Releases & Security',
+      `- Releases Planned/Shipped: ${data.releases.length} (${kpis.releasedCount} released)`,
+      `- Security Findings: ${data.findings.length}`,
+      `- Active Incidents: ${data.incidents.filter((i) => i.status !== 'resolved').length}`,
+      '',
+    ];
+    return lines.join('\n');
+  };
+
+  const downloadReportMd = () => {
+    const md = buildMarkdownReport();
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `flowboard-report-${project || 'project'}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const activeSprints = data.sprints.filter((s) => s.status === 'active').length;
+  const releasedCount = data.releases.filter((r) => r.status === 'released').length;
+  const totalRunItems = data.testRuns.reduce((sum, run) => sum + Number(run.total || 0), 0);
+  const totalRunPassed = data.testRuns.reduce((sum, run) => sum + Number(run.passed || 0), 0);
+  const passRate = totalRunItems > 0 ? Math.round((totalRunPassed / totalRunItems) * 100) : 0;
+  const kpis = { activeSprints, releasedCount, passRate };
 
   const field = (
     label: string,
@@ -888,6 +1071,15 @@ export default function OperationsPage() {
                 <span>{lang === 'id' ? 'Pindai SLA & Snapshot' : 'Run SLA Scan & Snapshot'}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowReportModal(true)}
+              disabled={loading || !project}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+            >
+              <Printer className="h-3.5 w-3.5 text-indigo-500" />
+              <span>{lang === 'id' ? 'Laporan Eksekutif' : 'Executive Report'}</span>
+            </button>
             <button
               type="button"
               onClick={() => void refresh(project)}
@@ -1165,10 +1357,29 @@ export default function OperationsPage() {
                           ))}
                         </select>
                       </label>
-                      {field(t.itemKey, form.sprintItemKey, (v) => updateForm('sprintItemKey', v), {
-                        required: true,
-                        placeholder: 'FB-123',
-                      })}
+                      {data.projectItems.length > 0 ? (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.itemKey}
+                          <select
+                            required
+                            value={form.sprintItemKey}
+                            onChange={(event) => updateForm('sprintItemKey', event.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">-- Pilih item --</option>
+                            {data.projectItems.map((item) => (
+                              <option key={item.id} value={item.item_key}>
+                                {item.item_key} · {item.title} ({item.status})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        field(t.itemKey, form.sprintItemKey, (v) => updateForm('sprintItemKey', v), {
+                          required: true,
+                          placeholder: 'FB-123',
+                        })
+                      )}
                       {submitButton(t.addBtn)}
                     </form>
                   )}
@@ -1440,6 +1651,147 @@ export default function OperationsPage() {
                     onRefresh={() => refresh(project)}
                   />
                 </div>
+
+                {/* Interactive Test Run Execution Matrix + Bug Escalation */}
+                {data.testRuns.length > 0 && data.testCases.length > 0 && (() => {
+                  const activeRunKey = form.runId || String(data.testRuns[0]?.run_key || data.testRuns[0]?.id || '');
+                  const runResultsByCaseId = new Map(
+                    data.testResults
+                      .filter((r) => r.run_key === activeRunKey || r.run_id === activeRunKey)
+                      .map((r) => [r.test_case_item_id, r])
+                  );
+                  return (
+                    <div className="lg:col-span-2">
+                      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                              {lang === 'id' ? 'Matriks Eksekusi Test Run (1-Klik Pass/Fail & Eskalasi Bug)' : 'Interactive Test Run Execution Matrix'}
+                            </h2>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                              {lang === 'id'
+                                ? 'Pilih Test Run aktif, tandai hasil setiap skenario langsung per baris, atau buat Bug ke papan Kanban jika gagal.'
+                                : 'Pick an active run, mark each scenario Pass/Fail inline, or escalate failures directly to a board bug.'}
+                            </p>
+                          </div>
+                          <select
+                            value={activeRunKey}
+                            onChange={(e) => updateForm('runId', e.target.value)}
+                            className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            {data.testRuns.map((run) => (
+                              <option key={String(run.id)} value={String(run.run_key || run.id)}>
+                                {String(run.run_key || run.id)} · {String(run.plan_title)} ({String(run.build_version || t.noVersion)})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="mt-4 overflow-x-auto">
+                          <table className="w-full min-w-[760px] text-left text-xs">
+                            <thead>
+                              <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                                <th className="py-2 pr-3 font-semibold">Case</th>
+                                <th className="py-2 pr-3 font-semibold">Scenario</th>
+                                <th className="py-2 pr-3 font-semibold">Status in {activeRunKey}</th>
+                                <th className="py-2 pr-3 font-semibold">Actual Result / Log</th>
+                                <th className="py-2 text-right font-semibold">Quick Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                              {data.testCases.map((tc) => {
+                                const caseId = String(tc.id || '');
+                                const caseKey = String(tc.case_key || tc.item_key || caseId);
+                                const existing = runResultsByCaseId.get(caseId);
+                                const noteVal = rowActualNotes[caseId] ?? existing?.actual_result ?? '';
+                                return (
+                                  <tr key={caseId}>
+                                    <td className="py-2.5 pr-3 font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                                      {caseKey}
+                                    </td>
+                                    <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-slate-100">
+                                      <p>{String(tc.title)}</p>
+                                      {tc.requirement_ref ? (
+                                        <p className="font-mono text-[10px] text-slate-400">Ref: {String(tc.requirement_ref)}</p>
+                                      ) : null}
+                                    </td>
+                                    <td className="py-2.5 pr-3 font-mono text-[11px] font-semibold uppercase">
+                                      <span
+                                        className={
+                                          existing?.result === 'passed'
+                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            : existing?.result === 'failed'
+                                              ? 'text-rose-600 dark:text-rose-400'
+                                              : existing?.result === 'blocked'
+                                                ? 'text-amber-600 dark:text-amber-400'
+                                                : 'text-slate-400'
+                                        }
+                                      >
+                                        {existing?.result || 'pending'}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 pr-3">
+                                      <input
+                                        value={noteVal}
+                                        onChange={(e) =>
+                                          setRowActualNotes((prev) => ({ ...prev, [caseId]: e.target.value }))
+                                        }
+                                        placeholder={lang === 'id' ? 'Catatan aktual…' : 'Actual result…'}
+                                        className="w-full min-w-[160px] rounded-md border border-slate-200 bg-[#F8F9FB] px-2 py-1 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                      />
+                                    </td>
+                                    <td className="py-2.5 text-right">
+                                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                                        {data.permissions.qaExecute && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              disabled={saving}
+                                              onClick={() => void quickExecuteTestCase(activeRunKey, caseKey, 'passed', noteVal)}
+                                              className="rounded border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                            >
+                                              Pass
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={saving}
+                                              onClick={() => void quickExecuteTestCase(activeRunKey, caseKey, 'failed', noteVal)}
+                                              className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                                            >
+                                              Fail
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={saving}
+                                              onClick={() => void quickExecuteTestCase(activeRunKey, caseKey, 'blocked', noteVal)}
+                                              className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                                            >
+                                              Block
+                                            </button>
+                                          </>
+                                        )}
+                                        {existing?.result === 'failed' && data.boardCards.length > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => openEscalateBugModal(tc, noteVal)}
+                                            className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-300"
+                                          >
+                                            <Bug className="h-3 w-3" />
+                                            <span>{lang === 'id' ? 'Buat Bug' : 'Create Bug'}</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+                    </div>
+                  );
+                })()}
 
                 {card(
                   t.runHistory,
@@ -1805,11 +2157,30 @@ export default function OperationsPage() {
                           ))}
                         </select>
                       </label>
-                      {field(
-                        t.itemKey,
-                        form.releaseItemKey,
-                        (v) => updateForm('releaseItemKey', v),
-                        { required: true, placeholder: 'FB-123' }
+                      {data.projectItems.length > 0 ? (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.itemKey}
+                          <select
+                            required
+                            value={form.releaseItemKey}
+                            onChange={(event) => updateForm('releaseItemKey', event.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            <option value="">-- Pilih item --</option>
+                            {data.projectItems.map((item) => (
+                              <option key={item.id} value={item.item_key}>
+                                {item.item_key} · {item.title} ({item.status})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        field(
+                          t.itemKey,
+                          form.releaseItemKey,
+                          (v) => updateForm('releaseItemKey', v),
+                          { required: true, placeholder: 'FB-123' }
+                        )
                       )}
                       {submitButton(t.addBtn)}
                     </form>
@@ -2060,8 +2431,26 @@ export default function OperationsPage() {
                   card(
                     t.updateIncident,
                     <form onSubmit={updateIncident} className="mt-4 space-y-3">
-                      {field(t.incidentKey, form.incidentKey, (v) =>
-                        updateForm('incidentKey', v), { required: true, placeholder: 'FB-123' }
+                      {data.incidents.length > 0 ? (
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {t.incidentKey}
+                          <select
+                            required
+                            value={form.incidentKey || String(data.incidents[0]?.item_key || '')}
+                            onChange={(event) => updateForm('incidentKey', event.target.value)}
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          >
+                            {data.incidents.map((inc) => (
+                              <option key={String(inc.item_key)} value={String(inc.item_key)}>
+                                {String(inc.item_key)} · {String(inc.title)} ({String(inc.status)})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        field(t.incidentKey, form.incidentKey, (v) =>
+                          updateForm('incidentKey', v), { required: true, placeholder: 'FB-123' }
+                        )
                       )}
                       <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.severity}
@@ -2197,6 +2586,148 @@ export default function OperationsPage() {
           </div>
         )}
       </section>
+
+      {/* Bug Escalation Modal */}
+      {bugModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                <Bug className="h-4 w-4 text-rose-600" />
+                <span>{lang === 'id' ? 'Eskalasi Bug dari Test Case Gagal' : 'Escalate Bug from Failed Test Case'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setBugModal((p) => ({ ...p, open: false }))}
+                className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={submitBugEscalation} className="mt-4 space-y-3">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {lang === 'id' ? 'Kaitkan ke Kartu Kanban' : 'Target Board Card'}
+                <select
+                  required
+                  value={bugModal.cardId}
+                  onChange={(e) => setBugModal((p) => ({ ...p, cardId: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  {data.boardCards.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title} ({c.columnName})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-semibold text-slate-700 sm:col-span-2 dark:text-slate-300">
+                  {lang === 'id' ? 'Judul Bug' : 'Bug Title'}
+                  <input
+                    required
+                    value={bugModal.title}
+                    onChange={(e) => setBugModal((p) => ({ ...p, title: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Severity
+                  <select
+                    value={bugModal.severity}
+                    onChange={(e) => setBugModal((p) => ({ ...p, severity: e.target.value as 'low' | 'medium' | 'high' | 'critical' }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {lang === 'id' ? 'Langkah Reproduksi' : 'Reproduction Steps'}
+                <textarea
+                  rows={3}
+                  value={bugModal.reproductionSteps}
+                  onChange={(e) => setBugModal((p) => ({ ...p, reproductionSteps: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Expected Result
+                  <textarea
+                    rows={2}
+                    value={bugModal.expectedResult}
+                    onChange={(e) => setBugModal((p) => ({ ...p, expectedResult: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Actual Result
+                  <textarea
+                    rows={2}
+                    value={bugModal.actualResult}
+                    onChange={(e) => setBugModal((p) => ({ ...p, actualResult: e.target.value }))}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setBugModal((p) => ({ ...p, open: false }))}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  {lang === 'id' ? 'Batal' : 'Cancel'}
+                </button>
+                {submitButton(lang === 'id' ? 'Simpan & Eskalasi Bug' : 'Create Bug')}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Executive Sprint & Release Report Modal */}
+      {showReportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                {lang === 'id' ? 'Laporan Eksekutif Sprint, QA & Rilis' : 'Executive Sprint, QA & Release Report'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowReportModal(false)}
+                className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <pre className="mt-4 max-h-96 overflow-auto rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 font-mono text-xs leading-relaxed text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
+              {buildMarkdownReport()}
+            </pre>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={downloadReportMd}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Download .md</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>{lang === 'id' ? 'Cetak / Simpan PDF' : 'Print / Save PDF'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

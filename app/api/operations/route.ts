@@ -82,14 +82,53 @@ export async function GET(request: Request) {
     const traceItemIds = traceability.flatMap((link) => [String(link.source_id), String(link.target_id)]);
     const visible = new Set(await visibleItemIds(result.auth, project, [...new Set([...sprintItems, ...testCases.map((item) => String(item.id)), ...findings.map((item) => String(item.id)), ...incidents.map((item) => String(item.id)), ...traceItemIds])]));
     const safeSprints = sprints.map((sprint) => ({ ...sprint, items: (Array.isArray(sprint.items) ? sprint.items : []).filter((item: { id: string }) => visible.has(item.id)) }));
-    const [projSnapshotRow, openCriticalBugs, sprintSnapshots] = await Promise.all([
+    const [projSnapshotRow, openCriticalBugs, sprintSnapshots, rawProjectItems, rawTestResults] = await Promise.all([
       sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`.catch(() => []),
       sql`SELECT count(*)::int AS cnt FROM flowboard_item_bugs WHERE project_key = ${project} AND status IN ('open','reopened') AND severity IN ('critical','high')`.catch(() => [{ cnt: 0 }]),
       sql`SELECT sprint_id, snapshot_date, total_points, completed_points, open_cards, in_progress_cards, done_cards
           FROM flowboard_sprint_snapshots
           WHERE project_key = ${project}
           ORDER BY snapshot_date ASC LIMIT 60`.catch(() => []),
+      sql`SELECT id, item_key, title, type, status, legacy_card_id
+          FROM flowboard_items
+          WHERE project_key = ${project} AND type <> 'test_case' AND deleted_at IS NULL
+          ORDER BY created_at DESC LIMIT 200`.catch(() => []),
+      sql`SELECT r.id, r.run_id, tr.run_key, r.test_case_item_id, item.case_key, item.item_key, r.result, r.actual_result, r.executed_at
+          FROM flowboard_test_results r
+          JOIN flowboard_test_runs tr ON tr.id = r.run_id
+          JOIN flowboard_items item ON item.id = r.test_case_item_id
+          WHERE tr.project_key = ${project} AND item.deleted_at IS NULL
+          ORDER BY r.executed_at DESC LIMIT 500`.catch(() => []),
     ]);
+    const extraVisible = new Set(
+      await visibleItemIds(result.auth, project, [
+        ...rawProjectItems.map((i) => String(i.id)),
+        ...rawTestResults.map((r) => String(r.test_case_item_id)),
+      ])
+    );
+    const projectItems = rawProjectItems
+      .filter((i) => extraVisible.has(String(i.id)))
+      .map((i) => ({
+        id: String(i.id),
+        item_key: String(i.item_key),
+        title: String(i.title),
+        type: String(i.type),
+        status: String(i.status),
+        legacy_card_id: i.legacy_card_id ? String(i.legacy_card_id) : null,
+      }));
+    const testResults = rawTestResults
+      .filter((r) => extraVisible.has(String(r.test_case_item_id)))
+      .map((r) => ({
+        id: String(r.id),
+        run_id: String(r.run_id),
+        run_key: String(r.run_key),
+        test_case_item_id: String(r.test_case_item_id),
+        case_key: r.case_key ? String(r.case_key) : null,
+        item_key: String(r.item_key),
+        result: String(r.result),
+        actual_result: String(r.actual_result || ''),
+        executed_at: String(r.executed_at || ''),
+      }));
     const rawBoard = (projSnapshotRow[0]?.data as { cards?: unknown[]; columns?: unknown[] }) || {};
     const rawCards = Array.isArray(rawBoard.cards) ? (rawBoard.cards as Array<Record<string, unknown>>) : [];
     const rawCols = Array.isArray(rawBoard.columns) ? (rawBoard.columns as Array<Record<string, unknown>>) : [];
@@ -115,6 +154,8 @@ export async function GET(request: Request) {
 
     return json({
       sprints: safeSprints, releases, environments, testPlans, testRuns,
+      testResults,
+      projectItems,
       sprintSnapshots,
       boardCards,
       openCriticalBugs: Number(openCriticalBugs[0]?.cnt || 0),
@@ -162,22 +203,24 @@ export async function POST(request: Request) {
     }
     if (kind === 'sprint_item') {
       const sprintId = text(body.sprintId, 80);
-      const itemKey = text(body.itemKey, 32).toUpperCase();
-      const [sprint] = await sql`SELECT id FROM flowboard_sprints WHERE id = ${sprintId} AND project_key = ${project}`;
-      const [item] = await sql`SELECT id, visibility FROM flowboard_items WHERE project_key = ${project} AND item_key = ${itemKey} AND deleted_at IS NULL`;
+      const rawItemKey = text(body.itemKey, 80);
+      const itemKey = rawItemKey.toUpperCase();
+      const [sprint] = await sql`SELECT id FROM flowboard_sprints WHERE id::text = ${sprintId} AND project_key = ${project}`;
+      const [item] = await sql`SELECT id, visibility FROM flowboard_items WHERE project_key = ${project} AND (item_key = ${itemKey} OR id::text = ${rawItemKey}) AND deleted_at IS NULL LIMIT 1`;
       if (!sprint || !item) return json({ error: 'Sprint atau item tidak ditemukan.' }, 404);
       if (!await can(result.auth, project, 'sprint.manage') || !await can(result.auth, project, 'item.edit', String(item.id))) return json({ error: 'Anda tidak berhak menambahkan item ke sprint.' }, 403);
-      await sql`INSERT INTO flowboard_sprint_items (sprint_id, item_id, added_by) VALUES (${sprintId}, ${item.id}, ${result.auth.userId}) ON CONFLICT DO NOTHING`;
+      await sql`INSERT INTO flowboard_sprint_items (sprint_id, item_id, added_by) VALUES (${sprint.id}, ${item.id}, ${result.auth.userId}) ON CONFLICT DO NOTHING`;
       return json({ ok: true });
     }
     if (kind === 'release_item') {
       const releaseId = text(body.releaseId, 80);
-      const itemKey = text(body.itemKey, 32).toUpperCase();
-      const [release] = await sql`SELECT id FROM flowboard_releases WHERE id = ${releaseId} AND project_key = ${project}`;
-      const [item] = await sql`SELECT id FROM flowboard_items WHERE project_key = ${project} AND item_key = ${itemKey} AND deleted_at IS NULL`;
+      const rawItemKey = text(body.itemKey, 80);
+      const itemKey = rawItemKey.toUpperCase();
+      const [release] = await sql`SELECT id FROM flowboard_releases WHERE id::text = ${releaseId} AND project_key = ${project}`;
+      const [item] = await sql`SELECT id FROM flowboard_items WHERE project_key = ${project} AND (item_key = ${itemKey} OR id::text = ${rawItemKey}) AND deleted_at IS NULL LIMIT 1`;
       if (!release || !item) return json({ error: 'Rilis atau item tidak ditemukan.' }, 404);
       if (!await can(result.auth, project, 'release.manage') || !await can(result.auth, project, 'item.edit', String(item.id))) return json({ error: 'Anda tidak berhak menambahkan item ke rilis.' }, 403);
-      await sql`INSERT INTO flowboard_release_items (release_id, item_id) VALUES (${releaseId}, ${item.id}) ON CONFLICT DO NOTHING`;
+      await sql`INSERT INTO flowboard_release_items (release_id, item_id) VALUES (${release.id}, ${item.id}) ON CONFLICT DO NOTHING`;
       return json({ ok: true });
     }
     if (kind === 'release') {
@@ -291,14 +334,15 @@ export async function POST(request: Request) {
     if (kind === 'test_result') {
       if (!await can(result.auth, project, 'qa.execute')) return json({ error: 'Anda tidak berhak mencatat hasil test.' }, 403);
       const runId = text(body.runId, 80);
-      const itemKey = text(body.testCaseKey, 32).toUpperCase();
+      const rawKey = text(body.testCaseKey, 80);
+      const itemKey = rawKey.toUpperCase();
       const outcome = ['passed','failed','blocked','skipped'].includes(String(body.result)) ? String(body.result) : '';
-      const [run] = await sql`SELECT run.id FROM flowboard_test_runs run WHERE run.project_key = ${project} AND (run.id = ${runId} OR run.run_key = ${runId}) LIMIT 1`;
-      const [testCase] = await sql`SELECT id, type, visibility FROM flowboard_items WHERE project_key = ${project} AND (item_key = ${itemKey} OR case_key = ${itemKey}) AND deleted_at IS NULL`;
+      const [run] = await sql`SELECT run.id FROM flowboard_test_runs run WHERE run.project_key = ${project} AND (run.id::text = ${runId} OR run.run_key = ${runId}) LIMIT 1`;
+      const [testCase] = await sql`SELECT id, type, visibility FROM flowboard_items WHERE project_key = ${project} AND (item_key = ${itemKey} OR case_key = ${itemKey} OR id::text = ${rawKey}) AND deleted_at IS NULL LIMIT 1`;
       if (!run || testCase?.type !== 'test_case' || !outcome) return json({ error: 'Run, test case, atau hasil tidak valid.' }, 400);
       const viewPermission = testCase.visibility === 'confidential' ? 'item.view_confidential' : testCase.visibility === 'shared' ? 'item.view_shared' : 'item.view_internal';
       if (!await can(result.auth, project, viewPermission, String(testCase.id))) return json({ error: 'Anda tidak berhak melihat test case ini.' }, 404);
-      const [saved] = await sql`INSERT INTO flowboard_test_results (id, run_id, test_case_item_id, result, actual_result, executed_by) VALUES (${uuid()}, ${runId}, ${testCase.id}, ${outcome}, ${text(body.actualResult, 5000)}, ${result.auth.userId}) ON CONFLICT (run_id, test_case_item_id) DO UPDATE SET result = EXCLUDED.result, actual_result = EXCLUDED.actual_result, executed_by = EXCLUDED.executed_by, executed_at = now() RETURNING *`;
+      const [saved] = await sql`INSERT INTO flowboard_test_results (id, run_id, test_case_item_id, result, actual_result, executed_by) VALUES (${uuid()}, ${run.id}, ${testCase.id}, ${outcome}, ${text(body.actualResult, 5000)}, ${result.auth.userId}) ON CONFLICT (run_id, test_case_item_id) DO UPDATE SET result = EXCLUDED.result, actual_result = EXCLUDED.actual_result, executed_by = EXCLUDED.executed_by, executed_at = now() RETURNING *`;
       if (outcome === 'failed') {
         void runProjectAutomations({
           projectKey: project,

@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.run.app", "*.asia-southeast1.run.app", "localhost:3000"],
   turbopack: {
     rules: {
-      "*.css": {
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
