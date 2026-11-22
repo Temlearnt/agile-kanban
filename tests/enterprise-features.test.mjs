@@ -6,6 +6,12 @@ import {
   resolveAndValidatePublicUrl,
   validatePublicUrlSyntax,
 } from '../lib/ssrf-guard.mjs';
+import {
+  extractJsonPathValue,
+  interpolateEnvVars,
+  parseCurlCommand,
+  parsePostmanOrOpenApi,
+} from '../lib/api-test-utils.mjs';
 
 test('isPrivateOrReservedIp blocks loopback, private, CGNAT, link-local, and metadata IPs', () => {
   const blocked = [
@@ -99,4 +105,74 @@ test('evaluateApiAssertions verifies HTTP status, latency, substring, and nested
   });
   assert.equal(failing.passed, false);
   assert.equal(failing.results.every((r) => !r.passed), true);
+});
+
+test('interpolateEnvVars substitutes variables recursively while preserving unmatched placeholders', () => {
+  const vars = { baseUrl: 'https://api.example.com', token: 'secret-123' };
+  const resolved = interpolateEnvVars(
+    {
+      url: '{{baseUrl}}/v1/users/{{missingVar}}',
+      headers: { Authorization: 'Bearer {{token}}' },
+      tags: ['{{token}}', 'static'],
+    },
+    vars
+  );
+  assert.equal(resolved.url, 'https://api.example.com/v1/users/{{missingVar}}');
+  assert.equal(resolved.headers.Authorization, 'Bearer secret-123');
+  assert.deepEqual(resolved.tags, ['secret-123', 'static']);
+});
+
+test('extractJsonPathValue resolves nested objects and array indices', () => {
+  const payload = JSON.stringify({ data: { items: [{ id: 'item-0', status: 'pass' }, { id: 'item-1', status: 'fail' }] } });
+  assert.deepEqual(extractJsonPathValue(payload, 'data.items.1.id'), { found: true, value: 'item-1' });
+  assert.deepEqual(extractJsonPathValue(payload, 'data.items.5.id'), { found: false, value: undefined });
+  assert.deepEqual(extractJsonPathValue('not-json', 'data.id'), { found: false, value: undefined });
+});
+
+test('parseCurlCommand extracts method, URL, headers, and JSON body', () => {
+  const parsed = parseCurlCommand(
+    `curl -X POST "https://api.example.com/v1/orders" -H "Authorization: Bearer tok_abc" -H "Content-Type: application/json" -d '{"amount":42}'`
+  );
+  assert.equal(parsed.method, 'POST');
+  assert.equal(parsed.url, 'https://api.example.com/v1/orders');
+  assert.equal(parsed.headers.Authorization, 'Bearer tok_abc');
+  assert.equal(parsed.headers['Content-Type'], 'application/json');
+  assert.equal(parsed.body, '{"amount":42}');
+});
+
+test('parsePostmanOrOpenApi imports both Postman v2.1 collections and OpenAPI 3 specs', () => {
+  const postmanEndpoints = parsePostmanOrOpenApi({
+    info: { name: 'Billing Suite' },
+    item: [
+      {
+        name: 'Auth Folder',
+        item: [
+          {
+            name: 'Get Profile',
+            request: {
+              method: 'GET',
+              url: { raw: '{{baseUrl}}/me' },
+              header: [{ key: 'Accept', value: 'application/json' }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(postmanEndpoints.length, 1);
+  assert.equal(postmanEndpoints[0].folder, 'Auth Folder');
+  assert.equal(postmanEndpoints[0].url, '{{baseUrl}}/me');
+
+  const openapiEndpoints = parsePostmanOrOpenApi({
+    openapi: '3.0.3',
+    servers: [{ url: 'https://api.example.com/' }],
+    paths: {
+      '/health': {
+        get: { tags: ['System'], summary: 'Health check' },
+      },
+    },
+  });
+  assert.equal(openapiEndpoints.length, 1);
+  assert.equal(openapiEndpoints[0].folder, 'System');
+  assert.equal(openapiEndpoints[0].url, 'https://api.example.com/health');
 });

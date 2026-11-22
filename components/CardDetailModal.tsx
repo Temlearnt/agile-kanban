@@ -34,6 +34,9 @@ import {
   Download,
   GitBranch,
   AtSign,
+  Copy,
+  Check,
+  FileText,
 } from 'lucide-react';
 
 interface CardDetailModalProps {
@@ -65,6 +68,7 @@ interface CardDetailModalProps {
   onUpdateDesignLink: (linkId: string, reviewStatus: DesignLink['review_status']) => Promise<void>;
   onDeleteDesignLink: (linkId: string) => Promise<void>;
   attachments?: ItemAttachment[];
+  objectStorageEnabled?: boolean;
   onUploadAttachment?: (cardId: string, file: File) => Promise<void>;
   onDeleteAttachment?: (attachmentId: string) => Promise<void>;
   mentionCandidates?: string[];
@@ -206,6 +210,7 @@ const COPY: Record<
     attachments: {
       title: string;
       subtitle: string;
+      subtitleS3: string;
       pickBtn: string;
       uploading: string;
       empty: string;
@@ -214,6 +219,9 @@ const COPY: Record<
       uploadErr: string;
       deleteErr: string;
     };
+    copyBranch: string;
+    copyEmbed: string;
+    copied: string;
     mentionHint: string;
     codeHint: string;
   }
@@ -349,6 +357,7 @@ const COPY: Record<
     attachments: {
       title: 'Lampiran File & Spesifikasi',
       subtitle: 'Unggah PDF, TXT, PNG, JPG, atau WEBP (maks. 3 MB).',
+      subtitleS3: 'Object Storage S3/R2 aktif: PDF, TXT, gambar, atau video MP4/WEBM (maks. 25 MB).',
       pickBtn: 'Unggah File',
       uploading: 'Mengunggah...',
       empty: 'Belum ada file lampiran pada kartu ini.',
@@ -357,6 +366,9 @@ const COPY: Record<
       uploadErr: 'Gagal mengunggah lampiran.',
       deleteErr: 'Gagal menghapus lampiran.',
     },
+    copyBranch: 'Salin Branch Git',
+    copyEmbed: 'Salin Embed Dokumen',
+    copied: 'Tersalin!',
     mentionHint: 'Mention cepat:',
     codeHint: 'Gunakan ```kode``` atau @username di komentar',
   },
@@ -491,6 +503,7 @@ const COPY: Record<
     attachments: {
       title: 'File Attachments & Specs',
       subtitle: 'Upload PDF, TXT, PNG, JPG, or WEBP (max 3 MB).',
+      subtitleS3: 'S3/R2 Object Storage active: PDF, TXT, images, or MP4/WEBM video (max 25 MB).',
       pickBtn: 'Upload File',
       uploading: 'Uploading...',
       empty: 'No attachments uploaded to this card yet.',
@@ -499,6 +512,9 @@ const COPY: Record<
       uploadErr: 'Failed to upload attachment.',
       deleteErr: 'Failed to delete attachment.',
     },
+    copyBranch: 'Copy Git Branch',
+    copyEmbed: 'Copy Doc Embed Tag',
+    copied: 'Copied!',
     mentionHint: 'Quick mention:',
     codeHint: 'Supports ```code``` blocks and @username mentions',
   },
@@ -584,6 +600,7 @@ function CardDetailModalContent({
   onUpdateDesignLink,
   onDeleteDesignLink,
   attachments = [],
+  objectStorageEnabled = false,
   onUploadAttachment,
   onDeleteAttachment,
   mentionCandidates = [],
@@ -621,6 +638,7 @@ function CardDetailModalContent({
   const [planningSaved, setPlanningSaved] = useState(false);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [copiedKey, setCopiedKey] = useState<'branch' | 'embed' | ''>('');
 
   if (!card) return null;
 
@@ -804,6 +822,62 @@ function CardDetailModalContent({
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const slug =
+                    (card.title || card.id)
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-')
+                      .replace(/^-+|-+$/g, '')
+                      .slice(0, 40) || card.id;
+                  void navigator.clipboard.writeText(`feat/${slug}`);
+                  setCopiedKey('branch');
+                  window.setTimeout(() => setCopiedKey(''), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-medium text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-indigo-400"
+              >
+                {copiedKey === 'branch' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <GitBranch className="h-3.5 w-3.5 text-indigo-500" />
+                )}
+                <span>
+                  {copiedKey === 'branch'
+                    ? lang === 'id'
+                      ? 'Branch disalin'
+                      : 'Branch copied'
+                    : lang === 'id'
+                    ? 'Salin Git Branch'
+                    : 'Copy Git Branch'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(`[[CARD:${card.id}]]`);
+                  setCopiedKey('embed');
+                  window.setTimeout(() => setCopiedKey(''), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-medium text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-indigo-400"
+              >
+                {copiedKey === 'embed' ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-slate-400" />
+                )}
+                <FileText className="h-3 w-3 text-slate-400" />
+                <span>
+                  {copiedKey === 'embed'
+                    ? lang === 'id'
+                      ? 'Tag disalin'
+                      : 'Embed copied'
+                    : `[[CARD:${card.id.slice(0, 8)}…]]`}
+                </span>
+              </button>
+            </div>
+
             <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-3 text-xs dark:border-slate-800">
               <span>
                 <strong className="block font-semibold text-slate-800 dark:text-slate-100">{copy.visibilityTitle}</strong>
@@ -921,6 +995,26 @@ function CardDetailModalContent({
                     </button>
                   )}
                 </div>
+                {Number(estHoursInput) > 0 && (
+                  <div className="mt-2.5">
+                    <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <span>Effort: {Number(loggedHoursInput) || 0}h / {Number(estHoursInput)}h</span>
+                      <span>{Math.min(100, Math.round(((Number(loggedHoursInput) || 0) / Number(estHoursInput)) * 100))}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className={`h-full rounded-full ${
+                          (Number(loggedHoursInput) || 0) > Number(estHoursInput)
+                            ? 'bg-rose-500'
+                            : 'bg-indigo-600 dark:bg-indigo-500'
+                        }`}
+                        style={{
+                          width: `${Math.min(100, Math.round(((Number(loggedHoursInput) || 0) / Number(estHoursInput)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </section>
             )}
 
@@ -1265,7 +1359,9 @@ function CardDetailModalContent({
                       <Paperclip className="h-4 w-4 text-indigo-600" />
                       {copy.attachments.title} (<span className="font-mono tabular-nums">{attachments.length}</span>)
                     </h4>
-                    <p className="mt-0.5 text-xs text-slate-500">{copy.attachments.subtitle}</p>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      {objectStorageEnabled ? copy.attachments.subtitleS3 : copy.attachments.subtitle}
+                    </p>
                   </div>
                   {canEdit && (
                     <label className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400">
@@ -1273,7 +1369,11 @@ function CardDetailModalContent({
                       <input
                         type="file"
                         disabled={attachmentBusy}
-                        accept="image/png,image/jpeg,image/webp,application/pdf,text/plain"
+                        accept={
+                          objectStorageEnabled
+                            ? 'image/png,image/jpeg,image/webp,application/pdf,text/plain,video/mp4,video/webm'
+                            : 'image/png,image/jpeg,image/webp,application/pdf,text/plain'
+                        }
                         className="sr-only"
                         onChange={(e) => {
                           const f = e.target.files?.[0];

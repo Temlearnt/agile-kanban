@@ -47,16 +47,105 @@ export async function GET(request: Request) {
   }
 }
 
+function buildTemplateBoard(template: string) {
+  const now = new Date().toISOString();
+  const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+
+  const defaultCols = [
+    { id: 'backlog', name: 'Backlog', wipLimit: null, color: '#64748B', description: 'Daftar kebutuhan & ide masuk' },
+    { id: 'todo', name: 'To Do', wipLimit: 6, color: '#0284C7', description: 'Siap dikerjakan di sprint aktif' },
+    { id: 'in_progress', name: 'In Progress', wipLimit: 4, color: '#D97706', description: 'Sedang dikerjakan oleh tim' },
+    { id: 'review', name: 'Review & QA', wipLimit: 4, color: '#7C3AED', description: 'Code review dan verifikasi QA' },
+    { id: 'done', name: 'Done', wipLimit: null, color: '#10B981', description: 'Selesai dan tervalidasi' },
+  ];
+
+  const card = (
+    columnId: string,
+    title: string,
+    description: string,
+    epic: string,
+    priority: 'low' | 'medium' | 'high',
+    dueOffset: number,
+    estHours: number
+  ) => ({
+    id: randomUUID(),
+    columnId,
+    title,
+    description,
+    epic,
+    priority,
+    assignee: { name: 'Unassigned', initials: 'FB' },
+    startDate: inDays(0),
+    dueDate: inDays(dueOffset),
+    estimatedHours: estHours,
+    loggedHours: 0,
+    blockedBy: [],
+    checklist: [],
+    createdAt: now,
+    updatedAt: now,
+    visibility: 'internal',
+  });
+
+  if (template === 'scrum_software') {
+    return {
+      columns: defaultCols,
+      cards: [
+        card('todo', 'Rancang spesifikasi API autentikasi & sesi', 'Definisikan kontrak JSON, kode status, dan token refresh.', 'Core Auth', 'high', 3, 6),
+        card('in_progress', 'Implementasi UI dashboard metrik utama', 'Pastikan responsive layout dan dukungan light/dark mode.', 'Frontend UI', 'medium', 5, 8),
+        card('review', 'Tinjau PR integrasi webhook GitHub', 'Cek validasi signature HMAC dan pemetaan key item.', 'DevOps', 'high', 2, 3),
+        card('backlog', 'Siapkan skenario uji regresi sebelum rilis v1.0', 'Lengkapi test case smoke untuk alur kritikal pengguna.', 'QA Release', 'medium', 7, 4),
+      ],
+    };
+  }
+
+  if (template === 'qa_regression') {
+    return {
+      columns: [
+        { id: 'triage', name: 'Triage & Spec', wipLimit: null, color: '#64748B', description: 'Analisa requirement & scope uji' },
+        { id: 'test_design', name: 'Test Case Design', wipLimit: 6, color: '#0284C7', description: 'Penulisan skenario & data uji' },
+        { id: 'executing', name: 'QA Execution', wipLimit: 5, color: '#D97706', description: 'Pengujian UI & API Studio' },
+        { id: 'bug_fix', name: 'Bug Fixing', wipLimit: 4, color: '#EF4444', description: 'Perbaikan oleh developer' },
+        { id: 'verified', name: 'Verified Pass', wipLimit: null, color: '#10B981', description: 'Lolos verifikasi & siap sign-off' },
+      ],
+      cards: [
+        card('test_design', 'Susun smoke suite API endpoint login & profil', 'Validasi HTTP status 200/401 dan SLA latensi < 500 ms.', 'API QA', 'high', 2, 4),
+        card('executing', 'Uji alur checkout dan batas input negatif', 'Cek handling field kosong, angka negatif, dan idempotensi.', 'Regression', 'high', 4, 6),
+        card('triage', 'Verifikasi UAT sign-off bersama stakeholder', 'Kumpulkan persetujuan resmi sebelum tag rilis produksi.', 'UAT Gate', 'medium', 6, 3),
+      ],
+    };
+  }
+
+  if (template === 'product_launch') {
+    return {
+      columns: [
+        { id: 'discovery', name: 'Discovery & BA', wipLimit: null, color: '#64748B', description: 'Riset & penulisan BRD' },
+        { id: 'design', name: 'UI/UX Prototype', wipLimit: 4, color: '#EC4899', description: 'Desain & feedback pemangku kepentingan' },
+        { id: 'build', name: 'Engineering', wipLimit: 5, color: '#0284C7', description: 'Pengembangan fitur' },
+        { id: 'launch_ready', name: 'Launch Gate', wipLimit: 4, color: '#7C3AED', description: 'QA, dokumentasi & materi rilis' },
+        { id: 'launched', name: 'Launched', wipLimit: null, color: '#10B981', description: 'Sudah rilis ke pengguna' },
+      ],
+      cards: [
+        card('discovery', 'Finalisasi dokumen BRD & kriteria penerimaan', 'Gunakan editor dokumen untuk review lintas PM, BA, dan QA.', 'Product Spec', 'high', 3, 5),
+        card('design', 'Review mockup alur onboarding bersama klien', 'Tandai item sebagai shared agar stakeholder bisa memberi komentar.', 'Design', 'medium', 5, 6),
+        card('launch_ready', 'Siapkan checklist Go/No-Go rilis produksi', 'Pastikan zero critical bug dan sign-off stakeholder tercatat.', 'Go-Live', 'high', 8, 3),
+      ],
+    };
+  }
+
+  return { columns: defaultCols, cards: [] };
+}
+
 export async function POST(request: Request) {
   const a = await auth(request); if ('response' in a) return a.response;
-  let body: { name?: unknown }; try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
+  let body: { name?: unknown; template?: unknown }; try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
   if (!name) return json({ error: 'Nama proyek wajib diisi.' }, 400);
+  const template = typeof body.template === 'string' ? body.template : 'blank';
   const slug = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'project';
   const key = `${slug}-${randomUUID().slice(0, 8)}`;
-  const columns = [{ id: 'backlog', name: 'Backlog', wipLimit: null, color: '#64748B', description: '' }, { id: 'todo', name: 'To Do', wipLimit: null, color: '#0284C7', description: '' }, { id: 'in_progress', name: 'In Progress', wipLimit: null, color: '#D97706', description: '' }, { id: 'review', name: 'Review', wipLimit: null, color: '#7C3AED', description: '' }, { id: 'done', name: 'Done', wipLimit: null, color: '#10B981', description: '' }];
+  const seeded = buildTemplateBoard(template);
   try {
-    const [project] = await sql!`INSERT INTO flowboard_projects (owner_id, project_key, name, data) VALUES (${a.userId}, ${key}, ${name}, ${JSON.stringify(normalizeBoardSnapshot({ schemaVersion: BOARD_SCHEMA_VERSION, columns, cards: [], history: [], comments: [] }))}::jsonb) RETURNING project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at`;
+    const [project] = await sql!`INSERT INTO flowboard_projects (owner_id, project_key, name, data) VALUES (${a.userId}, ${key}, ${name}, ${JSON.stringify(normalizeBoardSnapshot({ schemaVersion: BOARD_SCHEMA_VERSION, columns: seeded.columns, cards: seeded.cards, history: [], comments: [] }))}::jsonb) RETURNING project_key, name, data, revision, release_major, release_minor, release_patch, release_revision, updated_at`;
     return json({ project }, 201);
   } catch (error) {
     return databaseError(error, 'membuat proyek');

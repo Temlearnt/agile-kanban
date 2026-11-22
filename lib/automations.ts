@@ -7,7 +7,8 @@ export type AutomationTrigger =
   | 'pr_merged'
   | 'commit_push'
   | 'bug_critical_created'
-  | 'test_run_failed';
+  | 'test_run_failed'
+  | 'sla_overdue_check';
 
 export async function runProjectAutomations(input: {
   projectKey: string;

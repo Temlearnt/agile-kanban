@@ -39,9 +39,13 @@ export default function RootLayout({
   return (
     <html
       lang="id"
+      suppressHydrationWarning
       className={`${plusJakarta.variable} ${dmSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans"><PWARegister />{children}<FeedbackWidget /></body>
+      <head>
+        <script id="flowboard-theme-init">{`(function(){try{var t=localStorage.getItem('flowboard.theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`}</script>
+      </head>
+      <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors"><PWARegister />{children}<FeedbackWidget /></body>
     </html>
   );
 }

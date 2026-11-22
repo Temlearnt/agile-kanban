@@ -17,6 +17,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
+import { ThemeToggle } from '../../components/ThemeToggle';
 import { FlowBoardIcon } from '../../components/Logo';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
@@ -239,9 +240,9 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="min-h-screen grid lg:grid-cols-[44%_56%] bg-[#F8F9FB] text-slate-900">
+    <main className="min-h-screen grid lg:grid-cols-[44%_56%] bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       {/* Left Architectural Context Panel */}
-      <aside className="hidden lg:flex min-h-screen flex-col justify-between bg-slate-900 p-12 text-slate-100 xl:p-14">
+      <aside className="hidden lg:flex min-h-screen flex-col justify-between bg-slate-900 p-12 text-slate-100 xl:p-14 dark:border-r dark:border-slate-800 dark:bg-[#060911]">
         <div className="flex items-center justify-between">
           <Link
             href="/"
@@ -292,30 +293,33 @@ export default function LoginPage() {
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200/60 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>{t.backHome}</span>
             </Link>
             <span className="lg:hidden inline-flex items-center gap-2">
               <FlowBoardIcon size={24} />
-              <span className="font-display text-sm font-semibold text-slate-900">
+              <span className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                 flowboard
               </span>
             </span>
           </div>
 
-          <LanguageToggle lang={lang} onChange={setLang} />
+          <div className="flex items-center gap-2">
+            <ThemeToggle lang={lang} />
+            <LanguageToggle lang={lang} onChange={setLang} />
+          </div>
         </div>
 
         {/* Centered Form Card with 3D Mode Transition */}
         <div className="perspective-container mx-auto my-auto w-full max-w-[440px] py-8">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8 dark:border-slate-800 dark:bg-[#111827]">
             {/* Segmented Mode Switcher */}
             <div
               role="tablist"
               aria-label={mode === 'signin' ? t.tabSignin : t.tabSignup}
-              className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1"
+              className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-900"
             >
               <button
                 type="button"
@@ -324,8 +328,8 @@ export default function LoginPage() {
                 onClick={() => switchMode('signin')}
                 className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   mode === 'signin'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                 }`}
               >
                 {t.tabSignin}
@@ -337,8 +341,8 @@ export default function LoginPage() {
                 onClick={() => switchMode('signup')}
                 className={`min-h-[40px] rounded-lg px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   mode === 'signup'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                 }`}
               >
                 {t.tabSignup}
@@ -362,15 +366,15 @@ export default function LoginPage() {
                 transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="backface-hidden mt-6"
               >
-                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
                   {mode === 'signup' ? t.titleSignup : t.titleSignin}
                 </h1>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                   {mode === 'signup' ? t.descSignup : t.descSignin}
                 </p>
 
                 {!isNeonConfigured && (
-                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                  <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
                     {t.neonMissing}
                   </div>
                 )}
@@ -378,7 +382,7 @@ export default function LoginPage() {
                 {error && (
                   <div
                     role="alert"
-                    className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+                    className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
                   >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{error}</span>
@@ -388,7 +392,7 @@ export default function LoginPage() {
                 {success && (
                   <div
                     role="status"
-                    className="mt-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+                    className="mt-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
                   >
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{success}</span>
@@ -396,7 +400,7 @@ export default function LoginPage() {
                 )}
 
                 <form onSubmit={submit} className="mt-6 space-y-4">
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.emailLabel}
                     <span className="relative mt-1.5 block">
                       <input
@@ -406,7 +410,7 @@ export default function LoginPage() {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder={t.emailPlaceholder}
-                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900/50"
                       />
                       <Mail className="pointer-events-none absolute right-3.5 top-3 h-4 w-4 text-slate-400" />
                     </span>
@@ -416,7 +420,7 @@ export default function LoginPage() {
                     <div className="flex items-center justify-between">
                       <label
                         htmlFor="auth-password"
-                        className="text-xs font-semibold text-slate-700"
+                        className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                       >
                         {t.passwordLabel}
                       </label>
@@ -424,7 +428,7 @@ export default function LoginPage() {
                         <button
                           type="button"
                           onClick={handleResetPassword}
-                          className="text-xs font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                          className="text-xs font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded dark:text-indigo-400"
                         >
                           {t.forgotPassword}
                         </button>
@@ -440,13 +444,13 @@ export default function LoginPage() {
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={t.passwordPlaceholder}
-                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900/50"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? t.hidePassword : t.showPassword}
-                        className="absolute right-2.5 top-2 rounded-md p-1 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        className="absolute right-2.5 top-2 rounded-md p-1 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:hover:text-slate-200"
                       >
                         {showPassword ? (
                           <EyeOff className="h-4 w-4" />
@@ -458,7 +462,7 @@ export default function LoginPage() {
                   </div>
 
                   {mode === 'signup' && (
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.confirmLabel}
                       <input
                         required
@@ -468,7 +472,7 @@ export default function LoginPage() {
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder={t.confirmPlaceholder}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-normal text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900/50"
                       />
                     </label>
                   )}
@@ -489,18 +493,18 @@ export default function LoginPage() {
                 </form>
 
                 {mode === 'signup' && (
-                  <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 text-xs leading-relaxed text-slate-600">
-                    <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
+                  <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+                    <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                     <span>{t.inviteHint}</span>
                   </div>
                 )}
 
-                <p className="mt-5 text-center text-xs text-slate-500">
+                <p className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400">
                   {mode === 'signup' ? t.switchToSigninPrompt : t.switchToSignupPrompt}{' '}
                   <button
                     type="button"
                     onClick={() => switchMode(mode === 'signup' ? 'signin' : 'signup')}
-                    className="font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+                    className="font-semibold text-indigo-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded dark:text-indigo-400"
                   >
                     {mode === 'signup' ? t.switchToSigninLink : t.switchToSignupLink}
                   </button>
@@ -509,7 +513,7 @@ export default function LoginPage() {
             </AnimatePresence>
           </div>
 
-          <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500">
+          <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
             <LockKeyhole className="h-3.5 w-3.5 text-slate-400" />
             <span>{t.privacyNote}</span>
           </p>

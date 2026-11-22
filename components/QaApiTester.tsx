@@ -6,15 +6,26 @@ import {
   Clock,
   FolderOpen,
   History,
+  Layers,
   Loader2,
   Play,
+  PlayCircle,
   Plus,
   Save,
+  Settings2,
   ShieldCheck,
   Trash2,
+  Upload,
+  X,
   XCircle,
 } from 'lucide-react';
-import { evaluateApiAssertions } from '../lib/api-test-utils.mjs';
+import {
+  evaluateApiAssertions,
+  extractJsonPathValue,
+  interpolateEnvVars,
+  parseCurlCommand,
+  parsePostmanOrOpenApi,
+} from '../lib/api-test-utils.mjs';
 import type { Lang } from '../lib/i18n';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -36,6 +47,15 @@ type ApiEndpoint = {
     jsonExpected?: string;
   };
   linked_item_key: string;
+  extract_var_name?: string;
+  extract_json_path?: string;
+};
+
+type ApiEnvironment = {
+  id: string;
+  name: string;
+  variables: Record<string, string>;
+  is_default: boolean;
 };
 
 type ApiRun = {
@@ -54,26 +74,42 @@ type ApiRun = {
   executed_at: string;
 };
 
+type SuiteStepResult = {
+  id: string;
+  name: string;
+  method: string;
+  statusCode: number | null;
+  latencyMs: number;
+  passed: boolean;
+  extracted?: { varName: string; value: string } | null;
+};
+
 const METHOD_COLORS: Record<HttpMethod, string> = {
-  GET: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  POST: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  PUT: 'bg-amber-50 text-amber-700 border-amber-200',
-  PATCH: 'bg-sky-50 text-sky-700 border-sky-200',
-  DELETE: 'bg-rose-50 text-rose-700 border-rose-200',
+  GET: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900',
+  POST: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-900',
+  PUT: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900',
+  PATCH: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-900',
+  DELETE: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-900',
 };
 
 const COPY = {
   id: {
     title: 'QA API Testing Studio',
     subtitle:
-      'Uji endpoint REST API, validasi status HTTP, latensi, dan struktur payload JSON dengan aturan assertion otomatis.',
+      'Uji endpoint REST API dengan Environment Variables ({{VAR}}), Chained Suite Runner, impor cURL/Postman/OpenAPI, dan assertion otomatis.',
     collections: 'Koleksi Endpoint',
     newRequest: 'Request Baru',
+    importBtn: 'Impor cURL / JSON',
+    envLabel: 'Environment:',
+    noEnv: 'Tanpa Environment',
+    manageEnvBtn: 'Kelola Env',
+    runSuiteBtn: 'Jalankan Suite Folder',
+    runningSuite: 'Menjalankan Suite...',
     presetsLabel: 'Contoh cepat:',
     presetPublicGet: 'GET Public JSON',
     presetPublicPost: 'POST Echo Test',
     presetLocalApi: 'Cek /api/board (Lokal)',
-    noSaved: 'Belum ada endpoint tersimpan. Simpan request agar tim QA dapat mengulang uji kapan saja.',
+    noSaved: 'Belum ada endpoint tersimpan. Simpan request atau impor dari cURL/Postman/OpenAPI.',
     modeServer: 'Server Runner (Public HTTPS + SSRF Guard)',
     modeBrowser: 'Browser Same-Origin (Khusus /api/* lokal)',
     endpointName: 'Nama Skenario Uji',
@@ -85,14 +121,16 @@ const COPY = {
     tabHeaders: 'Headers (JSON)',
     tabParams: 'Query Params (JSON)',
     tabBody: 'Body JSON',
-    tabAssertions: 'Assertions Otomatis',
+    tabAssertions: 'Assertions & Chaining',
     expectedStatus: 'Status HTTP Diharapkan',
     maxLatency: 'Batas Latensi Maks (ms)',
     bodyContains: 'Body Mengandung Teks',
     jsonPath: 'Path Field JSON (mis. userId)',
     jsonExpected: 'Nilai Field Diharapkan (opsional)',
+    extractVarLabel: 'Ekstrak ke Variabel Env (Chaining)',
+    extractPathLabel: 'Dari JSON Path Respons',
     ssrfHint:
-      'Server Runner memblokir IP private/localhost/metadata demi keamanan SSRF. Gunakan mode Browser Same-Origin untuk menguji /api/* aplikasi ini.',
+      'Variabel {{NAMA}} otomatis disisipkan sebelum eksekusi. Server Runner memblokir IP private/localhost demi keamanan SSRF; gunakan Browser Same-Origin untuk /api/* aplikasi ini.',
     responseTitle: 'Hasil Respons & Assertions',
     passedBadge: 'LULUS ASSERTION',
     failedBadge: 'GAGAL ASSERTION',
@@ -101,22 +139,41 @@ const COPY = {
     noResponse: 'Klik "Kirim & Uji" untuk melihat respons HTTP, latensi, dan hasil assertion.',
     historyTitle: 'Riwayat Eksekusi API Test',
     noHistory: 'Belum ada riwayat eksekusi API.',
-    migrationWarn: 'Simpan koleksi dan riwayat API membutuhkan migration 011_enterprise_features.sql.',
+    migrationWarn: 'Simpan koleksi dan riwayat API membutuhkan migration 011 & 012.',
     errJsonHeaders: 'Format Headers harus berupa objek JSON valid.',
     errJsonParams: 'Format Query Params harus berupa objek JSON valid.',
     savedNotice: 'Endpoint berhasil disimpan ke koleksi QA.',
+    envModalTitle: 'Kelola Environment Variabel ({{VAR}})',
+    envNamePh: 'Nama environment (mis. Staging / Production)',
+    envVarsLabel: 'Variabel JSON (mis. {"BASE_URL": "https://api.example.com"})',
+    envSaveBtn: 'Simpan Environment',
+    envDefaultLabel: 'Jadikan environment default',
+    importModalTitle: 'Impor Request API (cURL / Postman v2.1 / OpenAPI 3.x)',
+    importTabCurl: 'Tempel Perintah cURL',
+    importTabJson: 'Postman / OpenAPI JSON',
+    importCurlPh: 'curl -X POST https://jsonplaceholder.typicode.com/posts -H "Content-Type: application/json" -d \'{"title":"demo"}\'',
+    importJsonPh: 'Tempel JSON Postman Collection v2.1 atau OpenAPI 3.x di sini...',
+    importLoadCurl: 'Muat ke Editor',
+    importBulkBtn: 'Impor Semua ke Koleksi',
+    suiteResultTitle: 'Ringkasan Eksekusi Suite Folder',
   },
   en: {
     title: 'QA API Testing Studio',
     subtitle:
-      'Test REST API endpoints, verify HTTP status codes, latency SLA, and JSON payloads with automated assertions.',
+      'Test REST APIs with Environment Variables ({{VAR}}), Chained Folder Suite Runner, cURL/Postman/OpenAPI import, and automated assertions.',
     collections: 'Saved Endpoints',
     newRequest: 'New Request',
+    importBtn: 'Import cURL / JSON',
+    envLabel: 'Environment:',
+    noEnv: 'No Environment',
+    manageEnvBtn: 'Manage Env',
+    runSuiteBtn: 'Run Folder Suite',
+    runningSuite: 'Running Suite...',
     presetsLabel: 'Quick starters:',
     presetPublicGet: 'GET Public JSON',
     presetPublicPost: 'POST Echo Test',
     presetLocalApi: 'Probe /api/board (Local)',
-    noSaved: 'No saved endpoints yet. Save a request so QA can rerun regression checks anytime.',
+    noSaved: 'No saved endpoints yet. Save a request or import from cURL/Postman/OpenAPI.',
     modeServer: 'Server Runner (Public HTTPS + SSRF Guard)',
     modeBrowser: 'Browser Same-Origin (Local /api/* only)',
     endpointName: 'Test Scenario Name',
@@ -128,14 +185,16 @@ const COPY = {
     tabHeaders: 'Headers (JSON)',
     tabParams: 'Query Params (JSON)',
     tabBody: 'Body JSON',
-    tabAssertions: 'Automated Assertions',
+    tabAssertions: 'Assertions & Chaining',
     expectedStatus: 'Expected HTTP Status',
     maxLatency: 'Max Latency (ms)',
     bodyContains: 'Body Contains Substring',
     jsonPath: 'JSON Field Path (e.g. userId)',
     jsonExpected: 'Expected Field Value (optional)',
+    extractVarLabel: 'Extract to Env Variable (Chaining)',
+    extractPathLabel: 'From Response JSON Path',
     ssrfHint:
-      'Server Runner blocks private/loopback/metadata IPs for SSRF safety. Use Browser Same-Origin mode to probe local /api/* routes.',
+      '{{VAR}} tokens resolve automatically before execution. Server Runner blocks private/loopback IPs for SSRF safety; use Browser Same-Origin for local /api/* routes.',
     responseTitle: 'Response & Assertion Results',
     passedBadge: 'ASSERTIONS PASSED',
     failedBadge: 'ASSERTIONS FAILED',
@@ -144,10 +203,23 @@ const COPY = {
     noResponse: 'Click "Send & Assert" to inspect HTTP status, latency, and assertion results.',
     historyTitle: 'API Test Execution History',
     noHistory: 'No API test runs executed yet.',
-    migrationWarn: 'Persisting API collections and run history requires migration 011_enterprise_features.sql.',
+    migrationWarn: 'Persisting API collections and environments requires migrations 011 & 012.',
     errJsonHeaders: 'Headers must be a valid JSON object.',
     errJsonParams: 'Query Params must be a valid JSON object.',
     savedNotice: 'Endpoint saved to QA collection.',
+    envModalTitle: 'Manage Environment Variables ({{VAR}})',
+    envNamePh: 'Environment name (e.g. Staging / Production)',
+    envVarsLabel: 'Variables JSON (e.g. {"BASE_URL": "https://api.example.com"})',
+    envSaveBtn: 'Save Environment',
+    envDefaultLabel: 'Set as default environment',
+    importModalTitle: 'Import API Requests (cURL / Postman v2.1 / OpenAPI 3.x)',
+    importTabCurl: 'Paste cURL Command',
+    importTabJson: 'Postman / OpenAPI JSON',
+    importCurlPh: 'curl -X POST https://jsonplaceholder.typicode.com/posts -H "Content-Type: application/json" -d \'{"title":"demo"}\'',
+    importJsonPh: 'Paste Postman Collection v2.1 or OpenAPI 3.x JSON here...',
+    importLoadCurl: 'Load into Editor',
+    importBulkBtn: 'Bulk Import to Collection',
+    suiteResultTitle: 'Folder Suite Execution Summary',
   },
 } as const;
 
@@ -165,13 +237,30 @@ export function QaApiTester({
 
   const [collections, setCollections] = useState<ApiEndpoint[]>([]);
   const [runs, setRuns] = useState<ApiRun[]>([]);
+  const [environments, setEnvironments] = useState<ApiEnvironment[]>([]);
+  const [selectedEnvId, setSelectedEnvId] = useState('');
+  const [runtimeVars, setRuntimeVars] = useState<Record<string, string>>({});
   const [canManage, setCanManage] = useState(true);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
+  const [suiteRunning, setSuiteRunning] = useState(false);
+  const [suiteResults, setSuiteResults] = useState<SuiteStepResult[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [migrationMissing, setMigrationMissing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  // Environment Modal
+  const [showEnvModal, setShowEnvModal] = useState(false);
+  const [envDraftId, setEnvDraftId] = useState('');
+  const [envDraftName, setEnvDraftName] = useState('Staging');
+  const [envDraftVarsJson, setEnvDraftVarsJson] = useState('{\n  "BASE_URL": "https://jsonplaceholder.typicode.com"\n}');
+  const [envDraftDefault, setEnvDraftDefault] = useState(false);
+
+  // Import Modal
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importTab, setImportTab] = useState<'curl' | 'json'>('curl');
+  const [importInput, setImportInput] = useState('');
 
   // Active request draft
   const [activeId, setActiveId] = useState('');
@@ -192,6 +281,8 @@ export function QaApiTester({
   const [bodyContains, setBodyContains] = useState('');
   const [jsonPath, setJsonPath] = useState('id');
   const [jsonExpected, setJsonExpected] = useState('1');
+  const [extractVarName, setExtractVarName] = useState('');
+  const [extractJsonPath, setExtractJsonPath] = useState('');
 
   const [latestRun, setLatestRun] = useState<ApiRun | null>(null);
 
@@ -213,6 +304,12 @@ export function QaApiTester({
       setMigrationMissing(false);
       setCollections(Array.isArray(data.collections) ? data.collections : []);
       setRuns(Array.isArray(data.runs) ? data.runs : []);
+      const envs: ApiEnvironment[] = Array.isArray(data.environments) ? data.environments : [];
+      setEnvironments(envs);
+      setSelectedEnvId((prev) => {
+        if (prev && envs.some((e) => e.id === prev)) return prev;
+        return envs.find((e) => e.is_default)?.id || envs[0]?.id || '';
+      });
       setCanManage(Boolean(data.permissions?.qaManage ?? true));
       if (Array.isArray(data.runs) && data.runs.length > 0 && !latestRun) {
         setLatestRun(data.runs[0]);
@@ -230,6 +327,16 @@ export function QaApiTester({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project]);
 
+  const activeEnvVars = useMemo(() => {
+    const env = environments.find((e) => e.id === selectedEnvId);
+    return { ...(env?.variables || {}), ...runtimeVars };
+  }, [environments, selectedEnvId, runtimeVars]);
+
+  const folders = useMemo(() => {
+    const set = new Set(collections.map((c) => c.folder || 'General'));
+    return Array.from(set);
+  }, [collections]);
+
   const selectEndpoint = (ep: ApiEndpoint) => {
     setActiveId(ep.id);
     setName(ep.name);
@@ -246,6 +353,8 @@ export function QaApiTester({
     setBodyContains(String(ep.assertions?.bodyContains || ''));
     setJsonPath(String(ep.assertions?.jsonPath || ''));
     setJsonExpected(String(ep.assertions?.jsonExpected || ''));
+    setExtractVarName(String(ep.extract_var_name || ''));
+    setExtractJsonPath(String(ep.extract_json_path || ''));
     setError('');
     setNotice('');
   };
@@ -266,6 +375,8 @@ export function QaApiTester({
     setBodyContains('');
     setJsonPath('');
     setJsonExpected('');
+    setExtractVarName('');
+    setExtractJsonPath('');
   };
 
   const parseJsonObj = (raw: string, errMsg: string): Record<string, string> => {
@@ -311,6 +422,8 @@ export function QaApiTester({
           body: bodyText,
           assertions: buildAssertions(),
           linkedItemKey,
+          extractVarName,
+          extractJsonPath,
         }),
       });
       const data = await res.json();
@@ -325,6 +438,127 @@ export function QaApiTester({
     }
   };
 
+  const executeSingleRequest = async (opts: {
+    epId?: string;
+    reqName: string;
+    reqMethod: HttpMethod;
+    reqUrl: string;
+    reqHeaders: Record<string, string>;
+    reqParams: Record<string, string>;
+    reqBody: string;
+    assertions: ApiEndpoint['assertions'];
+    mode: 'server' | 'browser';
+    envMap: Record<string, string>;
+    extVar?: string;
+    extPath?: string;
+  }): Promise<{ run: ApiRun; extracted: { varName: string; value: string } | null }> => {
+    const resolvedUrl = String(interpolateEnvVars(opts.reqUrl, opts.envMap));
+    const resolvedHeaders = interpolateEnvVars(opts.reqHeaders, opts.envMap) as Record<string, string>;
+    const resolvedParams = interpolateEnvVars(opts.reqParams, opts.envMap) as Record<string, string>;
+    const resolvedBody = String(interpolateEnvVars(opts.reqBody, opts.envMap));
+    const jwt = await token();
+
+    if (opts.mode === 'browser' || resolvedUrl.startsWith('/api/')) {
+      if (!resolvedUrl.startsWith('/api/')) {
+        throw new Error('Mode Browser Same-Origin hanya menerima path lokal diawali /api/...');
+      }
+      const target = new URL(resolvedUrl, window.location.origin);
+      for (const [k, v] of Object.entries(resolvedParams)) {
+        if (v) target.searchParams.set(k, v);
+      }
+      const reqHeaders = new Headers(resolvedHeaders);
+      if (!reqHeaders.has('Authorization')) reqHeaders.set('Authorization', `Bearer ${jwt}`);
+      if (opts.reqMethod !== 'GET' && opts.reqMethod !== 'DELETE' && resolvedBody.trim() && !reqHeaders.has('Content-Type')) {
+        reqHeaders.set('Content-Type', 'application/json');
+      }
+      const started = performance.now();
+      const res = await fetch(target.toString(), {
+        method: opts.reqMethod,
+        headers: reqHeaders,
+        body: opts.reqMethod !== 'GET' && opts.reqMethod !== 'DELETE' ? resolvedBody : undefined,
+      });
+      const latencyMs = Math.round(performance.now() - started);
+      const text = await res.text();
+      const evaluated = evaluateApiAssertions({
+        status: res.status,
+        latencyMs,
+        bodyText: text,
+        assertions: opts.assertions,
+      });
+      const respHeaders: Record<string, string> = {};
+      res.headers.forEach((v, k) => {
+        respHeaders[k] = v;
+      });
+      let extracted: { varName: string; value: string } | null = null;
+      if (opts.extVar && opts.extPath) {
+        const resEx = extractJsonPathValue(text, opts.extPath);
+        if (resEx.found && resEx.value !== undefined && resEx.value !== null) {
+          extracted = {
+            varName: opts.extVar,
+            value: typeof resEx.value === 'object' ? JSON.stringify(resEx.value) : String(resEx.value),
+          };
+        }
+      }
+      const localRun: ApiRun = {
+        id: `local-${Date.now()}`,
+        collection_id: opts.epId || null,
+        request_name: opts.reqName,
+        method: opts.reqMethod,
+        url: resolvedUrl,
+        status_code: res.status,
+        latency_ms: latencyMs,
+        passed: evaluated.passed,
+        assertion_results: evaluated.results,
+        response_headers: respHeaders,
+        response_preview: text.slice(0, 12_000),
+        error_message: '',
+        executed_at: new Date().toISOString(),
+      };
+      if (!migrationMissing) {
+        await fetch('/api/qa-api-tests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+          body: JSON.stringify({
+            project,
+            kind: 'record_browser_run',
+            collectionId: opts.epId || undefined,
+            requestName: opts.reqName,
+            method: opts.reqMethod,
+            url: resolvedUrl,
+            statusCode: res.status,
+            latencyMs,
+            responsePreview: text.slice(0, 12_000),
+            assertions: opts.assertions,
+          }),
+        }).catch(() => undefined);
+      }
+      return { run: localRun, extracted };
+    }
+
+    const res = await fetch('/api/qa-api-tests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+      body: JSON.stringify({
+        project,
+        kind: 'run',
+        collectionId: opts.epId || undefined,
+        requestName: opts.reqName,
+        method: opts.reqMethod,
+        url: opts.reqUrl,
+        headers: opts.reqHeaders,
+        queryParams: opts.reqParams,
+        body: opts.reqBody,
+        assertions: opts.assertions,
+        envVariables: opts.envMap,
+        extractVarName: opts.extVar || '',
+        extractJsonPath: opts.extPath || '',
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Eksekusi API gagal.');
+    return { run: data.run, extracted: data.extracted || null };
+  };
+
   const handleRunTest = async () => {
     setError('');
     setNotice('');
@@ -332,102 +566,154 @@ export function QaApiTester({
     try {
       const headers = parseJsonObj(headersJson, t.errJsonHeaders);
       const queryParams = parseJsonObj(paramsJson, t.errJsonParams);
-      const assertions = buildAssertions();
-
-      if (execMode === 'browser') {
-        if (!url.startsWith('/api/')) {
-          throw new Error('Mode Browser Same-Origin hanya menerima path lokal diawali /api/...');
-        }
-        const target = new URL(url, window.location.origin);
-        for (const [k, v] of Object.entries(queryParams)) {
-          if (v) target.searchParams.set(k, v);
-        }
-        const jwt = await token();
-        const reqHeaders = new Headers(headers);
-        if (!reqHeaders.has('Authorization')) reqHeaders.set('Authorization', `Bearer ${jwt}`);
-        if (method !== 'GET' && method !== 'DELETE' && bodyText.trim() && !reqHeaders.has('Content-Type')) {
-          reqHeaders.set('Content-Type', 'application/json');
-        }
-        const started = performance.now();
-        const res = await fetch(target.toString(), {
-          method,
-          headers: reqHeaders,
-          body: method !== 'GET' && method !== 'DELETE' ? bodyText : undefined,
-        });
-        const latencyMs = Math.round(performance.now() - started);
-        const text = await res.text();
-        const evaluated = evaluateApiAssertions({
-          status: res.status,
-          latencyMs,
-          bodyText: text,
-          assertions,
-        });
-        const respHeaders: Record<string, string> = {};
-        res.headers.forEach((v, k) => {
-          respHeaders[k] = v;
-        });
-        const localRun: ApiRun = {
-          id: `local-${Date.now()}`,
-          collection_id: activeId || null,
-          request_name: name,
-          method,
-          url,
-          status_code: res.status,
-          latency_ms: latencyMs,
-          passed: evaluated.passed,
-          assertion_results: evaluated.results,
-          response_headers: respHeaders,
-          response_preview: text.slice(0, 12_000),
-          error_message: '',
-          executed_at: new Date().toISOString(),
-        };
-        setLatestRun(localRun);
-
-        if (!migrationMissing) {
-          await fetch('/api/qa-api-tests', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
-            body: JSON.stringify({
-              project,
-              kind: 'record_browser_run',
-              collectionId: activeId || undefined,
-              requestName: name,
-              method,
-              url,
-              statusCode: res.status,
-              latencyMs,
-              responsePreview: text.slice(0, 12_000),
-              assertions,
-            }),
-          }).catch(() => undefined);
-          await loadData();
-        }
-      } else {
-        const res = await fetch('/api/qa-api-tests', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
-          body: JSON.stringify({
-            project,
-            kind: 'run',
-            collectionId: activeId || undefined,
-            requestName: name,
-            method,
-            url,
-            headers,
-            queryParams,
-            body: bodyText,
-            assertions,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Eksekusi API gagal.');
-        setLatestRun(data.run);
-        await loadData();
+      const { run, extracted } = await executeSingleRequest({
+        epId: activeId || undefined,
+        reqName: name,
+        reqMethod: method,
+        reqUrl: url,
+        reqHeaders: headers,
+        reqParams: queryParams,
+        reqBody: bodyText,
+        assertions: buildAssertions(),
+        mode: execMode,
+        envMap: activeEnvVars,
+        extVar: extractVarName.trim(),
+        extPath: extractJsonPath.trim(),
+      });
+      setLatestRun(run);
+      if (extracted) {
+        setRuntimeVars((prev) => ({ ...prev, [extracted.varName]: extracted.value }));
+        setNotice(`Extracted {{${extracted.varName}}} = ${extracted.value.slice(0, 48)}`);
       }
+      await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menjalankan API test.');
     } finally {
       setRunning(false);
+    }
+  };
+
+  const handleRunFolderSuite = async (targetFolder: string) => {
+    const queue = collections.filter((ep) => (ep.folder || 'General') === targetFolder);
+    if (!queue.length) return;
+    setError('');
+    setNotice('');
+    setSuiteRunning(true);
+    setSuiteResults([]);
+    const workingVars: Record<string, string> = { ...activeEnvVars };
+    const results: SuiteStepResult[] = [];
+
+    try {
+      for (const ep of queue) {
+        try {
+          const { run, extracted } = await executeSingleRequest({
+            epId: ep.id,
+            reqName: ep.name,
+            reqMethod: ep.method,
+            reqUrl: ep.url,
+            reqHeaders: ep.headers || {},
+            reqParams: ep.query_params || {},
+            reqBody: ep.body || '',
+            assertions: ep.assertions || {},
+            mode: ep.url.startsWith('/api/') ? 'browser' : 'server',
+            envMap: workingVars,
+            extVar: ep.extract_var_name || '',
+            extPath: ep.extract_json_path || '',
+          });
+          if (extracted) {
+            workingVars[extracted.varName] = extracted.value;
+          }
+          results.push({
+            id: ep.id,
+            name: ep.name,
+            method: ep.method,
+            statusCode: run.status_code,
+            latencyMs: run.latency_ms ?? 0,
+            passed: run.passed,
+            extracted,
+          });
+          setLatestRun(run);
+        } catch {
+          results.push({
+            id: ep.id,
+            name: ep.name,
+            method: ep.method,
+            statusCode: null,
+            latencyMs: 0,
+            passed: false,
+          });
+        }
+        setSuiteResults([...results]);
+      }
+      setRuntimeVars(workingVars);
+      await loadData();
+    } finally {
+      setSuiteRunning(false);
+    }
+  };
+
+  const handleSaveEnv = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const vars = parseJsonObj(envDraftVarsJson, 'Variables harus berupa JSON object valid.');
+      const res = await fetch('/api/qa-api-tests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+        body: JSON.stringify({
+          project,
+          kind: 'save_environment',
+          id: envDraftId || undefined,
+          name: envDraftName,
+          variables: vars,
+          isDefault: envDraftDefault,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan environment.');
+      setSelectedEnvId(data.environment.id);
+      setShowEnvModal(false);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan environment.');
+    }
+  };
+
+  const handleImportSubmit = async () => {
+    setError('');
+    setNotice('');
+    try {
+      if (importTab === 'curl') {
+        const parsed = parseCurlCommand(importInput);
+        setActiveId('');
+        setName(`cURL ${parsed.method}`);
+        setMethod(parsed.method as HttpMethod);
+        setUrl(parsed.url);
+        setExecMode(parsed.url.startsWith('/api/') ? 'browser' : 'server');
+        setHeadersJson(JSON.stringify(parsed.headers || {}, null, 2));
+        setBodyText(parsed.body || '');
+        setShowImportModal(false);
+        setNotice(lang === 'id' ? 'Perintah cURL dimuat ke editor.' : 'cURL loaded into editor.');
+      } else {
+        const endpoints = parsePostmanOrOpenApi(importInput);
+        const res = await fetch('/api/qa-api-tests', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
+          body: JSON.stringify({ project, kind: 'bulk_import', endpoints }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Gagal mengimpor koleksi JSON.');
+        setShowImportModal(false);
+        setImportInput('');
+        setNotice(
+          lang === 'id'
+            ? `${data.imported} endpoint berhasil diimpor ke koleksi QA.`
+            : `${data.imported} endpoints imported into QA collection.`
+        );
+        await loadData();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Format impor tidak valid.');
     }
   };
 
@@ -457,14 +743,62 @@ export function QaApiTester({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827] sm:p-6">
+        {/* Header + Environment & Importer Controls */}
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900">{t.title}</h2>
-            <p className="mt-1 text-xs text-slate-500">{t.subtitle}</p>
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              {t.title}
+            </h2>
+            <p className="mt-1 max-w-2xl text-xs text-slate-500 dark:text-slate-400">{t.subtitle}</p>
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span>{t.envLabel}</span>
+              <select
+                value={selectedEnvId}
+                onChange={(e) => {
+                  setSelectedEnvId(e.target.value);
+                  setRuntimeVars({});
+                }}
+                className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="">{t.noEnv}</option>
+                {environments.map((env) => (
+                  <option key={env.id} value={env.id}>
+                    {env.name} ({Object.keys(env.variables || {}).length} vars)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const cur = environments.find((e) => e.id === selectedEnvId);
+                setEnvDraftId(cur?.id || '');
+                setEnvDraftName(cur?.name || 'Staging');
+                setEnvDraftVarsJson(JSON.stringify(cur?.variables || { BASE_URL: 'https://jsonplaceholder.typicode.com' }, null, 2));
+                setEnvDraftDefault(Boolean(cur?.is_default));
+                setShowEnvModal(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <Settings2 className="h-3.5 w-3.5" /> {t.manageEnvBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowImportModal(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-400"
+            >
+              <Upload className="h-3.5 w-3.5" /> {t.importBtn}
+            </button>
+          </div>
+        </div>
+
+        {/* Presets + Suite Runner */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span className="font-medium text-slate-500">{t.presetsLabel}</span>
+            <span className="font-medium text-slate-500 dark:text-slate-400">{t.presetsLabel}</span>
             <button
               type="button"
               onClick={() => {
@@ -478,7 +812,7 @@ export function QaApiTester({
                 setJsonExpected('1');
                 setBodyContains('delectus');
               }}
-              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               {t.presetPublicGet}
             </button>
@@ -496,7 +830,7 @@ export function QaApiTester({
                 setJsonExpected('QA Regression');
                 setBodyContains('');
               }}
-              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               {t.presetPublicPost}
             </button>
@@ -513,31 +847,89 @@ export function QaApiTester({
                 setJsonExpected(project);
                 setBodyContains('');
               }}
-              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+              className="rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               {t.presetLocalApi}
             </button>
           </div>
+
+          {folders.length > 0 && (
+            <button
+              type="button"
+              disabled={suiteRunning}
+              onClick={() => void handleRunFolderSuite(folder || folders[0])}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {suiteRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlayCircle className="h-3.5 w-3.5" />}
+              <span>
+                {suiteRunning ? t.runningSuite : `${t.runSuiteBtn}: ${folder || folders[0]}`}
+              </span>
+            </button>
+          )}
         </div>
 
+        {Object.keys(activeEnvVars).length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-200/70 bg-indigo-50/40 px-3 py-2 text-[11px] dark:border-indigo-900/50 dark:bg-indigo-950/20">
+            <span className="font-semibold text-indigo-700 dark:text-indigo-300">Active Vars:</span>
+            {Object.entries(activeEnvVars).slice(0, 6).map(([k, v]) => (
+              <span key={k} className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                {`{{${k}}}`} = {v.length > 24 ? `${v.slice(0, 24)}…` : v}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {suiteResults && suiteResults.length > 0 && (
+          <div className="mt-3 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-700 dark:bg-slate-900/60">
+            <div className="flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                <Layers className="h-3.5 w-3.5 text-indigo-600" />
+                {t.suiteResultTitle}
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {suiteResults.filter((s) => s.passed).length}/{suiteResults.length} PASS
+              </span>
+            </div>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {suiteResults.map((step) => (
+                <div
+                  key={step.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                    <b className="font-mono">{step.method}</b> {step.name}
+                  </span>
+                  <span
+                    className={`shrink-0 font-mono text-[10px] font-bold tabular-nums ${
+                      step.passed ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {step.statusCode ?? 'ERR'} · {step.latencyMs}ms
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {migrationMissing && (
-          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
             {t.migrationWarn}
           </p>
         )}
 
         <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
           {/* Left Saved Collection Sidebar */}
-          <aside className="flex flex-col rounded-xl border border-slate-200 bg-[#F8F9FB] p-3">
+          <aside className="flex flex-col rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900/60">
             <div className="flex items-center justify-between gap-2 pb-2.5">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <FolderOpen className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <FolderOpen className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                 {t.collections}
               </span>
               <button
                 type="button"
                 onClick={resetNew}
-                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-indigo-600 border border-slate-200 hover:border-indigo-300"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-400"
               >
                 <Plus className="h-3 w-3" /> {t.newRequest}
               </button>
@@ -548,18 +940,18 @@ export function QaApiTester({
                 <Loader2 className="mx-auto h-4 w-4 animate-spin text-indigo-600" />
               </div>
             ) : collections.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 bg-white p-4 text-center text-[11px] text-slate-500">
+              <p className="rounded-lg border border-dashed border-slate-200 bg-white p-4 text-center text-[11px] text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
                 {t.noSaved}
               </p>
             ) : (
-              <ul className="space-y-1.5 max-h-[420px] overflow-y-auto">
+              <ul className="max-h-[440px] space-y-1.5 overflow-y-auto">
                 {collections.map((ep) => (
                   <li
                     key={ep.id}
                     className={`group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
                       activeId === ep.id
-                        ? 'border-indigo-300 bg-white shadow-2xs'
-                        : 'border-transparent bg-white/70 hover:bg-white hover:border-slate-200'
+                        ? 'border-indigo-300 bg-white shadow-2xs dark:border-indigo-600 dark:bg-slate-800'
+                        : 'border-transparent bg-white/70 hover:border-slate-200 hover:bg-white dark:bg-slate-800/50 dark:hover:border-slate-700 dark:hover:bg-slate-800'
                     }`}
                   >
                     <button
@@ -575,7 +967,7 @@ export function QaApiTester({
                         >
                           {ep.method}
                         </span>
-                        <span className="truncate text-xs font-semibold text-slate-800">
+                        <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
                           {ep.name}
                         </span>
                       </div>
@@ -587,7 +979,7 @@ export function QaApiTester({
                       <button
                         type="button"
                         onClick={() => void handleDeleteEndpoint(ep.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-600"
+                        className="p-1 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-rose-600"
                         title="Delete"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -602,41 +994,43 @@ export function QaApiTester({
           {/* Right Request & Response Studio */}
           <div className="min-w-0 space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-[11px] font-semibold text-slate-600">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {t.endpointName}
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </label>
-              <label className="block text-[11px] font-semibold text-slate-600">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {t.folderLabel}
                 <input
                   value={folder}
                   onChange={(e) => setFolder(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </label>
-              <label className="block text-[11px] font-semibold text-slate-600">
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 {t.linkedKey}
                 <input
                   value={linkedItemKey}
                   onChange={(e) => setLinkedItemKey(e.target.value)}
                   placeholder="FB-12 / TC-001"
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 />
               </label>
             </div>
 
             {/* Execution Mode & URL Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-slate-200 bg-[#F8F9FB] p-0.5 text-[11px]">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-[#F8F9FB] p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-800">
                 <button
                   type="button"
                   onClick={() => setExecMode('server')}
                   className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                    execMode === 'server' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
+                    execMode === 'server'
+                      ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900 dark:text-indigo-300'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {t.modeServer}
@@ -645,13 +1039,15 @@ export function QaApiTester({
                   type="button"
                   onClick={() => setExecMode('browser')}
                   className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${
-                    execMode === 'browser' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
+                    execMode === 'browser'
+                      ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-900 dark:text-indigo-300'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {t.modeBrowser}
                 </button>
               </div>
-              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> SSRF Protected
               </span>
             </div>
@@ -660,7 +1056,7 @@ export function QaApiTester({
               <select
                 value={method}
                 onChange={(e) => setMethod(e.target.value as HttpMethod)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 sm:w-28"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:w-28"
               >
                 {(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).map((m) => (
                   <option key={m} value={m}>
@@ -672,7 +1068,7 @@ export function QaApiTester({
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder={execMode === 'browser' ? '/api/board?project=...' : 'https://api.example.com/v1/health'}
-                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500"
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
               <button
                 type="button"
@@ -687,18 +1083,18 @@ export function QaApiTester({
                 type="button"
                 disabled={saving || migrationMissing || !name.trim() || !url.trim()}
                 onClick={() => void handleSaveEndpoint()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               >
                 {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 <span>{t.saveBtn}</span>
               </button>
             </div>
 
-            <p className="text-[11px] text-slate-500">{t.ssrfHint}</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{t.ssrfHint}</p>
 
             {/* Request Tabs */}
-            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3">
-              <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
+            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-800">
                 {(
                   [
                     ['assertions', t.tabAssertions],
@@ -712,7 +1108,9 @@ export function QaApiTester({
                     type="button"
                     onClick={() => setReqTab(key)}
                     className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      reqTab === key ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      reqTab === key
+                        ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-800 dark:text-indigo-300'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                     }`}
                   >
                     {label}
@@ -723,49 +1121,67 @@ export function QaApiTester({
               <div className="mt-3">
                 {reqTab === 'assertions' && (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {t.expectedStatus}
                       <input
                         value={expectedStatus}
                         onChange={(e) => setExpectedStatus(e.target.value)}
                         placeholder="200"
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {t.maxLatency}
                       <input
                         value={maxLatencyMs}
                         onChange={(e) => setMaxLatencyMs(e.target.value)}
                         placeholder="1500"
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {t.bodyContains}
                       <input
                         value={bodyContains}
                         onChange={(e) => setBodyContains(e.target.value)}
                         placeholder="ok"
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-[11px] font-semibold text-slate-600 sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">
                       {t.jsonPath}
                       <input
                         value={jsonPath}
                         onChange={(e) => setJsonPath(e.target.value)}
                         placeholder="data.status"
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {t.jsonExpected}
                       <input
                         value={jsonExpected}
                         onChange={(e) => setJsonExpected(e.target.value)}
                         placeholder="true"
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      {t.extractVarLabel}
+                      <input
+                        value={extractVarName}
+                        onChange={(e) => setExtractVarName(e.target.value)}
+                        placeholder="AUTH_TOKEN"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 sm:col-span-2">
+                      {t.extractPathLabel}
+                      <input
+                        value={extractJsonPath}
+                        onChange={(e) => setExtractJsonPath(e.target.value)}
+                        placeholder="data.token"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
                   </div>
@@ -776,7 +1192,7 @@ export function QaApiTester({
                     rows={4}
                     value={headersJson}
                     onChange={(e) => setHeadersJson(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 )}
                 {reqTab === 'params' && (
@@ -784,7 +1200,7 @@ export function QaApiTester({
                     rows={4}
                     value={paramsJson}
                     onChange={(e) => setParamsJson(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 )}
                 {reqTab === 'body' && (
@@ -792,47 +1208,43 @@ export function QaApiTester({
                     rows={5}
                     value={bodyText}
                     onChange={(e) => setBodyText(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 )}
               </div>
             </div>
 
             {error && (
-              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
                 {error}
               </p>
             )}
             {notice && (
-              <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700">
+              <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
                 {notice}
               </p>
             )}
 
             {/* Response & Assertion Output */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <span className="text-xs font-semibold text-slate-800">{t.responseTitle}</span>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/50">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">{t.responseTitle}</span>
                 {latestRun && (
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
                     <span
                       className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-semibold ${
                         latestRun.passed
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-rose-50 text-rose-700'
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
                       }`}
                     >
-                      {latestRun.passed ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      ) : (
-                        <XCircle className="h-3.5 w-3.5" />
-                      )}
+                      {latestRun.passed ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
                       {latestRun.passed ? t.passedBadge : t.failedBadge}
                     </span>
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       HTTP {latestRun.status_code ?? 'ERR'}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       <Clock className="h-3 w-3" /> {latestRun.latency_ms ?? 0} ms
                     </span>
                   </div>
@@ -844,7 +1256,7 @@ export function QaApiTester({
               ) : (
                 <div className="mt-3 space-y-3">
                   {latestRun.error_message && (
-                    <p className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 font-mono text-xs text-rose-700">
+                    <p className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 font-mono text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
                       {latestRun.error_message}
                     </p>
                   )}
@@ -856,16 +1268,12 @@ export function QaApiTester({
                           key={idx}
                           className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
                             ar.passed
-                              ? 'border-emerald-200 bg-emerald-50/50 text-emerald-800'
-                              : 'border-rose-200 bg-rose-50/50 text-rose-800'
+                              ? 'border-emerald-200 bg-emerald-50/50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300'
+                              : 'border-rose-200 bg-rose-50/50 text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300'
                           }`}
                         >
                           <span className="inline-flex items-center gap-1.5 font-medium">
-                            {ar.passed ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                            ) : (
-                              <XCircle className="h-3.5 w-3.5 shrink-0" />
-                            )}
+                            {ar.passed ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <XCircle className="h-3.5 w-3.5 shrink-0" />}
                             {ar.label}
                           </span>
                           <span className="font-mono text-[11px] tabular-nums">{ar.actual}</span>
@@ -879,7 +1287,9 @@ export function QaApiTester({
                       type="button"
                       onClick={() => setRespTab('body')}
                       className={`rounded-md px-2.5 py-1 font-semibold ${
-                        respTab === 'body' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'
+                        respTab === 'body'
+                          ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {t.tabRespBody}
@@ -888,7 +1298,9 @@ export function QaApiTester({
                       type="button"
                       onClick={() => setRespTab('headers')}
                       className={`rounded-md px-2.5 py-1 font-semibold ${
-                        respTab === 'headers' ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'
+                        respTab === 'headers'
+                          ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {t.tabRespHeaders}
@@ -896,11 +1308,11 @@ export function QaApiTester({
                   </div>
 
                   {respTab === 'body' ? (
-                    <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100">
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-slate-950 p-3 font-mono text-[11px] leading-relaxed text-slate-100 dark:border-slate-800">
                       {formattedResponse || '(empty body)'}
                     </pre>
                   ) : (
-                    <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 font-mono text-[11px] text-slate-700">
+                    <pre className="max-h-72 overflow-auto rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 font-mono text-[11px] text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200">
                       {JSON.stringify(latestRun.response_headers || {}, null, 2)}
                     </pre>
                   )}
@@ -912,18 +1324,18 @@ export function QaApiTester({
       </div>
 
       {/* Execution History Log */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <h3 className="inline-flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
-          <History className="h-4 w-4 text-indigo-600" />
+      <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
+        <h3 className="inline-flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+          <History className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           {t.historyTitle}
         </h3>
         {runs.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-500">{t.noHistory}</p>
+          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noHistory}</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
+                <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
                   <th className="py-2 pr-3 font-semibold">Scenario</th>
                   <th className="py-2 pr-3 font-semibold">Endpoint</th>
                   <th className="py-2 pr-3 font-semibold">Status</th>
@@ -932,16 +1344,16 @@ export function QaApiTester({
                   <th className="py-2 font-semibold">Executed</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {runs.slice(0, 12).map((run) => (
                   <tr
                     key={run.id}
                     onClick={() => setLatestRun(run)}
-                    className="cursor-pointer hover:bg-slate-50"
+                    className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
                   >
-                    <td className="py-2.5 pr-3 font-medium text-slate-900">{run.request_name}</td>
-                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-500">
-                      <span className="font-bold text-slate-700">{run.method}</span>{' '}
+                    <td className="py-2.5 pr-3 font-medium text-slate-900 dark:text-slate-100">{run.request_name}</td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">{run.method}</span>{' '}
                       <span className="inline-block max-w-[260px] truncate align-bottom">{run.url}</span>
                     </td>
                     <td className="py-2.5 pr-3 font-mono tabular-nums">{run.status_code ?? 'ERR'}</td>
@@ -949,7 +1361,9 @@ export function QaApiTester({
                     <td className="py-2.5 pr-3">
                       <span
                         className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                          run.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                          run.passed
+                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
                         }`}
                       >
                         {run.passed ? 'PASS' : 'FAIL'}
@@ -965,6 +1379,131 @@ export function QaApiTester({
           </div>
         )}
       </div>
+
+      {/* Environment Modal */}
+      {showEnvModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t.envModalTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowEnvModal(false)}
+                className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSaveEnv(e)} className="mt-4 space-y-3">
+              <input
+                required
+                value={envDraftName}
+                onChange={(e) => setEnvDraftName(e.target.value)}
+                placeholder={t.envNamePh}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              />
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                {t.envVarsLabel}
+                <textarea
+                  rows={6}
+                  value={envDraftVarsJson}
+                  onChange={(e) => setEnvDraftVarsJson(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={envDraftDefault}
+                  onChange={(e) => setEnvDraftDefault(e.target.checked)}
+                />
+                <span>{t.envDefaultLabel}</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEnvModal(false)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  {t.envSaveBtn}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Import Modal (cURL / Postman / OpenAPI) */}
+      {showImportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {t.importModalTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 inline-flex gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1 text-xs dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setImportTab('curl')}
+                className={`rounded-md px-3 py-1 font-semibold ${
+                  importTab === 'curl' ? 'bg-white text-indigo-700 dark:bg-slate-900 dark:text-indigo-300' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {t.importTabCurl}
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportTab('json')}
+                className={`rounded-md px-3 py-1 font-semibold ${
+                  importTab === 'json' ? 'bg-white text-indigo-700 dark:bg-slate-900 dark:text-indigo-300' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {t.importTabJson}
+              </button>
+            </div>
+            <textarea
+              rows={8}
+              value={importInput}
+              onChange={(e) => setImportInput(e.target.value)}
+              placeholder={importTab === 'curl' ? t.importCurlPh : t.importJsonPh}
+              className="mt-3 w-full rounded-lg border border-slate-200 bg-white p-3 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!importInput.trim()}
+                onClick={() => void handleImportSubmit()}
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {importTab === 'curl' ? t.importLoadCurl : t.importBulkBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

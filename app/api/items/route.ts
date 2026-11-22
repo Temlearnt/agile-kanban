@@ -124,9 +124,17 @@ export async function PATCH(request: Request) {
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const projectKey = validProjectKey(body.project);
   const itemKey = validItemKey(body.itemKey);
-  if (!projectKey || !itemKey) return json({ error: 'Project atau item key tidak valid.' }, 400);
+  const cardId = typeof body.cardId === 'string' && /^[\w-]{1,100}$/.test(body.cardId) ? body.cardId : null;
+  if (!projectKey || (!itemKey && !cardId)) return json({ error: 'Project atau item key/cardId tidak valid.' }, 400);
   try {
-    const item = await loadVisibleItem(projectKey, itemKey, authenticated.auth);
+    let item = itemKey ? await loadVisibleItem(projectKey, itemKey, authenticated.auth) : null;
+    if (!item && cardId) {
+      const [byCard] = await sql`SELECT id, item_key, visibility, legacy_card_id FROM flowboard_items WHERE project_key = ${projectKey} AND legacy_card_id = ${cardId} AND deleted_at IS NULL LIMIT 1`;
+      if (byCard) {
+        const visible = await visibleItemIds(authenticated.auth, projectKey, [String(byCard.id)]);
+        if (visible.has(String(byCard.id))) item = byCard;
+      }
+    }
     if (!item) return json({ error: 'Item tidak ditemukan.' }, 404);
     if (!await can(authenticated.auth, projectKey, 'item.edit', String(item.id))) return json({ error: 'Anda tidak berhak mengubah item.' }, 403);
     const [project] = await sql`SELECT data, revision FROM flowboard_projects WHERE project_key = ${projectKey}`;
@@ -140,16 +148,37 @@ export async function PATCH(request: Request) {
     const nextDescription = typeof body.description === 'string' ? body.description.slice(0, 20_000) : String(current.description || '');
     const nextPriority = typeof body.priority === 'string' && priorities.has(body.priority) ? body.priority : String(current.priority || 'medium');
     const nextVisibility = typeof body.visibility === 'string' && visibilities.has(body.visibility) ? body.visibility : String(current.visibility || 'internal');
+    const nextStartDate = typeof body.startDate === 'string' ? body.startDate.slice(0, 10) : String(current.startDate || '');
+    const nextDueDate = typeof body.dueDate === 'string' ? body.dueDate.slice(0, 10) : String(current.dueDate || '');
+    const nextEstimatedHours = typeof body.estimatedHours === 'number' && Number.isFinite(body.estimatedHours) ? Math.max(0, body.estimatedHours) : current.estimatedHours;
+    const nextLoggedHours = typeof body.loggedHours === 'number' && Number.isFinite(body.loggedHours) ? Math.max(0, body.loggedHours) : current.loggedHours;
+    const nextBlockedBy = Array.isArray(body.blockedBy) ? body.blockedBy.filter((v): v is string => typeof v === 'string').slice(0, 30) : current.blockedBy;
+
     if (nextVisibility === 'confidential' && !await can(authenticated.auth, projectKey, 'item.view_confidential')) return json({ error: 'Anda tidak berhak menjadikan item confidential.' }, 403);
-    const nextCard = { ...current, columnId: nextColumn, title: nextTitle, description: nextDescription, priority: nextPriority, visibility: nextVisibility, updatedAt: new Date().toISOString() };
+    const nextCard = {
+      ...current,
+      columnId: nextColumn,
+      title: nextTitle,
+      description: nextDescription,
+      priority: nextPriority,
+      visibility: nextVisibility,
+      startDate: nextStartDate,
+      dueDate: nextDueDate,
+      estimatedHours: nextEstimatedHours,
+      loggedHours: nextLoggedHours,
+      blockedBy: nextBlockedBy,
+      updatedAt: new Date().toISOString(),
+    };
     const nextBoard = { ...board, cards: board.cards.map((card, index) => index === cardIndex ? nextCard : card) };
     const [updatedItem] = await sql`
       UPDATE flowboard_items SET
         title = ${nextTitle}, description = ${nextDescription}, status = ${nextColumn}, priority = ${nextPriority}, visibility = ${nextVisibility},
+        due_date = flowboard_try_date(${nextDueDate || null}),
         labels = COALESCE(${Array.isArray(body.labels) ? body.labels.filter((label): label is string => typeof label === 'string').slice(0, 30) : null}, labels),
         component = COALESCE(${typeof body.component === 'string' ? body.component.slice(0, 120) : null}, component),
         service = COALESCE(${typeof body.service === 'string' ? body.service.slice(0, 120) : null}, service),
         environment = COALESCE(${typeof body.environment === 'string' ? body.environment.slice(0, 120) : null}, environment),
+        attributes = ${JSON.stringify(nextCard)}::jsonb,
         revision = revision + 1, updated_at = now()
       WHERE id = ${item.id}
       RETURNING id, item_key, legacy_card_id, type, title, description, status, priority, estimate, due_date, visibility, revision, labels, updated_at
@@ -161,7 +190,7 @@ export async function PATCH(request: Request) {
     if (nextColumn !== current.columnId) {
       await notifyItemEvent({
         itemId: String(item.id), projectKey, kind: 'item.status_changed', actorUserId: authenticated.auth.userId,
-        payload: { cardId: item.legacy_card_id, itemKey, title: nextTitle, from: current.columnId, to: nextColumn },
+        payload: { cardId: item.legacy_card_id, itemKey: String(item.item_key), title: nextTitle, from: current.columnId, to: nextColumn },
       });
     }
     return json({ item: updatedItem, card: nextCard, revision: updated.revision });

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   ArrowRight,
+  Bell,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -20,11 +20,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Zap,
 } from 'lucide-react';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { FlowBoardIcon } from '../../components/Logo';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { KanbanCard, KanbanColumn } from '../../lib/types';
@@ -72,7 +72,18 @@ type AutomationRule = {
   trigger_count: number;
 };
 
-type ToolTab = 'workflows' | 'automations' | 'filters' | 'tokens' | 'annotations';
+type NotificationChannelRow = {
+  id: string;
+  name: string;
+  channel_type: 'slack' | 'discord' | 'webhook' | 'email';
+  target: string;
+  event_filter: string;
+  enabled: boolean;
+  last_sent_at: string | null;
+  last_error: string | null;
+};
+
+type ToolTab = 'workflows' | 'automations' | 'notifications' | 'filters' | 'tokens' | 'annotations';
 
 const empty: ToolsData = {
   tokens: [],
@@ -230,12 +241,28 @@ const COPY = {
       commit_push: 'Push Commit ke Repositori',
       bug_critical_created: 'Bug Severity Kritis Dilaporkan',
       test_run_failed: 'QA Test Run Gagal',
+      sla_overdue_check: 'Pengecekan Kartu Lewat SLA',
     },
     actions: {
       move_column: 'Pindahkan kartu ke kolom target',
       notify_team: 'Kirim notifikasi ke anggota proyek',
       flag_priority_high: 'Naikkan prioritas kartu ke Tinggi',
     },
+    tabNotifications: 'Notifikasi & Webhook',
+    notifTitle: 'Integrasi Notifikasi Eksternal (Slack, Discord, Webhook, Email)',
+    notifDesc: 'Kirim peringatan real-time saat bug kritis, PR merge, QA gagal, atau kartu melewati tenggat SLA.',
+    notifName: 'Nama saluran',
+    notifNamePh: 'mis. Channel #qa-alerts Slack',
+    notifType: 'Jenis saluran',
+    notifTarget: 'Webhook URL / Email tujuan',
+    notifTargetPh: 'https://hooks.slack.com/services/... atau qa@perusahaan.com',
+    notifFilter: 'Filter event',
+    notifSave: 'Tambah Saluran Notifikasi',
+    notifList: 'Saluran Notifikasi Terdaftar',
+    notifEmpty: 'Belum ada saluran notifikasi eksternal.',
+    notifTest: 'Uji Kirim',
+    notifTestSent: 'Pesan uji berhasil dikirim.',
+    notifSaved: 'Saluran notifikasi berhasil disimpan.',
   },
   en: {
     back: 'Back to board',
@@ -359,12 +386,28 @@ const COPY = {
       commit_push: 'Repository Commit Push',
       bug_critical_created: 'Critical Bug Reported',
       test_run_failed: 'QA Test Run Failed',
+      sla_overdue_check: 'SLA Overdue Card Scan',
     },
     actions: {
       move_column: 'Move matched card to column',
       notify_team: 'Notify project members',
       flag_priority_high: 'Escalate card priority to High',
     },
+    tabNotifications: 'Notifications & Webhooks',
+    notifTitle: 'Outbound Notifications (Slack, Discord, Webhook, Email)',
+    notifDesc: 'Deliver real-time alerts for critical bugs, merged PRs, failed QA runs, and overdue SLA cards.',
+    notifName: 'Channel name',
+    notifNamePh: 'e.g. #qa-alerts Slack Channel',
+    notifType: 'Channel provider',
+    notifTarget: 'Webhook URL or Email address',
+    notifTargetPh: 'https://hooks.slack.com/services/... or qa@company.com',
+    notifFilter: 'Event filter',
+    notifSave: 'Add Notification Channel',
+    notifList: 'Configured Notification Channels',
+    notifEmpty: 'No outbound notification channels configured yet.',
+    notifTest: 'Test',
+    notifTestSent: 'Test notification delivered.',
+    notifSaved: 'Notification channel saved.',
   },
 } as const;
 
@@ -435,6 +478,14 @@ export default function ProjectToolsPage() {
   const [autoAction, setAutoAction] = useState('move_column');
   const [autoTargetColumn, setAutoTargetColumn] = useState('');
 
+  // Outbound notification channels state
+  const [channels, setChannels] = useState<NotificationChannelRow[]>([]);
+  const [canManageChannels, setCanManageChannels] = useState(false);
+  const [channelName, setChannelName] = useState('');
+  const [channelType, setChannelType] = useState<'slack' | 'discord' | 'webhook' | 'email'>('slack');
+  const [channelTarget, setChannelTarget] = useState('');
+  const [channelEventFilter, setChannelEventFilter] = useState('all');
+
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error(t.errAuth);
     const { data: sessionData } = await neon.auth.getSession();
@@ -452,7 +503,7 @@ export default function ProjectToolsPage() {
       setError('');
       try {
         const headers = await authHeader();
-        const [toolsRes, boardRes, autoRes] = await Promise.all([
+        const [toolsRes, boardRes, autoRes, notifRes] = await Promise.all([
           fetch(`/api/project-tools?project=${encodeURIComponent(key)}`, {
             headers,
             cache: 'no-store',
@@ -462,6 +513,10 @@ export default function ProjectToolsPage() {
             cache: 'no-store',
           }),
           fetch(`/api/automations?project=${encodeURIComponent(key)}`, {
+            headers,
+            cache: 'no-store',
+          }).catch(() => null),
+          fetch(`/api/notification-channels?project=${encodeURIComponent(key)}`, {
             headers,
             cache: 'no-store',
           }).catch(() => null),
@@ -493,6 +548,12 @@ export default function ProjectToolsPage() {
           setAutomations(Array.isArray(autoJson.rules) ? autoJson.rules : []);
           setAutoCanManage(Boolean(autoJson.canManage));
           setAutoMigrationRequired(Boolean(autoJson.migrationRequired));
+        }
+
+        if (notifRes && notifRes.ok) {
+          const notifJson = await notifRes.json();
+          setChannels(Array.isArray(notifJson.channels) ? notifJson.channels : []);
+          setCanManageChannels(Boolean(notifJson.canManage));
         }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t.errLoad);
@@ -684,6 +745,83 @@ export default function ProjectToolsPage() {
     }
   };
 
+  const saveChannel = submit(async () => {
+    const res = await fetch('/api/notification-channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+      body: JSON.stringify({
+        project,
+        name: channelName,
+        channelType,
+        target: channelTarget,
+        eventFilter: channelEventFilter,
+      }),
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || t.errFail);
+    setChannelName('');
+    setChannelTarget('');
+    setNotice(t.notifSaved);
+  });
+
+  const testChannel = async (id: string) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/notification-channels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+        body: JSON.stringify({ project, kind: 'test', id }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errFail);
+      setNotice(t.notifTestSent);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleChannel = async (id: string, enabled: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/notification-channels', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+        body: JSON.stringify({ project, id, enabled }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errFail);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteChannel = async (id: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(
+        `/api/notification-channels?project=${encodeURIComponent(project)}&id=${encodeURIComponent(id)}`,
+        { method: 'DELETE', headers: await authHeader() }
+      );
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || t.errFail);
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Group live board cards into Epic -> Task Tree
   const featureTree = useMemo(() => {
     const colMap = new Map(boardColumns.map((c) => [c.id, c]));
@@ -738,40 +876,28 @@ export default function ProjectToolsPage() {
   );
 
   return (
-    <main className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <FlowBoardIcon size={28} />
-          <span className="font-display text-base font-semibold tracking-tight text-slate-900">
-            flowboard
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <LanguageToggle lang={lang} onChange={setLang} />
-          <Link
-            href={`/board?project=${encodeURIComponent(project)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t.back}</span>
-          </Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+      <WorkspaceTopBar
+        activeSection="tools"
+        project={project}
+        lang={lang}
+        onChangeLang={setLang}
+      />
 
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {t.title}
             </h1>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               {t.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void refresh(project)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{t.refresh}</span>
@@ -784,6 +910,7 @@ export default function ProjectToolsPage() {
             [
               ['workflows', t.tabWorkflows, GitMerge],
               ['automations', t.tabAutomations, Zap],
+              ['notifications', t.tabNotifications, Bell],
               ['filters', t.tabFilters, Filter],
               ...(data.permissions.design
                 ? ([
@@ -801,7 +928,7 @@ export default function ProjectToolsPage() {
               className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeTab === id
                   ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-slate-900'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-white'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -813,7 +940,7 @@ export default function ProjectToolsPage() {
         {error && (
           <p
             role="alert"
-            className="mt-5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+            className="mt-5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           >
             {error}
           </p>
@@ -821,7 +948,7 @@ export default function ProjectToolsPage() {
         {notice && (
           <p
             role="status"
-            className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+            className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
             {notice}
           </p>
@@ -836,13 +963,13 @@ export default function ProjectToolsPage() {
             {activeTab === 'workflows' && (
               <>
                 {/* 1. Visual Workflow Flowchart & Builder */}
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <h2 className="font-display text-base font-semibold text-slate-900">
+                      <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
                         {t.flowchartTitle}
                       </h2>
-                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">
+                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                         {t.flowchartSubtitle}
                       </p>
                     </div>
@@ -862,52 +989,52 @@ export default function ProjectToolsPage() {
                   {data.permissions.workflow && showWorkflowBuilder && (
                     <form
                       onSubmit={saveWorkflow}
-                      className="mt-5 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-5"
+                      className="mt-5 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-5 dark:border-indigo-900/60 dark:bg-slate-900"
                     >
-                      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
-                        <span className="text-xs font-semibold text-slate-600">
+                      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4 dark:border-slate-800">
+                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                           {t.presetLabel}
                         </span>
                         <button
                           type="button"
                           onClick={() => setStages([...WORKFLOW_PRESETS.agile])}
-                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetAgile}
                         </button>
                         <button
                           type="button"
                           onClick={() => setStages([...WORKFLOW_PRESETS.qa])}
-                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetQa}
                         </button>
                         <button
                           type="button"
                           onClick={() => setStages([...WORKFLOW_PRESETS.discovery])}
-                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetDiscovery}
                         </button>
                       </div>
 
                       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                        <label className="block text-xs font-semibold text-slate-700 sm:col-span-2">
+                        <label className="block text-xs font-semibold text-slate-700 sm:col-span-2 dark:text-slate-300">
                           {t.workflowName}
                           <input
                             required
                             value={workflowName}
                             onChange={(e) => setWorkflowName(e.target.value)}
                             placeholder={t.workflowNamePlaceholder}
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal outline-none focus:border-indigo-500"
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
                           />
                         </label>
-                        <label className="block text-xs font-semibold text-slate-700">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           {t.itemTypeLabel}
                           <select
                             value={workflowItemType}
                             onChange={(e) => setWorkflowItemType(e.target.value)}
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100"
                           >
                             <option value="task">Task</option>
                             <option value="bug">Bug</option>
@@ -919,7 +1046,7 @@ export default function ProjectToolsPage() {
 
                       <div className="mt-4">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-700">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                             {t.stagesLabel}
                           </span>
                           <button
@@ -936,7 +1063,7 @@ export default function ProjectToolsPage() {
                                 },
                               ])
                             }
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:border-indigo-300"
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-400"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             <span>{t.addStage}</span>
@@ -947,7 +1074,7 @@ export default function ProjectToolsPage() {
                           {stages.map((stage, index) => (
                             <div
                               key={index}
-                              className="rounded-xl border border-slate-200 bg-white p-3.5"
+                              className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-[#111827]"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="font-mono text-xs font-semibold text-slate-400">
@@ -968,8 +1095,8 @@ export default function ProjectToolsPage() {
                                       aria-label={`Color ${hex}`}
                                       className={`h-4 w-4 rounded-full border ${
                                         stage.color === hex
-                                          ? 'ring-2 ring-indigo-500 ring-offset-1'
-                                          : 'border-slate-200'
+                                          ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900'
+                                          : 'border-slate-200 dark:border-slate-600'
                                       }`}
                                       style={{ backgroundColor: hex }}
                                     />
@@ -978,7 +1105,7 @@ export default function ProjectToolsPage() {
                                     type="button"
                                     disabled={index === 0}
                                     onClick={() => moveStage(index, -1)}
-                                    className="ml-1 rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30"
+                                    className="ml-1 rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
                                     aria-label="Move stage left"
                                   >
                                     <ChevronLeft className="h-3.5 w-3.5" />
@@ -987,7 +1114,7 @@ export default function ProjectToolsPage() {
                                     type="button"
                                     disabled={index === stages.length - 1}
                                     onClick={() => moveStage(index, 1)}
-                                    className="rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30"
+                                    className="rounded p-1 text-slate-400 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
                                     aria-label="Move stage right"
                                   >
                                     <ChevronRight className="h-3.5 w-3.5" />
@@ -998,7 +1125,7 @@ export default function ProjectToolsPage() {
                                       onClick={() =>
                                         setStages((prev) => prev.filter((_, i) => i !== index))
                                       }
-                                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                                       aria-label="Remove stage"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
@@ -1026,7 +1153,7 @@ export default function ProjectToolsPage() {
                                       )
                                     );
                                   }}
-                                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium outline-none focus:border-indigo-500"
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                 />
                                 <input
                                   type="number"
@@ -1041,7 +1168,7 @@ export default function ProjectToolsPage() {
                                       )
                                     )
                                   }
-                                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-indigo-500"
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                                 />
                               </div>
 
@@ -1057,7 +1184,7 @@ export default function ProjectToolsPage() {
                                     )
                                   )
                                 }
-                                className="mt-2 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 outline-none focus:border-indigo-500"
+                                className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                               />
                             </div>
                           ))}
@@ -1065,7 +1192,7 @@ export default function ProjectToolsPage() {
                       </div>
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                           <input
                             type="checkbox"
                             checked={workflowIsDefault}
@@ -1080,7 +1207,7 @@ export default function ProjectToolsPage() {
 
                   {/* Existing Workflows Rendered as Interactive Flowchart Nodes */}
                   {data.workflows.length === 0 ? (
-                    <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                    <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       {t.noWorkflows}
                     </p>
                   ) : (
@@ -1092,14 +1219,14 @@ export default function ProjectToolsPage() {
                         return (
                           <div
                             key={workflow.id}
-                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 sm:p-5"
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
-                                <p className="font-display text-sm font-semibold text-slate-900">
+                                <p className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                                   {workflow.name}
                                 </p>
-                                <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+                                <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                   {workflow.item_type}
                                   {workflow.is_default ? ' · default' : ''} · {flowStates.length}{' '}
                                   stages
@@ -1123,10 +1250,10 @@ export default function ProjectToolsPage() {
                                       onClick={() =>
                                         setSelectedStage({ workflowId: workflow.id, stage })
                                       }
-                                      className={`min-w-[156px] rounded-xl border bg-white px-3.5 py-2.5 text-left transition-colors ${
+                                      className={`min-w-[156px] rounded-xl border bg-white px-3.5 py-2.5 text-left transition-colors dark:bg-[#111827] ${
                                         isSelected
-                                          ? 'border-indigo-500 ring-2 ring-indigo-100'
-                                          : 'border-slate-200 hover:border-indigo-300'
+                                          ? 'border-indigo-500 ring-2 ring-indigo-100 dark:ring-indigo-900/50'
+                                          : 'border-slate-200 hover:border-indigo-300 dark:border-slate-700 dark:hover:border-indigo-500'
                                       }`}
                                     >
                                       <div className="flex items-center justify-between gap-2">
@@ -1140,12 +1267,12 @@ export default function ProjectToolsPage() {
                                           {String(idx + 1).padStart(2, '0')}
                                         </span>
                                         {stage.wipLimit ? (
-                                          <span className="font-mono text-[10px] font-semibold tabular-nums text-slate-500">
+                                          <span className="font-mono text-[10px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">
                                             WIP {stage.wipLimit}
                                           </span>
                                         ) : null}
                                       </div>
-                                      <p className="mt-1 text-xs font-semibold text-slate-900">
+                                      <p className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
                                         {stage.label}
                                       </p>
                                       <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
@@ -1162,22 +1289,22 @@ export default function ProjectToolsPage() {
 
                             {/* Selected Stage Inspector */}
                             {activeInspector && (
-                              <div className="mt-4 rounded-xl border border-indigo-200/80 bg-white p-4 text-xs">
+                              <div className="mt-4 rounded-xl border border-indigo-200/80 bg-white p-4 text-xs dark:border-indigo-900/60 dark:bg-[#111827]">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <p className="font-semibold text-slate-900">
+                                  <p className="font-semibold text-slate-900 dark:text-white">
                                     {t.stageInspector}: {activeInspector.label} (
-                                    <span className="font-mono text-indigo-600">
+                                    <span className="font-mono text-indigo-600 dark:text-indigo-400">
                                       {activeInspector.key}
                                     </span>
                                     )
                                   </p>
-                                  <span className="font-mono text-[11px] text-slate-500">
+                                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {t.stageWipText}{' '}
                                     {activeInspector.wipLimit ?? t.noWip}
                                   </span>
                                 </div>
-                                <p className="mt-2 text-slate-600">
-                                  <strong className="text-slate-800">{t.stageDodText}</strong>{' '}
+                                <p className="mt-2 text-slate-600 dark:text-slate-300">
+                                  <strong className="text-slate-800 dark:text-slate-100">{t.stageDodText}</strong>{' '}
                                   {activeInspector.definitionOfDone || t.noDod}
                                 </p>
                                 <p className="mt-1 font-mono text-[11px] text-slate-400">
@@ -1193,20 +1320,20 @@ export default function ProjectToolsPage() {
                 </section>
 
                 {/* 2. Live Feature & Task Hierarchy Tree */}
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900">
-                        <FolderTree className="h-4 w-4 text-indigo-600" />
+                      <h2 className="flex items-center gap-2 font-display text-base font-semibold text-slate-900 dark:text-white">
+                        <FolderTree className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         <span>{t.treeTitle}</span>
                       </h2>
-                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500">
+                      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                         {t.treeSubtitle}
                       </p>
                     </div>
                     <Link
                       href={`/board?project=${encodeURIComponent(project)}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
                     >
                       <span>{t.openBoard}</span>
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -1221,13 +1348,13 @@ export default function ProjectToolsPage() {
                         value={treeSearch}
                         onChange={(e) => setTreeSearch(e.target.value)}
                         placeholder={t.treeSearch}
-                        className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs outline-none focus:border-indigo-500"
+                        className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
                     <select
                       value={treeColumn}
                       onChange={(e) => setTreeColumn(e.target.value)}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
                       <option value="all">{t.treeAllCols}</option>
                       {boardColumns.map((col) => (
@@ -1243,21 +1370,21 @@ export default function ProjectToolsPage() {
                         for (const group of featureTree) next[group.epic] = true;
                         setExpandedEpics(next);
                       }}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300"
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                     >
                       {t.expandAll}
                     </button>
                     <button
                       type="button"
                       onClick={() => setExpandedEpics({})}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300"
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
                     >
                       {t.collapseAll}
                     </button>
                   </div>
 
                   {featureTree.length === 0 ? (
-                    <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                    <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       {t.treeEmpty}
                     </p>
                   ) : (
@@ -1267,7 +1394,7 @@ export default function ProjectToolsPage() {
                         return (
                           <div
                             key={epic}
-                            className="rounded-xl border border-slate-200 bg-[#F8F9FB]"
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-800 dark:bg-slate-900"
                           >
                             <button
                               type="button"
@@ -1282,19 +1409,19 @@ export default function ProjectToolsPage() {
                                 ) : (
                                   <ChevronRight className="h-4 w-4 text-slate-400" />
                                 )}
-                                <Layers className="h-4 w-4 text-indigo-600" />
-                                <span className="font-display text-sm font-semibold text-slate-900">
+                                <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                                <span className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                                   {epic}
                                 </span>
-                                <span className="font-mono text-xs tabular-nums text-slate-500">
+                                <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                                   · {cards.length} task
                                 </span>
                               </div>
                               <div className="flex items-center gap-3">
-                                <span className="font-mono text-xs tabular-nums text-slate-500">
+                                <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
                                   {doneCount}/{cards.length} ({pct}%)
                                 </span>
-                                <span className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200">
+                                <span className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                                   <span
                                     className="block h-full rounded-full bg-indigo-600"
                                     style={{ width: `${pct}%` }}
@@ -1304,7 +1431,7 @@ export default function ProjectToolsPage() {
                             </button>
 
                             {isOpen && (
-                              <ul className="space-y-2 border-t border-slate-200 bg-white p-3.5">
+                              <ul className="space-y-2 border-t border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#111827]">
                                 {cards.map((card) => {
                                   const col = colMap.get(card.columnId);
                                   const clDone = card.checklist.filter((c) => c.completed).length;
@@ -1312,7 +1439,7 @@ export default function ProjectToolsPage() {
                                   return (
                                     <li
                                       key={card.id}
-                                      className="rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-3.5 py-2.5"
+                                      className="rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-900"
                                     >
                                       <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div className="flex min-w-0 items-center gap-2.5">
@@ -1322,11 +1449,11 @@ export default function ProjectToolsPage() {
                                               backgroundColor: col?.color || '#64748B',
                                             }}
                                           />
-                                          <span className="truncate text-xs font-semibold text-slate-900">
+                                          <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                                             {card.title}
                                           </span>
                                         </div>
-                                        <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                                        <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
                                           <span>{col?.name || card.columnId}</span>
                                           <span>·</span>
                                           <span className="capitalize">{card.priority}</span>
@@ -1348,21 +1475,21 @@ export default function ProjectToolsPage() {
                                       </div>
 
                                       {clTotal > 0 && (
-                                        <ul className="mt-2 space-y-1 border-t border-slate-200/70 pt-2 pl-4">
+                                        <ul className="mt-2 space-y-1 border-t border-slate-200/70 pt-2 pl-4 dark:border-slate-800">
                                           {card.checklist.map((item) => (
                                             <li
                                               key={item.id}
                                               className={`flex items-center gap-2 text-[11px] ${
                                                 item.completed
                                                   ? 'text-slate-400 line-through'
-                                                  : 'text-slate-600'
+                                                  : 'text-slate-600 dark:text-slate-300'
                                               }`}
                                             >
                                               <Check
                                                 className={`h-3 w-3 shrink-0 ${
                                                   item.completed
-                                                    ? 'text-emerald-600'
-                                                    : 'text-slate-300'
+                                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                                    : 'text-slate-300 dark:text-slate-600'
                                                 }`}
                                               />
                                               <span>{item.text}</span>
@@ -1389,20 +1516,20 @@ export default function ProjectToolsPage() {
 
             {activeTab === 'automations' && (
               <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
-                    <Zap className="h-4 w-4 text-indigo-600" />
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                    <Zap className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                     <span>{t.autoTitle}</span>
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500">{t.autoDesc}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.autoDesc}</p>
                   {autoMigrationRequired && (
-                    <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
                       {t.autoMigrationNote}
                     </p>
                   )}
 
                   <form onSubmit={saveAutomation} className="mt-4 space-y-3">
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.autoNameLabel}
                       <input
                         required
@@ -1410,16 +1537,16 @@ export default function ProjectToolsPage() {
                         value={autoName}
                         onChange={(e) => setAutoName(e.target.value)}
                         placeholder={t.autoNamePh}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 disabled:bg-slate-50"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:disabled:bg-slate-800"
                       />
                     </label>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.autoTriggerLabel}
                       <select
                         disabled={!autoCanManage || autoMigrationRequired}
                         value={autoTrigger}
                         onChange={(e) => setAutoTrigger(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         {Object.entries(t.triggers).map(([key, label]) => (
                           <option key={key} value={key}>
@@ -1428,13 +1555,13 @@ export default function ProjectToolsPage() {
                         ))}
                       </select>
                     </label>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.autoActionLabel}
                       <select
                         disabled={!autoCanManage || autoMigrationRequired}
                         value={autoAction}
                         onChange={(e) => setAutoAction(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         {Object.entries(t.actions).map(([key, label]) => (
                           <option key={key} value={key}>
@@ -1444,14 +1571,14 @@ export default function ProjectToolsPage() {
                       </select>
                     </label>
                     {autoAction === 'move_column' && (
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.autoTargetColLabel}
                         <select
                           required
                           disabled={!autoCanManage || autoMigrationRequired}
                           value={autoTargetColumn}
                           onChange={(e) => setAutoTargetColumn(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {boardColumns.map((col) => (
                             <option key={col.id} value={col.id}>
@@ -1465,12 +1592,12 @@ export default function ProjectToolsPage() {
                   </form>
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.autoRulesList} ({automations.length})
                   </h2>
                   {automations.length === 0 ? (
-                    <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+                    <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       {t.autoNoRules}
                     </p>
                   ) : (
@@ -1482,12 +1609,12 @@ export default function ProjectToolsPage() {
                         return (
                           <li
                             key={rule.id}
-                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs"
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="font-semibold text-slate-900">{rule.name}</p>
-                                <p className="mt-1 text-[11px] text-slate-600">
+                                <p className="font-semibold text-slate-900 dark:text-white">{rule.name}</p>
+                                <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
                                   {(t.triggers as Record<string, string>)[rule.trigger_type] ||
                                     rule.trigger_type}{' '}
                                   →{' '}
@@ -1516,8 +1643,8 @@ export default function ProjectToolsPage() {
                                     }
                                     className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
                                       rule.enabled
-                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                        : 'border-slate-200 bg-white text-slate-500'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                        : 'border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
                                     }`}
                                   >
                                     {rule.enabled ? t.autoEnabled : t.autoDisabled}
@@ -1526,7 +1653,7 @@ export default function ProjectToolsPage() {
                                     type="button"
                                     disabled={busy}
                                     onClick={() => void deleteAutomationRule(rule.id)}
-                                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
                                     aria-label="Delete rule"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -1543,40 +1670,177 @@ export default function ProjectToolsPage() {
               </div>
             )}
 
+            {activeTab === 'notifications' && (
+              <div className="grid gap-5 lg:grid-cols-2">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                    <Bell className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>{t.notifTitle}</span>
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.notifDesc}</p>
+
+                  <form onSubmit={saveChannel} className="mt-4 space-y-3">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {t.notifName}
+                      <input
+                        required
+                        disabled={!canManageChannels}
+                        value={channelName}
+                        onChange={(e) => setChannelName(e.target.value)}
+                        placeholder={t.notifNamePh}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.notifType}
+                        <select
+                          disabled={!canManageChannels}
+                          value={channelType}
+                          onChange={(e) => setChannelType(e.target.value as 'slack' | 'discord' | 'webhook' | 'email')}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="slack">Slack Incoming Webhook</option>
+                          <option value="discord">Discord Webhook</option>
+                          <option value="webhook">Custom JSON Webhook</option>
+                          <option value="email">Email (Resend)</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {t.notifFilter}
+                        <select
+                          disabled={!canManageChannels}
+                          value={channelEventFilter}
+                          onChange={(e) => setChannelEventFilter(e.target.value)}
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="all">{lang === 'id' ? 'Semua Event Penting' : 'All Key Events'}</option>
+                          <option value="bug">Bug & Security</option>
+                          <option value="qa">QA & Test Runs</option>
+                          <option value="git">Git PR & Commits</option>
+                          <option value="sla">SLA Overdue</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {t.notifTarget}
+                      <input
+                        required
+                        disabled={!canManageChannels}
+                        value={channelTarget}
+                        onChange={(e) => setChannelTarget(e.target.value)}
+                        placeholder={t.notifTargetPh}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal outline-none focus:border-indigo-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </label>
+                    {canManageChannels && button(t.notifSave)}
+                  </form>
+                </section>
+
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                    {t.notifList} ({channels.length})
+                  </h2>
+                  {channels.length === 0 ? (
+                    <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                      {t.notifEmpty}
+                    </p>
+                  ) : (
+                    <ul className="mt-4 space-y-2.5">
+                      {channels.map((ch) => (
+                        <li
+                          key={ch.id}
+                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-white">{ch.name}</p>
+                              <p className="mt-0.5 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                {ch.channel_type.toUpperCase()} · {ch.event_filter} · {ch.target}
+                              </p>
+                              {ch.last_error && (
+                                <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                                  {ch.last_error}
+                                </p>
+                              )}
+                            </div>
+                            {canManageChannels && (
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void testChannel(ch.id)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  <span>{t.notifTest}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void toggleChannel(ch.id, !ch.enabled)}
+                                  className={`rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                                    ch.enabled
+                                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                      : 'border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                                  }`}
+                                >
+                                  {ch.enabled ? t.autoEnabled : t.autoDisabled}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void deleteChannel(ch.id)}
+                                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                  aria-label="Delete channel"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            )}
+
             {activeTab === 'filters' && (
               <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.filterCard}
                   </h2>
-                  <p className="mt-1 text-xs text-slate-500">{t.filterHint}</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.filterHint}</p>
                   <form onSubmit={saveFilter} className="mt-4 space-y-3">
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.filterName}
                       <input
                         required
                         value={filterName}
                         onChange={(e) => setFilterName(e.target.value)}
                         placeholder={t.filterNamePlaceholder}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.filterSearchLabel}
                       <input
                         value={filterSearchText}
                         onChange={(e) => setFilterSearchText(e.target.value)}
                         placeholder={t.filterSearchPlaceholder}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.filterStatusLabel}
                         <select
                           value={filterStatus}
                           onChange={(e) => setFilterStatus(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="">{t.allStatuses}</option>
                           {boardColumns.map((col) => (
@@ -1586,12 +1850,12 @@ export default function ProjectToolsPage() {
                           ))}
                         </select>
                       </label>
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.filterPriorityLabel}
                         <select
                           value={filterPriority}
                           onChange={(e) => setFilterPriority(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="">{t.allPriorities}</option>
                           <option value="high">{t.prioHigh}</option>
@@ -1600,7 +1864,7 @@ export default function ProjectToolsPage() {
                         </select>
                       </label>
                     </div>
-                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                       <input
                         type="checkbox"
                         checked={filterShared}
@@ -1612,12 +1876,12 @@ export default function ProjectToolsPage() {
                   </form>
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.savedFiltersTitle}
                   </h2>
                   {data.filters.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500">{t.noFilters}</p>
+                    <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noFilters}</p>
                   ) : (
                     <ul className="mt-4 space-y-2.5">
                       {data.filters.map((filter) => {
@@ -1630,17 +1894,17 @@ export default function ProjectToolsPage() {
                         return (
                           <li
                             key={String(filter.id)}
-                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs"
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-slate-900">
+                              <span className="font-semibold text-slate-900 dark:text-white">
                                 {String(filter.name)}
                               </span>
-                              <span className="text-[11px] text-slate-500">
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
                                 {filter.is_shared ? t.sharedLabel : t.privateLabel}
                               </span>
                             </div>
-                            <p className="mt-1 font-mono text-[11px] text-slate-600">
+                            <p className="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">
                               {parts.length ? parts.join(' · ') : JSON.stringify(filter.query)}
                             </p>
                           </li>
@@ -1654,27 +1918,27 @@ export default function ProjectToolsPage() {
 
             {activeTab === 'tokens' && data.permissions.design && (
               <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.tokensCard}
                   </h2>
                   <form onSubmit={saveToken} className="mt-4 space-y-3">
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.tokenKey}
                       <input
                         required
                         value={tokenKey}
                         onChange={(e) => setTokenKey(e.target.value)}
                         placeholder="color.brand.primary"
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-normal outline-none focus:border-indigo-500"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.category}
                       <select
                         value={tokenCategory}
                         onChange={(e) => setTokenCategory(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         <option value="color">{t.catColor}</option>
                         <option value="typography">{t.catTypography}</option>
@@ -1683,7 +1947,7 @@ export default function ProjectToolsPage() {
                         <option value="link">{t.catLink}</option>
                       </select>
                     </label>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.tokenValue}
                       <div className="mt-1.5 flex items-center gap-2">
                         {tokenCategory === 'color' && (
@@ -1692,7 +1956,7 @@ export default function ProjectToolsPage() {
                             aria-label="Color picker"
                             value={/^#[0-9a-f]{6}$/i.test(tokenValue) ? tokenValue : '#635bff'}
                             onChange={(e) => setTokenValue(e.target.value)}
-                            className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                            className="h-10 w-12 cursor-pointer rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
                           />
                         )}
                         <input
@@ -1700,7 +1964,7 @@ export default function ProjectToolsPage() {
                           value={tokenValue}
                           onChange={(e) => setTokenValue(e.target.value)}
                           placeholder="#635bff"
-                          className="w-full rounded-lg border border-slate-200 px-3 py-2.5 font-mono text-xs font-normal outline-none focus:border-indigo-500"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </div>
                     </label>
@@ -1708,12 +1972,12 @@ export default function ProjectToolsPage() {
                   </form>
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.tokensCard} ({data.tokens.length})
                   </h2>
                   {data.tokens.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500">{t.noTokens}</p>
+                    <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noTokens}</p>
                   ) : (
                     <ul className="mt-4 space-y-2">
                       {data.tokens.map((token) => {
@@ -1727,20 +1991,20 @@ export default function ProjectToolsPage() {
                         return (
                           <li
                             key={String(token.token_key)}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3.5 py-2.5 text-xs"
+                            className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               {isColor && (
                                 <span
-                                  className="h-5 w-5 shrink-0 rounded-md border border-slate-300"
+                                  className="h-5 w-5 shrink-0 rounded-md border border-slate-300 dark:border-slate-600"
                                   style={{ backgroundColor: String(rawVal) }}
                                 />
                               )}
-                              <span className="truncate font-mono font-semibold text-slate-900">
+                              <span className="truncate font-mono font-semibold text-slate-900 dark:text-white">
                                 {String(token.token_key)}
                               </span>
                             </div>
-                            <span className="shrink-0 font-mono text-[11px] text-slate-600">
+                            <span className="shrink-0 font-mono text-[11px] text-slate-600 dark:text-slate-400">
                               {String(token.category)} · {rawVal}
                             </span>
                           </li>
@@ -1754,11 +2018,11 @@ export default function ProjectToolsPage() {
 
             {activeTab === 'annotations' && data.permissions.design && (
               <div className="grid gap-5 lg:grid-cols-2">
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.annotationCard}
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {t.annotationHint}
                   </p>
 
@@ -1774,7 +2038,7 @@ export default function ProjectToolsPage() {
                       setAnnotationX(nx.toFixed(2));
                       setAnnotationY(ny.toFixed(2));
                     }}
-                    className="relative mt-4 h-44 w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB]"
+                    className="relative mt-4 h-44 w-full cursor-crosshair overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-700 dark:bg-slate-900"
                   >
                     <span className="pointer-events-none absolute left-3 top-2.5 font-mono text-[11px] text-slate-400">
                       X {annotationX} · Y {annotationY}
@@ -1807,53 +2071,53 @@ export default function ProjectToolsPage() {
 
                   <form onSubmit={saveAnnotation} className="mt-4 space-y-3">
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.annotationLinkId}
                         <input
                           required
                           value={annotationLink}
                           onChange={(e) => setAnnotationLink(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs font-normal outline-none focus:border-indigo-500"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </label>
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.annotationItemId}
                         <input
                           required
                           value={annotationItem}
                           onChange={(e) => setAnnotationItem(e.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs font-normal outline-none focus:border-indigo-500"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </label>
                     </div>
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.annotationNote}
                       <input
                         required
                         value={annotationBody}
                         onChange={(e) => setAnnotationBody(e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-normal outline-none focus:border-indigo-500"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
                     {button(t.addAnnotation)}
                   </form>
                 </section>
 
-                <section className="rounded-xl border border-slate-200 bg-white p-6">
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.annotationCard} ({data.annotations.length})
                   </h2>
                   {data.annotations.length === 0 ? (
-                    <p className="mt-4 text-xs text-slate-500">{t.noAnnotations}</p>
+                    <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noAnnotations}</p>
                   ) : (
                     <ul className="mt-4 space-y-2.5">
                       {data.annotations.map((annotation, idx) => (
                         <li
                           key={String(annotation.id)}
-                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs"
+                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono font-semibold text-slate-900">
+                            <span className="font-mono font-semibold text-slate-900 dark:text-white">
                               #{idx + 1} · {String(annotation.item_key)} · (
                               {String(annotation.x)}, {String(annotation.y)})
                             </span>
@@ -1868,14 +2132,14 @@ export default function ProjectToolsPage() {
                               }
                               className={`text-[11px] font-semibold hover:underline ${
                                 annotation.resolved_at
-                                  ? 'text-emerald-700'
-                                  : 'text-indigo-600'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-indigo-600 dark:text-indigo-400'
                               }`}
                             >
                               {annotation.resolved_at ? t.reopenText : t.markResolved}
                             </button>
                           </div>
-                          <p className="mt-1 text-slate-700">{String(annotation.body)}</p>
+                          <p className="mt-1 text-slate-700 dark:text-slate-300">{String(annotation.body)}</p>
                           <p className="mt-1 font-mono text-[10px] text-slate-400">
                             {annotation.resolved_at ? t.resolvedText : t.openText}
                           </p>

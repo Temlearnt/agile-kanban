@@ -96,26 +96,54 @@ async function syncSnapshotItems(key: string, snapshot: Snapshot) {
     const status = typeof card.columnId === 'string' ? card.columnId : 'backlog';
     const priority = card.priority === 'low' || card.priority === 'medium' || card.priority === 'high' ? card.priority : 'medium';
     const visibility = card.visibility === 'shared' || card.visibility === 'confidential' ? card.visibility : 'internal';
+    const startDate = typeof card.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(card.startDate) ? card.startDate : null;
     const dueDate = typeof card.dueDate === 'string' ? card.dueDate : null;
-    await sql`WITH existing AS (
-      SELECT id, item_key FROM flowboard_items WHERE project_key = ${key} AND legacy_card_id = ${legacyId}
-    ), allocated AS (
-      UPDATE flowboard_item_counters SET next_number = next_number + 1
-      WHERE project_key = ${key} AND NOT EXISTS (SELECT 1 FROM existing)
-      RETURNING next_number - 1 AS item_number
-    )
-    INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, visibility, attributes)
-    SELECT COALESCE(existing.id, md5(${key} || ':' || ${legacyId})), ${key},
-      COALESCE(existing.item_key, upper(COALESCE(NULLIF(left(regexp_replace(${key}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number),
-      ${legacyId}, 'task', ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), ${visibility}, ${JSON.stringify(card)}::jsonb
-    FROM flowboard_projects project LEFT JOIN existing ON true LEFT JOIN allocated ON true
-    WHERE project.project_key = ${key}
-    ON CONFLICT (project_key, legacy_card_id) DO UPDATE SET
-      title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
-      priority = EXCLUDED.priority, due_date = EXCLUDED.due_date, visibility = EXCLUDED.visibility,
-      attributes = EXCLUDED.attributes,
-      revision = flowboard_items.revision + CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
-      updated_at = CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
+    const blockedByKeys = Array.isArray(card.blockedBy) ? card.blockedBy.filter((v): v is string => typeof v === 'string').slice(0, 30) : [];
+    const estimatedHours = typeof card.estimatedHours === 'number' && Number.isFinite(card.estimatedHours) ? card.estimatedHours : null;
+    const loggedHours = typeof card.loggedHours === 'number' && Number.isFinite(card.loggedHours) ? Math.max(0, card.loggedHours) : 0;
+    try {
+      await sql`WITH existing AS (
+        SELECT id, item_key FROM flowboard_items WHERE project_key = ${key} AND legacy_card_id = ${legacyId}
+      ), allocated AS (
+        UPDATE flowboard_item_counters SET next_number = next_number + 1
+        WHERE project_key = ${key} AND NOT EXISTS (SELECT 1 FROM existing)
+        RETURNING next_number - 1 AS item_number
+      )
+      INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, start_date, blocked_by_keys, estimated_hours, logged_hours, visibility, attributes)
+      SELECT COALESCE(existing.id, md5(${key} || ':' || ${legacyId})), ${key},
+        COALESCE(existing.item_key, upper(COALESCE(NULLIF(left(regexp_replace(${key}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number),
+        ${legacyId}, 'task', ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), flowboard_try_date(${startDate}), ${blockedByKeys}, ${estimatedHours}, ${loggedHours}, ${visibility}, ${JSON.stringify(card)}::jsonb
+      FROM flowboard_projects project LEFT JOIN existing ON true LEFT JOIN allocated ON true
+      WHERE project.project_key = ${key}
+      ON CONFLICT (project_key, legacy_card_id) DO UPDATE SET
+        title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
+        priority = EXCLUDED.priority, due_date = EXCLUDED.due_date, start_date = EXCLUDED.start_date,
+        blocked_by_keys = EXCLUDED.blocked_by_keys, estimated_hours = EXCLUDED.estimated_hours, logged_hours = EXCLUDED.logged_hours,
+        visibility = EXCLUDED.visibility, attributes = EXCLUDED.attributes,
+        revision = flowboard_items.revision + CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
+        updated_at = CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
+    } catch (error) {
+      if ((error as { code?: string })?.code !== '42703') throw error;
+      await sql`WITH existing AS (
+        SELECT id, item_key FROM flowboard_items WHERE project_key = ${key} AND legacy_card_id = ${legacyId}
+      ), allocated AS (
+        UPDATE flowboard_item_counters SET next_number = next_number + 1
+        WHERE project_key = ${key} AND NOT EXISTS (SELECT 1 FROM existing)
+        RETURNING next_number - 1 AS item_number
+      )
+      INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, visibility, attributes)
+      SELECT COALESCE(existing.id, md5(${key} || ':' || ${legacyId})), ${key},
+        COALESCE(existing.item_key, upper(COALESCE(NULLIF(left(regexp_replace(${key}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number),
+        ${legacyId}, 'task', ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), ${visibility}, ${JSON.stringify(card)}::jsonb
+      FROM flowboard_projects project LEFT JOIN existing ON true LEFT JOIN allocated ON true
+      WHERE project.project_key = ${key}
+      ON CONFLICT (project_key, legacy_card_id) DO UPDATE SET
+        title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
+        priority = EXCLUDED.priority, due_date = EXCLUDED.due_date, visibility = EXCLUDED.visibility,
+        attributes = EXCLUDED.attributes,
+        revision = flowboard_items.revision + CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
+        updated_at = CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
+    }
   }
 }
 

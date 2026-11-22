@@ -23,6 +23,7 @@ import {
   ListOrdered,
   Minus,
   Plus,
+  Printer,
   Quote,
   Table2,
   Trash2,
@@ -57,6 +58,7 @@ const COPY = {
     insertTemplate: 'Isi Template Peran',
     exportWord: 'Unduh Word (.doc)',
     exportMd: 'Unduh .md',
+    printPdf: 'Cetak / PDF',
     copyAll: 'Salin',
     copied: 'Tersalin',
     blockStyle: 'Gaya Paragraf',
@@ -92,6 +94,7 @@ const COPY = {
     insertTemplate: 'Insert Role Template',
     exportWord: 'Download Word (.doc)',
     exportMd: 'Download .md',
+    printPdf: 'Print / PDF',
     copyAll: 'Copy',
     copied: 'Copied',
     blockStyle: 'Paragraph Style',
@@ -267,15 +270,46 @@ function inlineFormatSafeHtml(raw: string): string {
   return escaped;
 }
 
-// Safe React JSX inline formatter (never uses dangerouslySetInnerHTML)
-function InlineTextPreview({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|`[^`]+`)/g);
+export type EmbeddedCardRef = {
+  id: string;
+  title: string;
+  columnName?: string;
+  priority?: string;
+};
+
+// Safe React JSX inline formatter supporting [[CARD:<id>]] live embeds (never uses dangerouslySetInnerHTML)
+function InlineTextPreview({
+  text,
+  cards = [],
+}: {
+  text: string;
+  cards?: EmbeddedCardRef[];
+}) {
+  const parts = text.split(/(\[\[CARD:[^\]]+\]\]|\*\*[^*]+\*\*|\*[^*]+\*|__[^_]+__|`[^`]+`)/g);
   return (
     <>
       {parts.map((part, idx) => {
+        if (part.startsWith('[[CARD:') && part.endsWith(']]')) {
+          const refKey = part.slice(7, -2).trim();
+          const found = cards.find(
+            (c) => c.id === refKey || c.id.toLowerCase() === refKey.toLowerCase()
+          );
+          return (
+            <span
+              key={idx}
+              className="mx-0.5 inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-800 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
+            >
+              <KanbanSquare className="h-3 w-3 shrink-0" />
+              <span>{found ? found.title : refKey}</span>
+              {found?.columnName && (
+                <span className="font-mono text-[10px] opacity-75">· {found.columnName}</span>
+              )}
+            </span>
+          );
+        }
         if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
           return (
-            <strong key={idx} className="font-semibold text-slate-950">
+            <strong key={idx} className="font-semibold text-slate-950 dark:text-white">
               {part.slice(2, -2)}
             </strong>
           );
@@ -298,7 +332,7 @@ function InlineTextPreview({ text }: { text: string }) {
           return (
             <code
               key={idx}
-              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.9em] text-indigo-700"
+              className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.9em] text-indigo-700 dark:bg-slate-800 dark:text-indigo-300"
             >
               {part.slice(1, -1)}
             </code>
@@ -319,6 +353,7 @@ export function WordDocumentEditor({
   onChangeContent,
   onInsertTemplate,
   onConvertBlockToCard,
+  cards = [],
   lang,
 }: {
   title: string;
@@ -329,6 +364,7 @@ export function WordDocumentEditor({
   onChangeContent: (next: string) => void;
   onInsertTemplate: () => void;
   onConvertBlockToCard?: (text: string) => void;
+  cards?: EmbeddedCardRef[];
   lang: 'id' | 'en';
 }) {
   const t = COPY[lang];
@@ -494,15 +530,15 @@ export function WordDocumentEditor({
   return (
     <div className="mt-4 space-y-3">
       {/* Top Word Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3 py-2.5">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8F9FB] px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/70 print:hidden">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
           <button
             type="button"
             onClick={() => setMode('word')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
               mode === 'word'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
@@ -514,7 +550,7 @@ export function WordDocumentEditor({
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
               mode === 'markdown'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:text-slate-900'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             <Code className="h-3.5 w-3.5" />
@@ -526,7 +562,7 @@ export function WordDocumentEditor({
           <button
             type="button"
             onClick={onInsertTemplate}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400"
           >
             {t.insertTemplate}
           </button>
@@ -537,7 +573,7 @@ export function WordDocumentEditor({
               setCopied(true);
               window.setTimeout(() => setCopied(false), 1800);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copied ? t.copied : t.copyAll}</span>
@@ -545,15 +581,23 @@ export function WordDocumentEditor({
           <button
             type="button"
             onClick={exportAsMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <Download className="h-3.5 w-3.5" />
             <span>{t.exportMd}</span>
           </button>
           <button
             type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            <span>{t.printPdf}</span>
+          </button>
+          <button
+            type="button"
             onClick={exportAsWordDoc}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
           >
             <Download className="h-3.5 w-3.5" />
             <span>{t.exportWord}</span>
@@ -564,7 +608,7 @@ export function WordDocumentEditor({
       {mode === 'word' ? (
         <>
           {/* Word Formatting Ribbon */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900 print:hidden">
             <select
               aria-label={t.blockStyle}
               value={activeBlock?.type || 'paragraph'}
@@ -573,7 +617,7 @@ export function WordDocumentEditor({
                   updateBlock(activeBlock.id, { type: e.target.value as BlockType });
                 }
               }}
-              className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+              className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               <option value="paragraph">{t.optParagraph}</option>
               <option value="h1">{t.optH1}</option>
@@ -585,14 +629,14 @@ export function WordDocumentEditor({
               <option value="quote">{t.optQuote}</option>
             </select>
 
-            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+            <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
 
             {/* Inline Formatting */}
             <button
               type="button"
               onClick={() => toggleInlineMarker('**')}
               title="Bold"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Bold className="h-3.5 w-3.5" />
             </button>
@@ -600,7 +644,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => toggleInlineMarker('*')}
               title="Italic"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Italic className="h-3.5 w-3.5" />
             </button>
@@ -608,7 +652,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => toggleInlineMarker('__')}
               title="Underline"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Underline className="h-3.5 w-3.5" />
             </button>
@@ -616,19 +660,19 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => toggleInlineMarker('`')}
               title="Code"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Code className="h-3.5 w-3.5" />
             </button>
 
-            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+            <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
 
             {/* Headings & Lists Quick Buttons */}
             <button
               type="button"
               onClick={() => addBlockAfter('h1', activeBlock?.id)}
               title="Heading 1"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Heading1 className="h-3.5 w-3.5" />
             </button>
@@ -636,7 +680,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('h2', activeBlock?.id)}
               title="Heading 2"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Heading2 className="h-3.5 w-3.5" />
             </button>
@@ -644,7 +688,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('h3', activeBlock?.id)}
               title="Heading 3"
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Heading3 className="h-3.5 w-3.5" />
             </button>
@@ -652,7 +696,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('bullet', activeBlock?.id)}
               title={t.optBullet}
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <List className="h-3.5 w-3.5" />
             </button>
@@ -660,7 +704,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('numbered', activeBlock?.id)}
               title={t.optNumbered}
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <ListOrdered className="h-3.5 w-3.5" />
             </button>
@@ -668,7 +712,7 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('checklist', activeBlock?.id)}
               title={t.optChecklist}
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <CheckSquare className="h-3.5 w-3.5" />
             </button>
@@ -676,12 +720,12 @@ export function WordDocumentEditor({
               type="button"
               onClick={() => addBlockAfter('quote', activeBlock?.id)}
               title={t.optQuote}
-              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Quote className="h-3.5 w-3.5" />
             </button>
 
-            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+            <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
 
             {/* Alignment */}
             {(
@@ -697,20 +741,20 @@ export function WordDocumentEditor({
                 onClick={() => activeBlock && updateBlock(activeBlock.id, { align: alignKey })}
                 className={`rounded-md p-1.5 ${
                   activeBlock?.align === alignKey
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
               </button>
             ))}
 
-            <span className="mx-1 h-5 w-px bg-slate-200" aria-hidden="true" />
+            <span className="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
 
             <button
               type="button"
               onClick={() => addBlockAfter('table', activeBlock?.id)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Table2 className="h-3.5 w-3.5 text-indigo-600" />
               <span>{t.addTable}</span>
@@ -718,7 +762,7 @@ export function WordDocumentEditor({
             <button
               type="button"
               onClick={() => addBlockAfter('divider', activeBlock?.id)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[#F8F9FB] px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Minus className="h-3.5 w-3.5" />
               <span>{t.addDivider}</span>
@@ -726,14 +770,14 @@ export function WordDocumentEditor({
           </div>
 
           {/* A4 Paper Sheet Workspace */}
-          <div className="rounded-xl border border-slate-200 bg-[#EEF1F6] p-4 sm:p-8">
-            <div className="mx-auto min-h-[580px] max-w-[780px] rounded-lg border border-slate-200 bg-white px-6 py-8 shadow-xs sm:px-12 sm:py-10">
+          <div className="rounded-xl border border-slate-200 bg-[#EEF1F6] p-4 dark:border-slate-800 dark:bg-slate-900/70 sm:p-8 print:border-0 print:bg-white print:p-0">
+            <div className="mx-auto min-h-[580px] max-w-[780px] rounded-lg border border-slate-200 bg-white px-6 py-8 shadow-xs dark:border-slate-800 dark:bg-[#111827] sm:px-12 sm:py-10 print:border-0 print:shadow-none">
               {/* Document Header Metadata */}
-              <div className="mb-6 border-b border-slate-200 pb-4">
+              <div className="mb-6 border-b border-slate-200 pb-4 dark:border-slate-800">
                 <p className="font-mono text-[11px] text-slate-400">
                   {docTypeLabel} · {status} · v{version || 1}
                 </p>
-                <h2 className="mt-1 font-display text-xl font-semibold tracking-tight text-slate-900">
+                <h2 className="mt-1 font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                   {title || 'Untitled Document'}
                 </h2>
               </div>
@@ -923,14 +967,14 @@ export function WordDocumentEditor({
                               }}
                               className={`w-full resize-none bg-transparent outline-none ${alignClass} ${
                                 block.type === 'h1'
-                                  ? 'font-display text-xl font-bold text-slate-900'
+                                  ? 'font-display text-xl font-bold text-slate-900 dark:text-slate-100'
                                   : block.type === 'h2'
-                                  ? 'font-display text-base font-bold text-slate-900'
+                                  ? 'font-display text-base font-bold text-slate-900 dark:text-slate-100'
                                   : block.type === 'h3'
-                                  ? 'font-display text-sm font-semibold text-slate-800'
+                                  ? 'font-display text-sm font-semibold text-slate-800 dark:text-slate-200'
                                   : block.type === 'quote'
-                                  ? 'italic text-sm text-slate-600'
-                                  : 'text-sm leading-relaxed text-slate-800'
+                                  ? 'italic text-sm text-slate-600 dark:text-slate-400'
+                                  : 'text-sm leading-relaxed text-slate-800 dark:text-slate-200'
                               }`}
                             />
                           ) : (
@@ -941,22 +985,22 @@ export function WordDocumentEditor({
                               onFocus={() => setFocusedBlockId(block.id)}
                               className={`min-h-[24px] w-full cursor-text ${alignClass} ${
                                 block.type === 'h1'
-                                  ? 'font-display text-xl font-bold text-slate-900'
+                                  ? 'font-display text-xl font-bold text-slate-900 dark:text-slate-100'
                                   : block.type === 'h2'
-                                  ? 'border-b border-slate-100 pb-1 font-display text-base font-bold text-slate-900'
+                                  ? 'border-b border-slate-100 pb-1 font-display text-base font-bold text-slate-900 dark:border-slate-800 dark:text-slate-100'
                                   : block.type === 'h3'
-                                  ? 'font-display text-sm font-semibold text-slate-800'
+                                  ? 'font-display text-sm font-semibold text-slate-800 dark:text-slate-200'
                                   : block.type === 'quote'
-                                  ? 'italic text-sm text-slate-600'
+                                  ? 'italic text-sm text-slate-600 dark:text-slate-400'
                                   : block.type === 'checklist' && block.checked
                                   ? 'text-sm text-slate-400 line-through'
-                                  : 'text-sm leading-relaxed text-slate-800'
+                                  : 'text-sm leading-relaxed text-slate-800 dark:text-slate-200'
                               }`}
                             >
                               {block.text ? (
-                                <InlineTextPreview text={block.text} />
+                                <InlineTextPreview text={block.text} cards={cards} />
                               ) : (
-                                <span className="text-slate-300">{t.placeholderLine}</span>
+                                <span className="text-slate-300 dark:text-slate-600">{t.placeholderLine}</span>
                               )}
                             </div>
                           )}
@@ -968,11 +1012,11 @@ export function WordDocumentEditor({
               </div>
 
               {/* Quick Add Bar inside paper footer */}
-              <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+              <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800 print:hidden">
                 <button
                   type="button"
                   onClick={() => addBlockAfter('paragraph')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>{t.addParagraph}</span>
@@ -980,7 +1024,7 @@ export function WordDocumentEditor({
                 <button
                   type="button"
                   onClick={() => addBlockAfter('checklist')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <CheckSquare className="h-3.5 w-3.5" />
                   <span>{t.addChecklist}</span>
@@ -988,7 +1032,7 @@ export function WordDocumentEditor({
                 <button
                   type="button"
                   onClick={() => addBlockAfter('table')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   <Table2 className="h-3.5 w-3.5" />
                   <span>{t.addTable}</span>
@@ -1002,15 +1046,15 @@ export function WordDocumentEditor({
           value={content}
           onChange={(e) => onChangeContent(e.target.value)}
           rows={18}
-          className="w-full rounded-lg border border-slate-200 px-3.5 py-3 font-mono text-xs leading-relaxed outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+          className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           placeholder={t.placeholderLine}
         />
       )}
 
       {/* Word Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[11px] text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 print:hidden">
         <span>{t.docFooterHint}</span>
-        <span className="font-mono tabular-nums text-slate-700">
+        <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
           {t.wordsLabel}: {stats.words} · {t.charsLabel}: {stats.chars} · {t.readLabel}:{' '}
           {stats.mins} {t.minUnit}
         </span>

@@ -3,15 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   Download,
   FileUp,
   Loader2,
 } from 'lucide-react';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { FlowBoardIcon } from '../../components/Logo';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { csvValue as get, parseFlowBoardCsv } from '../../lib/csv-import.mjs';
 import { useLanguage } from '../../lib/i18n';
 import { neon } from '../../lib/neon';
@@ -270,54 +268,42 @@ export default function ImportPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <FlowBoardIcon size={28} />
-          <span className="font-display text-base font-semibold tracking-tight text-slate-900">
-            flowboard
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <LanguageToggle lang={lang} onChange={setLang} />
-          <Link
-            href={`/board?project=${encodeURIComponent(project)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t.back}</span>
-          </Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+      <WorkspaceTopBar
+        activeSection="import"
+        project={project}
+        lang={lang}
+        onChangeLang={setLang}
+      />
 
       <section className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {t.title}
             </h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600">
+            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
               {t.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={downloadTemplate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
           >
             <Download className="h-3.5 w-3.5" />
             <span>{t.downloadSample}</span>
           </button>
         </div>
 
-        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900">
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           {t.note}
         </div>
 
         {error && (
           <p
             role="alert"
-            className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+            className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
           >
             {error}
           </p>
@@ -325,10 +311,10 @@ export default function ImportPage() {
         {notice && (
           <div
             role="status"
-            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200"
           >
             <span className="inline-flex items-center gap-2 font-medium">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               {notice}
             </span>
             {importedCount > 0 && (
@@ -343,13 +329,13 @@ export default function ImportPage() {
           </div>
         )}
 
-        <section className="mt-5 rounded-xl border border-slate-200 bg-white p-6">
-          <label className="flex cursor-pointer flex-col items-center gap-2.5 rounded-xl border-2 border-dashed border-slate-200 p-8 text-center transition-colors hover:border-indigo-300 hover:bg-slate-50/70">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+        <section className="mt-5 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+          <label className="flex cursor-pointer flex-col items-center gap-2.5 rounded-xl border-2 border-dashed border-slate-200 p-8 text-center transition-colors hover:border-indigo-300 hover:bg-slate-50/70 dark:border-slate-700 dark:hover:border-indigo-500 dark:hover:bg-slate-900/60">
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
               <FileUp className="h-5 w-5" />
             </span>
-            <span className="text-sm font-semibold text-slate-900">{t.chooseCsv}</span>
-            <span className="text-xs text-slate-500">{t.chooseHint}</span>
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">{t.chooseCsv}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400">{t.chooseHint}</span>
             <input
               type="file"
               accept=".csv,text/csv"
@@ -359,34 +345,34 @@ export default function ImportPage() {
           </label>
 
           {filename && (
-            <p className="mt-4 font-mono text-xs tabular-nums text-slate-500">
+            <p className="mt-4 font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
               {filename} · {rows.length} {t.rowsLabel}
             </p>
           )}
 
           {rows.length > 0 && (
             <>
-              <div className="mt-4 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4">
-                <p className="text-xs font-semibold text-slate-800">{t.mappingTitle}</p>
+              <div className="mt-4 rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">{t.mappingTitle}</p>
                 <div className="mt-2.5 grid gap-2 sm:grid-cols-4">
                   {detectedMapping.map((item) => (
                     <div
                       key={item.target}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-[#111827]"
                     >
-                      <p className="font-mono text-[11px] text-slate-500">{item.source}</p>
-                      <p className="mt-0.5 font-semibold text-indigo-700">→ {item.target}</p>
+                      <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">{item.source}</p>
+                      <p className="mt-0.5 font-semibold text-indigo-700 dark:text-indigo-300">→ {item.target}</p>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <label className="mt-4 block text-xs font-semibold text-slate-700">
+              <label className="mt-4 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 {t.targetColumn}
                 <select
                   value={columnId}
                   onChange={(event) => setColumnId(event.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
                   {columns.map((column) => (
                     <option key={column.id} value={column.id}>
@@ -396,10 +382,10 @@ export default function ImportPage() {
                 </select>
               </label>
 
-              <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
+              <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500">
-                    <tr className="border-b border-slate-200">
+                  <thead className="bg-slate-50 text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+                    <tr className="border-b border-slate-200 dark:border-slate-800">
                       <th className="w-10 px-3 py-2.5 font-semibold">{t.colRow}</th>
                       <th className="px-3 py-2.5 font-semibold">{t.colTitle}</th>
                       <th className="px-3 py-2.5 font-semibold">{t.colPriority}</th>
@@ -407,25 +393,25 @@ export default function ImportPage() {
                       <th className="px-3 py-2.5 font-semibold">{t.colStatus}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {preview.map((row, index) => (
                       <tr key={index}>
                         <td className="px-3 py-2.5 font-mono tabular-nums text-slate-400">
                           {index + 1}
                         </td>
-                        <td className="max-w-md truncate px-3 py-2.5 font-medium text-slate-900">
+                        <td className="max-w-md truncate px-3 py-2.5 font-medium text-slate-900 dark:text-slate-100">
                           {row.title}
                         </td>
-                        <td className="px-3 py-2.5 capitalize text-slate-600">
+                        <td className="px-3 py-2.5 capitalize text-slate-600 dark:text-slate-300">
                           {row.priority || 'medium'}
                         </td>
-                        <td className="px-3 py-2.5 font-mono tabular-nums text-slate-500">
+                        <td className="px-3 py-2.5 font-mono tabular-nums text-slate-500 dark:text-slate-400">
                           {row.dueDate || '—'}
                         </td>
                         <td className="px-3 py-2.5">
                           <span
                             className={`text-[11px] font-semibold ${
-                              row.validDate ? 'text-emerald-700' : 'text-amber-700'
+                              row.validDate ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
                             }`}
                           >
                             {row.validDate ? t.validOk : t.dateSkipped}
@@ -439,15 +425,15 @@ export default function ImportPage() {
 
               {progress && (
                 <div className="mt-4">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
+                  <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                     <span>{t.importingProgress(progress.done, progress.total)}</span>
                     <span className="font-mono tabular-nums">
                       {Math.round((progress.done / progress.total) * 100)}%
                     </span>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                     <div
-                      className="h-full rounded-full bg-indigo-600 transition-all"
+                      className="h-full rounded-full bg-indigo-600 transition-all dark:bg-indigo-500"
                       style={{ width: `${(progress.done / progress.total) * 100}%` }}
                     />
                   </div>

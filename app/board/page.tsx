@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LanguageToggle } from '../../components/LanguageToggle';
+import { ThemeToggle } from '../../components/ThemeToggle';
 import { Logo } from '../../components/Logo';
 import { LoadingScreen } from '../../components/LoadingScreen';
 import { useLanguage } from '../../lib/i18n';
@@ -148,6 +149,9 @@ const BOARD_COPY = {
       { key: '?', desc: 'Tampilkan / tutup daftar pintasan ini' },
       { key: 'Esc', desc: 'Tutup dialog atau panel aktif' },
     ],
+    blockedByLabel: 'Terhalang:',
+    shiftMinusDay: 'Mundur 1 hari',
+    shiftPlusDay: 'Maju 1 hari',
   },
   en: {
     defaultUser: 'User',
@@ -244,6 +248,9 @@ const BOARD_COPY = {
       { key: '?', desc: 'Toggle this shortcuts guide' },
       { key: 'Esc', desc: 'Close active dialog or panel' },
     ],
+    blockedByLabel: 'Blocked by:',
+    shiftMinusDay: 'Shift -1 day',
+    shiftPlusDay: 'Shift +1 day',
   },
 } as const;
 
@@ -289,6 +296,7 @@ export default function BoardPage() {
   const [commandSearching, setCommandSearching] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
+  const [objectStorageEnabled, setObjectStorageEnabled] = useState(false);
   const [mentionCandidates, setMentionCandidates] = useState<string[]>([]);
   const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
   const [savedFilters, setSavedFilters] = useState<SavedBoardFilter[]>([]);
@@ -684,6 +692,9 @@ export default function BoardPage() {
       );
       if (!res.ok) return;
       const body = await res.json();
+      if (typeof body.objectStorageEnabled === 'boolean') {
+        setObjectStorageEnabled(body.objectStorageEnabled);
+      }
       setCardAttachments((prev) => ({
         ...prev,
         [cardId]: Array.isArray(body.attachments) ? body.attachments : [],
@@ -695,13 +706,49 @@ export default function BoardPage() {
 
   const uploadAttachment = async (cardId: string, file: File) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
+    const token = await authHeader();
+    const mimeType = file.type || 'application/octet-stream';
+
+    if (objectStorageEnabled) {
+      const presignRes = await fetch('/api/attachments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: token,
+        },
+        body: JSON.stringify({
+          project: projectKeyRef.current,
+          cardId,
+          fileName: file.name,
+          mimeType,
+          sizeBytes: file.size,
+        }),
+      });
+      const presignBody = await presignRes.json();
+      if (!presignRes.ok) {
+        throw new Error(presignBody.error || 'Gagal menyiapkan URL unggah S3/R2.');
+      }
+      if (presignBody.uploadUrl) {
+        const putRes = await fetch(presignBody.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': mimeType },
+          body: file,
+        });
+        if (!putRes.ok) {
+          throw new Error(`Gagal mengunggah file ke object storage (HTTP ${putRes.status}).`);
+        }
+        await loadAttachmentsForCard(cardId);
+        return;
+      }
+    }
+
     const form = new FormData();
     form.set('project', projectKeyRef.current);
     form.set('cardId', cardId);
     form.set('file', file);
     const res = await fetch('/api/attachments', {
       method: 'POST',
-      headers: { Authorization: await authHeader() },
+      headers: { Authorization: token },
       body: form,
     });
     const body = await res.json();
@@ -1381,6 +1428,7 @@ export default function BoardPage() {
 
           {/* Right: Language, Notifications, Search, Filter & New Card Action */}
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggle lang={lang} />
             <LanguageToggle lang={lang} onChange={setLang} />
 
             {/* Notifications inbox */}
@@ -1828,7 +1876,118 @@ export default function BoardPage() {
         </div> : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
           {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b border-slate-200 bg-[#F8F9FB] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50"><th className="p-3.5 font-semibold">{t.listTitle}</th><th className="p-3.5 font-semibold">{t.listStatus}</th><th className="p-3.5 font-semibold">{t.listPriority}</th><th className="p-3.5 font-semibold">{t.listAssignee}</th><th className="p-3.5 font-semibold">{t.listDue}</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800"><td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">{card.title}</td><td className="p-3.5">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3.5 capitalize">{card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}</td><td className="p-3.5">{card.assignee?.name || '—'}</td><td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
           {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || t.noDate))).sort((a,b) => a === t.noDate ? 1 : b === t.noDate ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b border-slate-100 pb-2 text-xs font-semibold tabular-nums text-slate-800 dark:border-slate-800 dark:text-slate-200">{date === t.noDate ? date : new Date(`${date}T00:00:00`).toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2.5 space-y-2">{filteredCards.filter((card) => (card.dueDate || t.noDate) === date).map((card) => <li key={card.id}><button type="button" onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[11px] opacity-75">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
-          {boardView === 'timeline' && <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><p className="mb-3 text-xs text-slate-500">{t.timelineHint}</p>{filteredCards.map((card) => { const start = new Date(card.createdAt || '1970-01-01'); const end = card.dueDate ? new Date(`${card.dueDate}T00:00:00`) : start; const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000)); const width = Math.min(100, Math.max(8, span * 3)); return <button type="button" key={card.id} onClick={() => setActiveCardModal(card)} className="grid w-full grid-cols-[minmax(120px,1fr)_2fr] items-center gap-3 rounded-lg p-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800"><span className="truncate text-xs font-medium">{card.title}<small className="block text-[11px] tabular-nums text-slate-500">{card.dueDate || t.noTarget}</small></span><span className="h-4 rounded-full bg-slate-100 dark:bg-slate-700"><span className="block h-4 rounded-full bg-indigo-600" style={{ width: `${width}%` }} title={`${span} ${t.daysSuffix}`} /></span></button>; })}{filteredCards.length === 0 && <p className="p-6 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
+          {boardView === 'timeline' && (
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">{t.timelineHint}</p>
+              {filteredCards.map((card) => {
+                const startBase = card.startDate || card.createdAt?.slice(0, 10) || new Date().toISOString().slice(0, 10);
+                const start = new Date(`${startBase}T00:00:00`);
+                const endBase = card.dueDate || startBase;
+                const end = new Date(`${endBase}T00:00:00`);
+                const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000) + 1);
+                const width = Math.min(100, Math.max(8, span * 4));
+                const shiftSchedule = (deltaDays: number) => {
+                  const baseDue = card.dueDate || new Date().toISOString().slice(0, 10);
+                  const nextDue = new Date(`${baseDue}T00:00:00Z`);
+                  nextDue.setUTCDate(nextDue.getUTCDate() + deltaDays);
+                  const patch: { dueDate: string; startDate?: string } = {
+                    dueDate: nextDue.toISOString().slice(0, 10),
+                  };
+                  if (card.startDate) {
+                    const nextStart = new Date(`${card.startDate}T00:00:00Z`);
+                    nextStart.setUTCDate(nextStart.getUTCDate() + deltaDays);
+                    patch.startDate = nextStart.toISOString().slice(0, 10);
+                  }
+                  handleUpdateCardDetails(card.id, patch);
+                };
+                const blockerItems = Array.isArray(card.blockedBy) ? card.blockedBy : [];
+                return (
+                  <div
+                    key={card.id}
+                    className="grid w-full grid-cols-1 items-center gap-3 rounded-lg border border-transparent p-2.5 transition-colors hover:border-slate-200 hover:bg-slate-50 md:grid-cols-[minmax(180px,1fr)_2fr_auto] dark:hover:border-slate-700 dark:hover:bg-slate-800/70"
+                  >
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCardModal(card);
+                          void loadAttachmentsForCard(card.id);
+                        }}
+                        className="block w-full truncate text-left text-xs font-semibold text-slate-900 hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
+                      >
+                        {card.title}
+                      </button>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                        <span>{card.startDate ? `${card.startDate} → ` : ''}{card.dueDate || t.noTarget}</span>
+                        {blockerItems.length > 0 && (
+                          <span className="inline-flex flex-wrap items-center gap-1 text-amber-700 dark:text-amber-300">
+                            · {t.blockedByLabel}
+                            {blockerItems.map((b) => {
+                              const found = cards.find((c) => c.id === b || c.title === b);
+                              return (
+                                <button
+                                  key={b}
+                                  type="button"
+                                  onClick={() => {
+                                    if (found) {
+                                      setActiveCardModal(found);
+                                      void loadAttachmentsForCard(found.id);
+                                    }
+                                  }}
+                                  className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900"
+                                >
+                                  {found ? found.title.slice(0, 18) : b}
+                                </button>
+                              );
+                            })}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveCardModal(card);
+                        void loadAttachmentsForCard(card.id);
+                      }}
+                      className="h-4 w-full overflow-hidden rounded-full bg-slate-100 text-left dark:bg-slate-800"
+                      title={`${span} ${t.daysSuffix}`}
+                    >
+                      <span
+                        className="block h-4 rounded-full bg-indigo-600 dark:bg-indigo-500"
+                        style={{ width: `${width}%` }}
+                      />
+                    </button>
+
+                    {userRole !== 'viewer' && (
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => shiftSchedule(-1)}
+                          title={t.shiftMinusDay}
+                          className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
+                        >
+                          -1d
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shiftSchedule(1)}
+                          title={t.shiftPlusDay}
+                          className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
+                        >
+                          +1d
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredCards.length === 0 && (
+                <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">{t.noFilterMatch}</p>
+              )}
+            </div>
+          )}
         </div>}
       </main>
 
@@ -1860,6 +2019,7 @@ export default function BoardPage() {
         onUpdateDesignLink={updateDesignLink}
         onDeleteDesignLink={deleteDesignLink}
         attachments={activeCardModal ? cardAttachments[activeCardModal.id] || [] : []}
+        objectStorageEnabled={objectStorageEnabled}
         onUploadAttachment={uploadAttachment}
         onDeleteAttachment={
           activeCardModal
@@ -1949,7 +2109,7 @@ export default function BoardPage() {
       {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="command-palette-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
           <h2 id="command-palette-title" className="sr-only">{t.cmdTitle}</h2>
-          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder={t.cmdPlaceholder} aria-label={t.cmdPlaceholder} className="h-14 min-w-0 flex-1 bg-transparent text-sm outline-none" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400">ESC</kbd></label>
+          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder={t.cmdPlaceholder} aria-label={t.cmdPlaceholder} className="h-14 min-w-0 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400 dark:border-slate-700 dark:text-slate-300">ESC</kbd></label>
           <div className="max-h-[55vh] overflow-y-auto p-2">
             {[
               { label: t.cmdSearchBoard, run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },

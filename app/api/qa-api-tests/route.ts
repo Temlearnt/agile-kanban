@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { authenticate, json } from '../../../lib/api-auth';
+import {
+  evaluateApiAssertions,
+  extractJsonPathValue,
+  interpolateEnvVars,
+} from '../../../lib/api-test-utils.mjs';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { can } from '../../../lib/permissions';
-import { evaluateApiAssertions, resolveAndValidatePublicUrl } from '../../../lib/ssrf-guard.mjs';
+import { checkRateLimit } from '../../../lib/rate-limit';
+import { resolveAndValidatePublicUrl } from '../../../lib/ssrf-guard.mjs';
 
 const validProject = (value: unknown) =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
@@ -36,15 +42,43 @@ export async function GET(request: Request) {
     return json({ error: 'Anda tidak memiliki akses ke proyek ini.' }, 404);
   }
   try {
-    const [collections, runs, canManage, canExecute] = await Promise.all([
-      sql`SELECT id, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, created_at, updated_at
-          FROM flowboard_api_collections WHERE project_key = ${project} ORDER BY folder, updated_at DESC`,
+    let collections: Array<Record<string, unknown>> = [];
+    try {
+      collections = await sql`
+        SELECT id, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, extract_var_name, extract_json_path, created_at, updated_at
+        FROM flowboard_api_collections
+        WHERE project_key = ${project}
+        ORDER BY folder, updated_at DESC
+      `;
+    } catch (err) {
+      if (missingSchema(err)) {
+        // Fallback when migration 012 columns aren't applied yet
+        collections = await sql`
+          SELECT id, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, created_at, updated_at
+          FROM flowboard_api_collections
+          WHERE project_key = ${project}
+          ORDER BY folder, updated_at DESC
+        `;
+      } else {
+        throw err;
+      }
+    }
+
+    const [runs, environments, canManage, canExecute] = await Promise.all([
       sql`SELECT id, collection_id, request_name, method, url, status_code, latency_ms, passed, assertion_results, response_headers, response_preview, error_message, executed_by, executed_at
           FROM flowboard_api_runs WHERE project_key = ${project} ORDER BY executed_at DESC LIMIT 40`,
+      sql`SELECT id, name, variables, is_default, updated_at
+          FROM flowboard_api_environments WHERE project_key = ${project} ORDER BY is_default DESC, name`.catch(() => []),
       can(auth.auth, project, 'qa.manage'),
       can(auth.auth, project, 'qa.execute'),
     ]);
-    return json({ collections, runs, permissions: { qaManage: canManage, qaExecute: canExecute } });
+
+    return json({
+      collections,
+      runs,
+      environments,
+      permissions: { qaManage: canManage, qaExecute: canExecute },
+    });
   } catch (error) {
     if (missingSchema(error)) return migrationNeeded();
     throw error;
@@ -64,10 +98,81 @@ export async function POST(request: Request) {
   }
 
   const project = validProject(body.project);
-  const kind = clean(body.kind, 30);
+  const kind = clean(body.kind, 40);
   if (!project) return json({ error: 'Project key tidak valid.' }, 400);
 
   try {
+    if (kind === 'save_environment') {
+      if (!(await can(auth.auth, project, 'qa.manage')) && !(await can(auth.auth, project, 'qa.execute'))) {
+        return json({ error: 'Anda tidak berhak mengelola environment API.' }, 403);
+      }
+      const name = clean(body.name, 80);
+      if (!name) return json({ error: 'Nama environment wajib diisi.' }, 400);
+      const vars =
+        body.variables && typeof body.variables === 'object' && !Array.isArray(body.variables)
+          ? Object.fromEntries(
+              Object.entries(body.variables as Record<string, unknown>)
+                .filter(([k]) => k.trim())
+                .slice(0, 60)
+                .map(([k, v]) => [k.trim().slice(0, 80), String(v ?? '').slice(0, 2000)])
+            )
+          : {};
+      const id = clean(body.id, 80) || randomUUID();
+      if (body.isDefault === true) {
+        await sql`UPDATE flowboard_api_environments SET is_default = false WHERE project_key = ${project}`.catch(() => undefined);
+      }
+      const [env] = await sql`
+        INSERT INTO flowboard_api_environments (id, project_key, name, variables, is_default, created_by)
+        VALUES (${id}, ${project}, ${name}, ${JSON.stringify(vars)}::jsonb, ${body.isDefault === true}, ${auth.auth.userId})
+        ON CONFLICT (project_key, name) DO UPDATE SET
+          variables = EXCLUDED.variables,
+          is_default = EXCLUDED.is_default,
+          updated_at = now()
+        RETURNING *
+      `;
+      return json({ environment: env }, 201);
+    }
+
+    if (kind === 'delete_environment') {
+      if (!(await can(auth.auth, project, 'qa.manage'))) {
+        return json({ error: 'Izin ditolak.' }, 403);
+      }
+      const id = clean(body.id, 80);
+      if (!id) return json({ error: 'ID environment wajib diisi.' }, 400);
+      await sql`DELETE FROM flowboard_api_environments WHERE project_key = ${project} AND id = ${id}`;
+      return json({ ok: true });
+    }
+
+    if (kind === 'bulk_import') {
+      if (!(await can(auth.auth, project, 'qa.manage')) && !(await can(auth.auth, project, 'qa.execute'))) {
+        return json({ error: 'Anda tidak berhak mengimpor koleksi API.' }, 403);
+      }
+      const items = Array.isArray(body.endpoints) ? body.endpoints.slice(0, 80) : [];
+      if (!items.length) return json({ error: 'Daftar endpoint impor kosong.' }, 400);
+      let imported = 0;
+      for (const raw of items) {
+        if (!raw || typeof raw !== 'object') continue;
+        const ep = raw as Record<string, unknown>;
+        const name = clean(ep.name, 140);
+        const folder = clean(ep.folder, 80) || 'Imported';
+        const method = clean(ep.method, 10).toUpperCase();
+        const rawUrl = clean(ep.url, 1500);
+        if (!name || !METHODS.has(method) || !rawUrl) continue;
+        const headersObj = ep.headers && typeof ep.headers === 'object' && !Array.isArray(ep.headers) ? ep.headers : {};
+        const queryObj = ep.query_params && typeof ep.query_params === 'object' && !Array.isArray(ep.query_params) ? ep.query_params : {};
+        const assertionsObj = ep.assertions && typeof ep.assertions === 'object' && !Array.isArray(ep.assertions) ? ep.assertions : {};
+        const reqBody = typeof ep.body === 'string' ? ep.body.slice(0, 50_000) : '';
+        await sql`
+          INSERT INTO flowboard_api_collections
+            (id, project_key, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, created_by)
+          VALUES
+            (${randomUUID()}, ${project}, ${name}, ${folder}, ${method}, ${rawUrl}, ${JSON.stringify(headersObj)}::jsonb, ${JSON.stringify(queryObj)}::jsonb, ${reqBody}, ${JSON.stringify(assertionsObj)}::jsonb, '', ${auth.auth.userId})
+        `;
+        imported += 1;
+      }
+      return json({ imported }, 201);
+    }
+
     if (kind === 'save_endpoint') {
       if (!(await can(auth.auth, project, 'qa.manage')) && !(await can(auth.auth, project, 'qa.execute'))) {
         return json({ error: 'Anda tidak berhak menyimpan endpoint QA.' }, 403);
@@ -77,6 +182,8 @@ export async function POST(request: Request) {
       const method = clean(body.method, 10).toUpperCase();
       const rawUrl = clean(body.url, 1500);
       const linkedItemKey = clean(body.linkedItemKey, 40).toUpperCase();
+      const extractVarName = clean(body.extractVarName, 80).replace(/[^\w.-]/g, '');
+      const extractJsonPath = clean(body.extractJsonPath, 160);
       if (!name || !METHODS.has(method) || !rawUrl) {
         return json({ error: 'Nama endpoint, method HTTP, dan URL wajib diisi.' }, 400);
       }
@@ -94,25 +201,53 @@ export async function POST(request: Request) {
       const requestBody = typeof body.body === 'string' ? body.body.slice(0, 50_000) : '';
       const id = clean(body.id, 80) || randomUUID();
 
-      const [saved] = await sql`
-        INSERT INTO flowboard_api_collections
-          (id, project_key, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, created_by)
-        VALUES
-          (${id}, ${project}, ${name}, ${folder}, ${method}, ${rawUrl}, ${JSON.stringify(headersObj)}::jsonb, ${JSON.stringify(queryObj)}::jsonb, ${requestBody}, ${JSON.stringify(assertionsObj)}::jsonb, ${linkedItemKey}, ${auth.auth.userId})
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          folder = EXCLUDED.folder,
-          method = EXCLUDED.method,
-          url = EXCLUDED.url,
-          headers = EXCLUDED.headers,
-          query_params = EXCLUDED.query_params,
-          body = EXCLUDED.body,
-          assertions = EXCLUDED.assertions,
-          linked_item_key = EXCLUDED.linked_item_key,
-          updated_at = now()
-        WHERE flowboard_api_collections.project_key = ${project}
-        RETURNING *
-      `;
+      let saved: Record<string, unknown>;
+      try {
+        const [row] = await sql`
+          INSERT INTO flowboard_api_collections
+            (id, project_key, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, extract_var_name, extract_json_path, created_by)
+          VALUES
+            (${id}, ${project}, ${name}, ${folder}, ${method}, ${rawUrl}, ${JSON.stringify(headersObj)}::jsonb, ${JSON.stringify(queryObj)}::jsonb, ${requestBody}, ${JSON.stringify(assertionsObj)}::jsonb, ${linkedItemKey}, ${extractVarName}, ${extractJsonPath}, ${auth.auth.userId})
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            folder = EXCLUDED.folder,
+            method = EXCLUDED.method,
+            url = EXCLUDED.url,
+            headers = EXCLUDED.headers,
+            query_params = EXCLUDED.query_params,
+            body = EXCLUDED.body,
+            assertions = EXCLUDED.assertions,
+            linked_item_key = EXCLUDED.linked_item_key,
+            extract_var_name = EXCLUDED.extract_var_name,
+            extract_json_path = EXCLUDED.extract_json_path,
+            updated_at = now()
+          WHERE flowboard_api_collections.project_key = ${project}
+          RETURNING *
+        `;
+        saved = row;
+      } catch (err) {
+        if (!missingSchema(err)) throw err;
+        const [row] = await sql`
+          INSERT INTO flowboard_api_collections
+            (id, project_key, name, folder, method, url, headers, query_params, body, assertions, linked_item_key, created_by)
+          VALUES
+            (${id}, ${project}, ${name}, ${folder}, ${method}, ${rawUrl}, ${JSON.stringify(headersObj)}::jsonb, ${JSON.stringify(queryObj)}::jsonb, ${requestBody}, ${JSON.stringify(assertionsObj)}::jsonb, ${linkedItemKey}, ${auth.auth.userId})
+          ON CONFLICT (id) DO UPDATE SET
+            name = EXCLUDED.name,
+            folder = EXCLUDED.folder,
+            method = EXCLUDED.method,
+            url = EXCLUDED.url,
+            headers = EXCLUDED.headers,
+            query_params = EXCLUDED.query_params,
+            body = EXCLUDED.body,
+            assertions = EXCLUDED.assertions,
+            linked_item_key = EXCLUDED.linked_item_key,
+            updated_at = now()
+          WHERE flowboard_api_collections.project_key = ${project}
+          RETURNING *
+        `;
+        saved = row;
+      }
       return json({ endpoint: saved }, 201);
     }
 
@@ -120,8 +255,19 @@ export async function POST(request: Request) {
       if (!(await can(auth.auth, project, 'qa.execute')) && !(await can(auth.auth, project, 'qa.manage'))) {
         return json({ error: 'Anda tidak berhak menjalankan API test.' }, 403);
       }
+
+      const rl = checkRateLimit(`qa:run:${auth.auth.userId}`, 30, 60_000);
+      if (!rl.allowed) {
+        return json({ error: `Batas eksekusi API tercapai (30/menit). Tunggu ${rl.retryAfterSeconds} detik.` }, 429);
+      }
+
+      const envVars =
+        body.envVariables && typeof body.envVariables === 'object' && !Array.isArray(body.envVariables)
+          ? (body.envVariables as Record<string, string>)
+          : {};
+
       const method = clean(body.method, 10).toUpperCase();
-      const rawUrl = clean(body.url, 1500);
+      const rawUrl = clean(interpolateEnvVars(clean(body.url, 1500), envVars), 1500);
       const requestName = clean(body.requestName, 140) || `${method} Request`;
       const collectionId = clean(body.collectionId, 80) || null;
       if (!METHODS.has(method) || !rawUrl) {
@@ -135,7 +281,8 @@ export async function POST(request: Request) {
 
       const targetUrl = new URL(check.url.toString());
       if (body.queryParams && typeof body.queryParams === 'object' && !Array.isArray(body.queryParams)) {
-        for (const [k, v] of Object.entries(body.queryParams as Record<string, unknown>)) {
+        const interpolatedParams = interpolateEnvVars(body.queryParams, envVars) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(interpolatedParams)) {
           if (k.trim() && v !== undefined && v !== null && String(v) !== '') {
             targetUrl.searchParams.set(k.trim(), String(v));
           }
@@ -144,7 +291,8 @@ export async function POST(request: Request) {
 
       const safeHeaders = new Headers();
       if (body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers)) {
-        for (const [k, v] of Object.entries(body.headers as Record<string, unknown>)) {
+        const interpolatedHeaders = interpolateEnvVars(body.headers, envVars) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(interpolatedHeaders)) {
           const hk = k.trim();
           if (!hk || hk.length > 80 || typeof v !== 'string') continue;
           if (/^(host|connection|content-length|transfer-encoding)$/i.test(hk)) continue;
@@ -152,11 +300,11 @@ export async function POST(request: Request) {
         }
       }
 
-      const reqBody =
+      const rawReqBody =
         method !== 'GET' && method !== 'DELETE' && typeof body.body === 'string' && body.body.trim()
-          ? body.body.slice(0, 50_000)
+          ? String(interpolateEnvVars(body.body, envVars)).slice(0, 50_000)
           : undefined;
-      if (reqBody && !safeHeaders.has('content-type')) {
+      if (rawReqBody && !safeHeaders.has('content-type')) {
         safeHeaders.set('content-type', 'application/json');
       }
 
@@ -172,7 +320,7 @@ export async function POST(request: Request) {
         const res = await fetch(targetUrl.toString(), {
           method,
           headers: safeHeaders,
-          body: reqBody,
+          body: rawReqBody,
           redirect: 'error',
           signal: controller.signal,
         });
@@ -207,6 +355,19 @@ export async function POST(request: Request) {
             })
           : { passed: false, results: [{ rule: 'network', label: 'Network Reachable', actual: errorMessage, passed: false }] };
 
+      let extracted: { varName: string; value: string } | null = null;
+      const extractVarName = clean(body.extractVarName, 80).replace(/[^\w.-]/g, '');
+      const extractJsonPath = clean(body.extractJsonPath, 160);
+      if (extractVarName && extractJsonPath && responseText) {
+        const resExtract = extractJsonPathValue(responseText, extractJsonPath);
+        if (resExtract.found && resExtract.value !== undefined && resExtract.value !== null) {
+          extracted = {
+            varName: extractVarName,
+            value: typeof resExtract.value === 'object' ? JSON.stringify(resExtract.value) : String(resExtract.value),
+          };
+        }
+      }
+
       const runId = randomUUID();
       const [run] = await sql`
         INSERT INTO flowboard_api_runs
@@ -215,7 +376,7 @@ export async function POST(request: Request) {
           (${runId}, ${project}, ${collectionId}, ${requestName}, ${method}, ${targetUrl.toString().slice(0, 1500)}, ${statusCode}, ${latencyMs}, ${evalResult.passed}, ${JSON.stringify(evalResult.results)}::jsonb, ${JSON.stringify(responseHeaders)}::jsonb, ${responseText.slice(0, 12_000)}, ${errorMessage.slice(0, 1000)}, ${auth.auth.userId})
         RETURNING *
       `;
-      return json({ run });
+      return json({ run, extracted });
     }
 
     if (kind === 'record_browser_run') {

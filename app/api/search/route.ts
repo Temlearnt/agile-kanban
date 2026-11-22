@@ -1,6 +1,7 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { can, visibleItemIds } from '../../../lib/permissions';
+import { checkRateLimit } from '../../../lib/rate-limit';
 
 const validProject = (value: unknown) =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
@@ -9,6 +10,11 @@ export async function GET(request: Request) {
   const auth = await authenticate(request);
   if ('response' in auth) return auth.response;
   if (!sql) return databaseUnavailable();
+
+  const rl = checkRateLimit(`search:${auth.auth.userId}`, 60, 60_000);
+  if (!rl.allowed) {
+    return json({ error: `Terlalu banyak pencarian. Tunggu ${rl.retryAfterSeconds} detik.` }, 429);
+  }
 
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim();

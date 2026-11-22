@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { can, visibleItemIds } from '../../../lib/permissions';
+import { runProjectAutomations } from '../../../lib/automations';
+import { notifyUsers } from '../../../lib/notifications';
 
 const validProject = (value: unknown) => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 const text = (value: unknown, max: number) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -80,9 +82,13 @@ export async function GET(request: Request) {
     const traceItemIds = traceability.flatMap((link) => [String(link.source_id), String(link.target_id)]);
     const visible = new Set(await visibleItemIds(result.auth, project, [...new Set([...sprintItems, ...testCases.map((item) => String(item.id)), ...findings.map((item) => String(item.id)), ...incidents.map((item) => String(item.id)), ...traceItemIds])]));
     const safeSprints = sprints.map((sprint) => ({ ...sprint, items: (Array.isArray(sprint.items) ? sprint.items : []).filter((item: { id: string }) => visible.has(item.id)) }));
-    const [projSnapshotRow, openCriticalBugs] = await Promise.all([
+    const [projSnapshotRow, openCriticalBugs, sprintSnapshots] = await Promise.all([
       sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`.catch(() => []),
       sql`SELECT count(*)::int AS cnt FROM flowboard_item_bugs WHERE project_key = ${project} AND status IN ('open','reopened') AND severity IN ('critical','high')`.catch(() => [{ cnt: 0 }]),
+      sql`SELECT sprint_id, snapshot_date, total_points, completed_points, open_cards, in_progress_cards, done_cards
+          FROM flowboard_sprint_snapshots
+          WHERE project_key = ${project}
+          ORDER BY snapshot_date ASC LIMIT 60`.catch(() => []),
     ]);
     const rawBoard = (projSnapshotRow[0]?.data as { cards?: unknown[]; columns?: unknown[] }) || {};
     const rawCards = Array.isArray(rawBoard.cards) ? (rawBoard.cards as Array<Record<string, unknown>>) : [];
@@ -109,6 +115,7 @@ export async function GET(request: Request) {
 
     return json({
       sprints: safeSprints, releases, environments, testPlans, testRuns,
+      sprintSnapshots,
       boardCards,
       openCriticalBugs: Number(openCriticalBugs[0]?.cnt || 0),
       testCases: testCases.filter((item) => visible.has(String(item.id))),
@@ -292,7 +299,88 @@ export async function POST(request: Request) {
       const viewPermission = testCase.visibility === 'confidential' ? 'item.view_confidential' : testCase.visibility === 'shared' ? 'item.view_shared' : 'item.view_internal';
       if (!await can(result.auth, project, viewPermission, String(testCase.id))) return json({ error: 'Anda tidak berhak melihat test case ini.' }, 404);
       const [saved] = await sql`INSERT INTO flowboard_test_results (id, run_id, test_case_item_id, result, actual_result, executed_by) VALUES (${uuid()}, ${runId}, ${testCase.id}, ${outcome}, ${text(body.actualResult, 5000)}, ${result.auth.userId}) ON CONFLICT (run_id, test_case_item_id) DO UPDATE SET result = EXCLUDED.result, actual_result = EXCLUDED.actual_result, executed_by = EXCLUDED.executed_by, executed_at = now() RETURNING *`;
+      if (outcome === 'failed') {
+        void runProjectAutomations({
+          projectKey: project,
+          trigger: 'test_run_failed',
+          itemIds: [String(testCase.id)],
+          actorUserId: result.auth.userId,
+          contextLabel: itemKey,
+        }).catch(() => undefined);
+      }
       return json({ result: saved });
+    }
+    if (kind === 'run_sla_check') {
+      if (!await can(result.auth, project, 'sprint.manage') && !await can(result.auth, project, 'project.manage')) {
+        return json({ error: 'Hanya PM atau Admin yang dapat menjalankan pemindaian SLA & snapshot sprint.' }, 403);
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const [projRow] = await sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`;
+      const rawBoard = (projRow?.data as { cards?: unknown[]; columns?: unknown[] }) || {};
+      const rawCards = Array.isArray(rawBoard.cards) ? (rawBoard.cards as Array<Record<string, unknown>>) : [];
+      const doneColIds = new Set(
+        (Array.isArray(rawBoard.columns) ? (rawBoard.columns as Array<Record<string, unknown>>) : [])
+          .filter((c) => /done|complete|selesai|closed|verified|launched/i.test(`${String(c.id || '')} ${String(c.name || '')}`))
+          .map((c) => String(c.id || ''))
+      );
+      const overdueCards = rawCards.filter((c) => {
+        const due = typeof c.dueDate === 'string' ? c.dueDate : '';
+        return due && due < today && !doneColIds.has(String(c.columnId || ''));
+      });
+
+      const activeSprints = await sql`SELECT id FROM flowboard_sprints WHERE project_key = ${project} AND status = 'active' LIMIT 1`;
+      if (activeSprints[0]) {
+        const doneCount = rawCards.filter((c) => doneColIds.has(String(c.columnId || ''))).length;
+        const inProgCount = rawCards.filter((c) => /progress|review|executing|fix|qa/i.test(String(c.columnId || ''))).length;
+        const openCount = Math.max(0, rawCards.length - doneCount - inProgCount);
+        const totalPoints = rawCards.reduce((sum, c) => sum + (Number(c.estimatedHours) || 1), 0);
+        const completedPoints = rawCards
+          .filter((c) => doneColIds.has(String(c.columnId || '')))
+          .reduce((sum, c) => sum + (Number(c.estimatedHours) || 1), 0);
+        await sql`
+          INSERT INTO flowboard_sprint_snapshots (id, project_key, sprint_id, snapshot_date, total_points, completed_points, open_cards, in_progress_cards, done_cards)
+          VALUES (${uuid()}, ${project}, ${String(activeSprints[0].id)}, ${today}::date, ${totalPoints}, ${completedPoints}, ${openCount}, ${inProgCount}, ${doneCount})
+          ON CONFLICT (project_key, sprint_id, snapshot_date) DO UPDATE SET
+            total_points = EXCLUDED.total_points,
+            completed_points = EXCLUDED.completed_points,
+            open_cards = EXCLUDED.open_cards,
+            in_progress_cards = EXCLUDED.in_progress_cards,
+            done_cards = EXCLUDED.done_cards
+        `.catch(() => undefined);
+      }
+
+      const overdueItems = overdueCards.length
+        ? await sql`SELECT id FROM flowboard_items WHERE project_key = ${project} AND legacy_card_id = ANY(${overdueCards.map((c) => String(c.id || ''))}) AND deleted_at IS NULL`
+        : [];
+      const overdueIds = overdueItems.map((i) => String(i.id));
+
+      let automationSummary = { matchedRules: 0, movedCards: 0 };
+      if (overdueIds.length > 0) {
+        automationSummary = await runProjectAutomations({
+          projectKey: project,
+          trigger: 'sla_overdue_check',
+          itemIds: overdueIds,
+          actorUserId: result.auth.userId,
+          contextLabel: `${overdueCards.length} kartu overdue`,
+        }).catch(() => ({ matchedRules: 0, movedCards: 0 }));
+
+        const members = await sql`SELECT DISTINCT user_id FROM flowboard_project_members WHERE project_key = ${project} AND user_id IS NOT NULL`;
+        await notifyUsers({
+          userIds: members.map((m) => String(m.user_id)),
+          projectKey: project,
+          kind: 'sla.overdue',
+          payload: {
+            summary: `${overdueCards.length} kartu melewati tanggal jatuh tempo (${today}).`,
+          },
+        });
+      }
+
+      return json({
+        ok: true,
+        overdueCount: overdueCards.length,
+        snapshotRecorded: Boolean(activeSprints[0]),
+        automationSummary,
+      });
     }
     return json({ error: 'Jenis operasi tidak dikenal.' }, 400);
   } catch (error) {

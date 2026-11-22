@@ -1,17 +1,16 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   CalendarRange,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   ExternalLink,
   FileCheck2,
   Layers,
@@ -23,10 +22,10 @@ import {
   Terminal,
   UsersRound,
 } from 'lucide-react';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { FlowBoardIcon } from '../../components/Logo';
 import { QaApiTester } from '../../components/QaApiTester';
 import { QaCase, QaCaseGrid } from '../../components/QaCaseGrid';
+import { SprintCharts, type SprintSnapshotRow } from '../../components/SprintCharts';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
@@ -64,6 +63,7 @@ type OperationsData = {
   incidents: Row[];
   traceability: Row[];
   boardCards: BoardSummaryCard[];
+  sprintSnapshots?: SprintSnapshotRow[];
   openCriticalBugs: number;
   permissions: {
     sprintManage: boolean;
@@ -90,6 +90,7 @@ const emptyData: OperationsData = {
   incidents: [],
   traceability: [],
   boardCards: [],
+  sprintSnapshots: [],
   openCriticalBugs: 0,
   permissions: {
     sprintManage: false,
@@ -749,6 +750,26 @@ export default function OperationsPage() {
     }
   };
 
+  const runSlaScan = async () => {
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await send({ kind: 'run_sla_check' }, 'POST');
+      const count = Number(result.overdueCount || 0);
+      setNotice(
+        lang === 'id'
+          ? `Pemindaian SLA & snapshot selesai (${count} kartu melewati tenggat).`
+          : `SLA scan & sprint snapshot saved (${count} overdue card(s)).`
+      );
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errSave);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSignoffSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -794,7 +815,7 @@ export default function OperationsPage() {
     onChange: (value: string) => void,
     props: { required?: boolean; type?: string; placeholder?: string; maxLength?: number } = {}
   ) => (
-    <label className="block text-xs font-semibold text-slate-700">
+    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
       {label}
       <input
         required={props.required}
@@ -803,26 +824,26 @@ export default function OperationsPage() {
         onChange={(event) => onChange(event.target.value)}
         placeholder={props.placeholder}
         maxLength={props.maxLength || 500}
-        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       />
     </label>
   );
 
   const area = (label: string, value: string, onChange: (value: string) => void, rows = 3) => (
-    <label className="block text-xs font-semibold text-slate-700">
+    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
       {label}
       <textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
         rows={rows}
-        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       />
     </label>
   );
 
   const card = (title: string, children: React.ReactNode) => (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-      <h2 className="font-display text-sm font-semibold text-slate-900">{title}</h2>
+    <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">{title}</h2>
       {children}
     </section>
   );
@@ -839,43 +860,44 @@ export default function OperationsPage() {
   );
 
   return (
-    <main className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <FlowBoardIcon size={28} />
-          <span className="font-display text-base font-semibold tracking-tight text-slate-900">
-            flowboard
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <LanguageToggle lang={lang} onChange={setLang} />
-          <Link
-            href={`/board?project=${encodeURIComponent(project)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t.backBoard}</span>
-          </Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+      <WorkspaceTopBar
+        activeSection="operations"
+        project={project}
+        lang={lang}
+        onChangeLang={setLang}
+      />
 
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {t.title}
             </h1>
-            <p className="mt-1 text-xs text-slate-500">{t.subtitle}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.subtitle}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void refresh(project)}
-            disabled={loading || !project}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{t.refresh}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {data.permissions.sprintManage && (
+              <button
+                type="button"
+                onClick={() => void runSlaScan()}
+                disabled={saving || loading || !project}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+              >
+                <Clock className="h-3.5 w-3.5 text-indigo-500" />
+                <span>{lang === 'id' ? 'Pindai SLA & Snapshot' : 'Run SLA Scan & Snapshot'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void refresh(project)}
+              disabled={loading || !project}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{t.refresh}</span>
+            </button>
+          </div>
         </div>
 
         {/* Role-oriented Workspace Tabs */}
@@ -898,7 +920,7 @@ export default function OperationsPage() {
               className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 panel === id
                   ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-slate-900'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-white'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -947,16 +969,16 @@ export default function OperationsPage() {
             ).map(({ label, value, Icon }) => (
               <div
                 key={label}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
+                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#111827]"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F8F9FB] text-slate-700">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F8F9FB] text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                   <Icon className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900">
+                  <p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900 dark:text-white">
                     {value}
                   </p>
-                  <p className="mt-1 truncate text-xs text-slate-500">{label}</p>
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{label}</p>
                 </div>
               </div>
             ))}
@@ -966,7 +988,7 @@ export default function OperationsPage() {
         {error && (
           <p
             role="alert"
-            className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"
+            className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
           >
             {error}
           </p>
@@ -974,7 +996,7 @@ export default function OperationsPage() {
         {notice && (
           <p
             role="status"
-            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
             {notice}
           </p>
@@ -988,26 +1010,34 @@ export default function OperationsPage() {
           <div className="mt-5 grid gap-5 lg:grid-cols-2">
             {panel === 'planning' && (
               <>
+                <div className="lg:col-span-2">
+                  <SprintCharts
+                    snapshots={data.sprintSnapshots || []}
+                    boardCards={data.boardCards}
+                    lang={lang}
+                  />
+                </div>
+
                 {card(
                   t.sprintsList,
                   data.sprints.length ? (
-                    <ul className="mt-3 divide-y divide-slate-100">
+                    <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
                       {data.sprints.map((sprint) => {
                         const progress = sprintProgress(sprint);
                         return (
                           <li key={String(sprint.id)} className="py-3.5 first:pt-1 last:pb-0">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="min-w-0 flex-1">
-                                <p className="text-sm font-semibold text-slate-900">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white">
                                   {String(sprint.name)}
                                 </p>
-                                <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                                <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                                   {String(sprint.start_date || t.noSchedule)} –{' '}
                                   {String(sprint.end_date || t.noSchedule)} · {progress.count}{' '}
                                   {t.itemsSuffix} · {String(sprint.status)}
                                 </p>
                                 {sprint.goal ? (
-                                  <p className="mt-1.5 text-xs text-slate-600">
+                                  <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
                                     {String(sprint.goal)}
                                   </p>
                                 ) : null}
@@ -1025,24 +1055,24 @@ export default function OperationsPage() {
                                         sprint.status === 'active' ? 'completed' : 'active'
                                       )
                                     }
-                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 whitespace-nowrap hover:bg-indigo-100"
+                                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 whitespace-nowrap hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
                                   >
                                     {sprint.status === 'active' ? t.btnComplete : t.btnStart}
                                   </button>
                                 )}
                             </div>
                             <div className="mt-3">
-                              <div className="flex items-center justify-between text-[11px] text-slate-500">
+                              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                                 <span>
                                   {t.progressLabel} ({progress.completed}/{progress.count}{' '}
                                   {t.completedSuffix}
                                   {progress.estimated ? ` · ${progress.estimated} ${t.pointsSuffix}` : ''})
                                 </span>
-                                <span className="font-mono font-semibold tabular-nums text-indigo-600">
+                                <span className="font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
                                   {progress.percent}%
                                 </span>
                               </div>
-                              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                 <div
                                   className="h-full rounded-full bg-indigo-600 transition-all"
                                   style={{ width: `${progress.percent}%` }}
@@ -1054,7 +1084,7 @@ export default function OperationsPage() {
                       })}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noSprints}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noSprints}</p>
                   )
                 )}
 
@@ -1065,25 +1095,25 @@ export default function OperationsPage() {
                       {data.traceability.map((link, index) => (
                         <li
                           key={`${String(link.source_key)}-${String(link.target_key)}-${index}`}
-                          className="grid items-center gap-2 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 sm:grid-cols-[1fr_auto_1fr]"
+                          className="grid items-center gap-2 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 sm:grid-cols-[1fr_auto_1fr] dark:border-slate-800 dark:bg-slate-900"
                         >
-                          <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                            <p className="font-mono text-[11px] font-semibold text-indigo-600">
+                          <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-[#111827]">
+                            <p className="font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
                               {String(link.source_key)}
                             </p>
-                            <p className="truncate text-xs font-medium text-slate-900">
+                            <p className="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
                               {String(link.source_title)}
                             </p>
                           </div>
-                          <div className="flex items-center justify-center gap-1 px-1 text-[11px] font-semibold text-slate-500">
+                          <div className="flex items-center justify-center gap-1 px-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                             <ArrowRight className="h-3.5 w-3.5 text-indigo-500" />
                             <span>{String(link.link_type).replaceAll('_', ' ')}</span>
                           </div>
-                          <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                            <p className="font-mono text-[11px] font-semibold text-emerald-600">
+                          <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-[#111827]">
+                            <p className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                               {String(link.target_key)}
                             </p>
-                            <p className="truncate text-xs font-medium text-slate-900">
+                            <p className="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
                               {String(link.target_title)}
                             </p>
                           </div>
@@ -1091,7 +1121,7 @@ export default function OperationsPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noTrace}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noTrace}</p>
                   )
                 )}
 
@@ -1120,13 +1150,13 @@ export default function OperationsPage() {
                   card(
                     t.addSprintItem,
                     <form onSubmit={addSprintItem} className="mt-4 space-y-3">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.sprintSelect}
                         <select
                           required
                           value={form.sprintId || String(data.sprints[0]?.id || '')}
                           onChange={(event) => updateForm('sprintId', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {data.sprints.map((sprint) => (
                             <option key={String(sprint.id)} value={String(sprint.id)}>
@@ -1148,8 +1178,8 @@ export default function OperationsPage() {
                   lang === 'id' ? 'Grafik Velocity Sprint & Beban Tim' : 'Sprint Velocity & Team Capacity',
                   <div className="mt-4 grid gap-6 md:grid-cols-2">
                     <div>
-                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                        <BarChart3 className="h-3.5 w-3.5 text-indigo-600" />
+                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <BarChart3 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                         {lang === 'id' ? 'Komitmen vs Selesai per Sprint' : 'Planned vs Completed per Sprint'}
                       </p>
                       {data.sprints.length === 0 ? (
@@ -1159,14 +1189,14 @@ export default function OperationsPage() {
                           {data.sprints.slice(0, 6).map((sprint) => {
                             const prog = sprintProgress(sprint);
                             return (
-                              <div key={String(sprint.id)} className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-2.5">
+                              <div key={String(sprint.id)} className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-2.5 dark:border-slate-800 dark:bg-slate-900">
                                 <div className="flex items-center justify-between text-xs">
-                                  <span className="font-semibold text-slate-800 truncate">{String(sprint.name)}</span>
-                                  <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                                  <span className="font-semibold text-slate-800 truncate dark:text-slate-100">{String(sprint.name)}</span>
+                                  <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                                     {prog.completed}/{prog.count} {t.itemsSuffix} ({prog.percent}%)
                                   </span>
                                 </div>
-                                <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                                <div className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                                   <div className="bg-indigo-600 transition-all" style={{ width: `${prog.percent}%` }} />
                                 </div>
                               </div>
@@ -1177,8 +1207,8 @@ export default function OperationsPage() {
                     </div>
 
                     <div>
-                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                        <UsersRound className="h-3.5 w-3.5 text-indigo-600" />
+                      <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <UsersRound className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                         {lang === 'id' ? 'Distribusi Beban Kerja Anggota' : 'Team Workload Distribution'}
                       </p>
                       {data.boardCards.length === 0 ? (
@@ -1199,9 +1229,9 @@ export default function OperationsPage() {
                             .map(([person, stat]) => {
                               const activeCount = stat.total - stat.done;
                               return (
-                                <div key={person} className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs">
-                                  <span className="font-medium text-slate-800 truncate">{person}</span>
-                                  <span className="font-mono text-[11px] tabular-nums text-slate-600">
+                                <div key={person} className="flex items-center justify-between rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
+                                  <span className="font-medium text-slate-800 truncate dark:text-slate-200">{person}</span>
+                                  <span className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-400">
                                     {activeCount} {lang === 'id' ? 'aktif' : 'active'} · {stat.done} {lang === 'id' ? 'selesai' : 'done'}
                                     {stat.hours > 0 ? ` · ${stat.hours}h` : ''}
                                   </span>
@@ -1219,7 +1249,7 @@ export default function OperationsPage() {
                   {card(
                     lang === 'id' ? 'Roadmap & Linimasa Gantt Item (Dependencies)' : 'Roadmap & Gantt Timeline (with Dependencies)',
                     data.boardCards.length === 0 ? (
-                      <p className="mt-3 text-xs text-slate-500">
+                      <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
                         {lang === 'id' ? 'Tambahkan kartu di Papan Kanban untuk melihat linimasa jadwal.' : 'Add cards on the Kanban board to visualize roadmap timelines.'}
                       </p>
                     ) : (
@@ -1235,15 +1265,15 @@ export default function OperationsPage() {
                                 : 5;
                             const widthPct = Math.min(100, Math.max(14, spanDays * 4));
                             return (
-                              <div key={item.id} className="grid grid-cols-[240px_1fr_140px] items-center gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs">
+                              <div key={item.id} className="grid grid-cols-[240px_1fr_140px] items-center gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900">
                                 <div className="min-w-0">
-                                  <p className="truncate font-semibold text-slate-900">{item.title}</p>
-                                  <p className="truncate text-[10px] text-slate-500">
+                                  <p className="truncate font-semibold text-slate-900 dark:text-white">{item.title}</p>
+                                  <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
                                     {item.epic || 'General'} · {item.assigneeName}
                                     {item.blockedBy.length > 0 ? ` · Blocked by: ${item.blockedBy.join(', ')}` : ''}
                                   </p>
                                 </div>
-                                <div className="relative h-5 rounded-full bg-slate-200/70 p-0.5">
+                                <div className="relative h-5 rounded-full bg-slate-200/70 p-0.5 dark:bg-slate-800">
                                   <div
                                     className={`flex h-full items-center rounded-full px-2 text-[10px] font-semibold text-white ${
                                       isDone ? 'bg-emerald-600' : item.blockedBy.length > 0 ? 'bg-amber-500' : 'bg-indigo-600'
@@ -1253,7 +1283,7 @@ export default function OperationsPage() {
                                     <span className="truncate">{item.columnName}</span>
                                   </div>
                                 </div>
-                                <div className="flex items-center justify-end gap-1 font-mono text-[10px] tabular-nums text-slate-500">
+                                <div className="flex items-center justify-end gap-1 font-mono text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
                                   <CalendarRange className="h-3 w-3 shrink-0" />
                                   <span>{start} → {end}</span>
                                 </div>
@@ -1268,16 +1298,16 @@ export default function OperationsPage() {
               </>
             )}
 
-            {panel === 'qa' && (
+                {panel === 'qa' && (
               <>
                 {/* QA Studio Sub-Navigation */}
-                <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-                  <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1">
+                <div className="lg:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#111827]">
+                  <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-900">
                     <button
                       type="button"
                       onClick={() => setQaSubView('grid')}
                       className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        qaSubView === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                        qaSubView === 'grid' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                       }`}
                     >
                       <ClipboardCheck className="h-3.5 w-3.5" />
@@ -1287,17 +1317,17 @@ export default function OperationsPage() {
                       type="button"
                       onClick={() => setQaSubView('api')}
                       className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        qaSubView === 'api' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                        qaSubView === 'api' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                       }`}
                     >
                       <Terminal className="h-3.5 w-3.5" />
-                      <span>{lang === 'id' ? 'API Testing Studio (Postman)' : 'API Testing Studio'}</span>
+                      <span>{lang === 'id' ? 'API Testing Studio' : 'API Testing Studio'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setQaSubView('coverage')}
                       className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        qaSubView === 'coverage' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                        qaSubView === 'coverage' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
                       }`}
                     >
                       <Layers className="h-3.5 w-3.5" />
@@ -1335,34 +1365,34 @@ export default function OperationsPage() {
                         const covPct = totalItems > 0 ? Math.round((coveredItems.length / totalItems) * 100) : 0;
                         return (
                           <div className="mt-4 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900">
                               <div>
-                                <p className="text-xs font-semibold text-slate-800">
+                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                                   {lang === 'id' ? 'Persentase Task/Story Tercakup Test Case' : 'Board Items Covered by Test Cases'}
                                 </p>
-                                <p className="mt-0.5 text-[11px] text-slate-500">
+                                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                                   {lang === 'id'
                                     ? 'Cocokkan kolom Requirement Ref pada Test Case dengan Epic atau judul task.'
                                     : 'Match Test Case Requirement Ref with your board Epic or task title.'}
                                 </p>
                               </div>
-                              <span className="font-display text-xl font-bold tabular-nums text-indigo-700">{covPct}%</span>
+                              <span className="font-display text-xl font-bold tabular-nums text-indigo-700 dark:text-indigo-400">{covPct}%</span>
                             </div>
 
                             {totalItems === 0 ? (
-                              <p className="text-xs text-slate-500">{lang === 'id' ? 'Belum ada task di papan.' : 'No board tasks yet.'}</p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Belum ada task di papan.' : 'No board tasks yet.'}</p>
                             ) : (
                               <div className="overflow-x-auto">
                                 <table className="w-full min-w-[560px] text-left text-xs">
                                   <thead>
-                                    <tr className="border-b border-slate-200 text-slate-500">
+                                    <tr className="border-b border-slate-200 text-slate-500 dark:border-slate-800 dark:text-slate-400">
                                       <th className="py-2 pr-3 font-semibold">Epic / Modul</th>
                                       <th className="py-2 pr-3 font-semibold">Task / Story</th>
                                       <th className="py-2 pr-3 font-semibold">Status</th>
                                       <th className="py-2 font-semibold">QA Coverage</th>
                                     </tr>
                                   </thead>
-                                  <tbody className="divide-y divide-slate-100">
+                                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                     {data.boardCards.map((c) => {
                                       const matchingCases = data.testCases.filter((tc) => {
                                         const ref = String(tc.requirement_ref || '').toLowerCase();
@@ -1370,16 +1400,16 @@ export default function OperationsPage() {
                                       });
                                       return (
                                         <tr key={c.id}>
-                                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{c.epic || 'General'}</td>
-                                          <td className="py-2 pr-3 font-medium text-slate-900">{c.title}</td>
-                                          <td className="py-2 pr-3 text-slate-600">{c.columnName}</td>
+                                          <td className="py-2 pr-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">{c.epic || 'General'}</td>
+                                          <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">{c.title}</td>
+                                          <td className="py-2 pr-3 text-slate-600 dark:text-slate-300">{c.columnName}</td>
                                           <td className="py-2">
                                             {matchingCases.length > 0 ? (
-                                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                              <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                                                 <CheckCircle2 className="h-3 w-3" /> {matchingCases.length} test case
                                               </span>
                                             ) : (
-                                              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                                              <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                                                 <AlertTriangle className="h-3 w-3" /> {lang === 'id' ? 'Belum ada test case' : 'Uncovered'}
                                               </span>
                                             )}
@@ -1426,11 +1456,11 @@ export default function OperationsPage() {
                         return (
                           <li
                             key={String(run.id)}
-                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5"
+                            className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-xs font-semibold text-slate-900">
-                                <span className="font-mono text-indigo-600">
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                                <span className="font-mono text-indigo-600 dark:text-indigo-400">
                                   {String(run.run_key || run.id)}
                                 </span>{' '}
                                 · {String(run.plan_title)} ·{' '}
@@ -1441,17 +1471,17 @@ export default function OperationsPage() {
                                 onClick={() =>
                                   updateForm('runId', String(run.run_key || run.id))
                                 }
-                                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                                className="text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                               >
                                 {t.selectRunAction}
                               </button>
                             </div>
-                            <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-600">
+                            <p className="mt-1 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-400">
                               {String(run.status)} · {passed} {t.passedLabel} · {failed}{' '}
                               {t.failedLabel} · {blocked} {t.blockedLabel} · {total} {t.totalLabel}
                             </p>
                             {total > 0 && (
-                              <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                              <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                                 {pctPass > 0 && (
                                   <span
                                     className="bg-emerald-500"
@@ -1477,7 +1507,7 @@ export default function OperationsPage() {
                       })}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noRuns}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noRuns}</p>
                   )
                 )}
 
@@ -1488,12 +1518,12 @@ export default function OperationsPage() {
                       {data.testPlans.map((plan) => (
                         <li
                           key={String(plan.id)}
-                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5"
+                          className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900"
                         >
-                          <p className="text-sm font-semibold text-slate-900">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">
                             {String(plan.title)}
                           </p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                             {String(plan.status)}
                             {plan.description ? ` · ${String(plan.description)}` : ''}
                           </p>
@@ -1501,7 +1531,7 @@ export default function OperationsPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noPlans}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noPlans}</p>
                   )
                 )}
 
@@ -1509,13 +1539,13 @@ export default function OperationsPage() {
                   card(
                     t.startRun,
                     <form onSubmit={startTestRun} className="mt-4 space-y-3">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.planLabel}
                         <select
                           required
                           value={form.testPlanId || String(data.testPlans[0]?.id || '')}
                           onChange={(event) => updateForm('testPlanId', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {data.testPlans.map((plan) => (
                             <option key={String(plan.id)} value={String(plan.id)}>
@@ -1535,13 +1565,13 @@ export default function OperationsPage() {
                   card(
                     t.recordResult,
                     <form onSubmit={saveTestResult} className="mt-4 space-y-3">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.selectRun}
                         <select
                           required
                           value={form.runId}
                           onChange={(event) => updateForm('runId', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="">{t.selectRunPlaceholder}</option>
                           {data.testRuns.map((run) => (
@@ -1554,13 +1584,13 @@ export default function OperationsPage() {
                           ))}
                         </select>
                       </label>
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.selectCase}
                         <select
                           required
                           value={form.testCaseKey}
                           onChange={(event) => updateForm('testCaseKey', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="">{t.selectCasePlaceholder}</option>
                           {data.testCases.map((testCase) => (
@@ -1574,12 +1604,12 @@ export default function OperationsPage() {
                           ))}
                         </select>
                       </label>
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.outcome}
                         <select
                           value={form.testOutcome}
                           onChange={(event) => updateForm('testOutcome', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="passed">{t.outcomePassed}</option>
                           <option value="failed">{t.outcomeFailed}</option>
@@ -1617,32 +1647,32 @@ export default function OperationsPage() {
               <>
                 {/* DevOps DORA Metrics & Release Quality Gate */}
                 <div className="lg:col-span-2 grid gap-4 md:grid-cols-2">
-                  <section className="rounded-xl border border-slate-200 bg-white p-5">
-                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                       {lang === 'id' ? 'Metrik DORA (DevOps & Delivery)' : 'DORA Engineering Metrics'}
                     </h2>
                     <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
-                        <span className="text-slate-500">{lang === 'id' ? 'Frekuensi Rilis' : 'Deployment Frequency'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
+                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Frekuensi Rilis' : 'Deployment Frequency'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                           {kpis.releasedCount} {lang === 'id' ? 'rilis' : 'releases'}
                         </p>
                       </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
-                        <span className="text-slate-500">{lang === 'id' ? 'Insiden Aktif' : 'Open Incidents'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
+                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Insiden Aktif' : 'Open Incidents'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                           {data.incidents.filter((i) => i.status !== 'resolved').length}
                         </p>
                       </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
-                        <span className="text-slate-500">{lang === 'id' ? 'Tingkat Lulus QA' : 'QA Pass Rate'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-emerald-700">
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
+                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Tingkat Lulus QA' : 'QA Pass Rate'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                           {kpis.passRate}%
                         </p>
                       </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3">
-                        <span className="text-slate-500">{lang === 'id' ? 'Rata-rata MTTR Insiden' : 'Avg Incident MTTR'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900">
+                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
+                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Rata-rata MTTR Insiden' : 'Avg Incident MTTR'}</span>
+                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
                           {(() => {
                             const resolved = data.incidents.filter((i) => i.incident_started_at && i.incident_resolved_at);
                             if (!resolved.length) return '—';
@@ -1667,19 +1697,19 @@ export default function OperationsPage() {
                   <section
                     className={`rounded-xl border p-5 ${
                       data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0)
-                        ? 'border-amber-200 bg-amber-50/70'
-                        : 'border-emerald-200 bg-emerald-50/60'
+                        ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/30'
+                        : 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30'
                     }`}
                   >
-                    <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900">
+                    <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
                       {data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0) ? (
-                        <AlertTriangle className="h-4 w-4 text-amber-600" />
+                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                       ) : (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       )}
                       {lang === 'id' ? 'Quality Gate Kesiapan Rilis' : 'Release Readiness Quality Gate'}
                     </h2>
-                    <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
+                    <ul className="mt-3 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
                       <li>
                         • {lang === 'id' ? 'Bug kritis/tinggi terbuka:' : 'Open critical/high bugs:'}{' '}
                         <b className="font-mono">{data.openCriticalBugs}</b>
@@ -1699,20 +1729,20 @@ export default function OperationsPage() {
                 {card(
                   t.releasesList,
                   data.releases.length ? (
-                    <ul className="mt-3 divide-y divide-slate-100">
+                    <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
                       {data.releases.map((release) => (
                         <li
                           key={String(release.id)}
                           className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-1 last:pb-0"
                         >
                           <div>
-                            <p className="text-sm font-semibold text-slate-900">
-                              <span className="font-mono text-indigo-600">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                              <span className="font-mono text-indigo-600 dark:text-indigo-400">
                                 v{String(release.version)}
                               </span>{' '}
                               {String(release.title || '')}
                             </p>
-                            <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500">
+                            <p className="mt-0.5 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
                               {String(release.status)} · {Number(release.item_count || 0)}{' '}
                               {t.itemsSuffix}
                             </p>
@@ -1722,7 +1752,7 @@ export default function OperationsPage() {
                               type="button"
                               disabled={saving}
                               onClick={() => void transition('release', release, 'released')}
-                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
                             >
                               {t.markReleased}
                             </button>
@@ -1731,7 +1761,7 @@ export default function OperationsPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noReleases}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noReleases}</p>
                   )
                 )}
 
@@ -1760,13 +1790,13 @@ export default function OperationsPage() {
                   card(
                     t.addReleaseItem,
                     <form onSubmit={addReleaseItem} className="mt-4 space-y-3">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.releaseSelect}
                         <select
                           required
                           value={form.releaseId || String(data.releases[0]?.id || '')}
                           onChange={(event) => updateForm('releaseId', event.target.value)}
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           {data.releases.map((release) => (
                             <option key={String(release.id)} value={String(release.id)}>
@@ -1796,14 +1826,14 @@ export default function OperationsPage() {
                           (v) => updateForm('environmentName', v),
                           { required: true }
                         )}
-                        <label className="block text-xs font-semibold text-slate-700">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                           {t.envKind}
                           <select
                             value={form.environmentKind}
                             onChange={(event) =>
                               updateForm('environmentKind', event.target.value)
                             }
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           >
                             <option value="development">Development</option>
                             <option value="staging">Staging</option>
@@ -1819,19 +1849,19 @@ export default function OperationsPage() {
                         )}
                         {submitButton(t.addEnvBtn)}
                       </form>
-                      <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+                      <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
                         {data.environments.map((env) => (
                           <li
                             key={String(env.id)}
-                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2.5 text-xs"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900"
                           >
                             <span>
-                              <b className="text-slate-900">{String(env.name)}</b> ·{' '}
-                              <span className="font-mono text-slate-500">{String(env.kind)}</span>
+                              <b className="text-slate-900 dark:text-white">{String(env.name)}</b> ·{' '}
+                              <span className="font-mono text-slate-500 dark:text-slate-400">{String(env.kind)}</span>
                             </span>
                             {env.url ? (
                               <a
-                                className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+                                className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                                 href={String(env.url)}
                                 target="_blank"
                                 rel="noreferrer noopener"
@@ -1846,7 +1876,7 @@ export default function OperationsPage() {
                     </>
                   )}
 
-                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 lg:col-span-2">
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 lg:col-span-2 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
                   {data.releaseNotice}
                 </p>
               </>
@@ -1861,15 +1891,15 @@ export default function OperationsPage() {
                       {data.findings.map((finding) => (
                         <li
                           key={String(finding.item_key)}
-                          className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5"
+                          className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5 dark:border-rose-900/60 dark:bg-rose-950/30"
                         >
-                          <p className="text-sm font-semibold text-slate-900">
-                            <span className="font-mono text-rose-700">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <span className="font-mono text-rose-700 dark:text-rose-400">
                               {String(finding.item_key)}
                             </span>{' '}
                             · {String(finding.title)}
                           </p>
-                          <p className="mt-1 font-mono text-[11px] text-slate-600">
+                          <p className="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                             CVSS{' '}
                             {finding.cvss_score == null
                               ? t.cvssNotScored
@@ -1879,7 +1909,7 @@ export default function OperationsPage() {
                             {finding.accepted_risk ? t.acceptedRiskLabel : t.remediationOpen}
                           </p>
                           {finding.remediation_due_at ? (
-                            <p className="mt-1 text-[11px] font-medium text-rose-700">
+                            <p className="mt-1 text-[11px] font-medium text-rose-700 dark:text-rose-400">
                               SLA:{' '}
                               {new Date(String(finding.remediation_due_at)).toLocaleDateString(
                                 locale
@@ -1899,7 +1929,7 @@ export default function OperationsPage() {
                                 updateForm('cweId', String(finding.cwe_id || ''));
                                 setAcceptedRisk(Boolean(finding.accepted_risk));
                               }}
-                              className="mt-2 text-xs font-semibold text-indigo-600 hover:underline"
+                              className="mt-2 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                             >
                               {t.manageMitigation}
                             </button>
@@ -1908,7 +1938,7 @@ export default function OperationsPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">{t.noFindings}</p>
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t.noFindings}</p>
                   )
                 )}
 
@@ -1944,7 +1974,7 @@ export default function OperationsPage() {
                       {field(t.dueDate, form.remediationDueAt, (v) =>
                         updateForm('remediationDueAt', v), { type: 'date' }
                       )}
-                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                         <input
                           type="checkbox"
                           checked={acceptedRisk}
@@ -1970,15 +2000,15 @@ export default function OperationsPage() {
                       {data.incidents.map((incident) => (
                         <li
                           key={String(incident.item_key)}
-                          className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5"
+                          className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 dark:border-amber-900/60 dark:bg-amber-950/30"
                         >
-                          <p className="text-sm font-semibold text-slate-900">
-                            <span className="font-mono text-amber-800">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                            <span className="font-mono text-amber-800 dark:text-amber-300">
                               {String(incident.item_key)}
                             </span>{' '}
                             · {String(incident.title)}
                           </p>
-                          <p className="mt-1 font-mono text-[11px] text-slate-600">
+                          <p className="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                             {String(incident.incident_severity)} · {String(incident.status)} ·{' '}
                             {t.startedAt}{' '}
                             {incident.incident_started_at
@@ -1988,15 +2018,15 @@ export default function OperationsPage() {
                               : '—'}
                           </p>
                           {Array.isArray(incident.incident_timeline) && (
-                            <ol className="mt-2 space-y-1 border-t border-amber-200/60 pt-2">
+                            <ol className="mt-2 space-y-1 border-t border-amber-200/60 pt-2 dark:border-amber-900/50">
                               {(
                                 incident.incident_timeline as Array<{
                                   at?: string;
                                   message?: string;
                                 }>
                               ).map((entry, index) => (
-                                <li key={index} className="text-[11px] text-slate-700">
-                                  <span className="font-mono text-slate-500">
+                                <li key={index} className="text-[11px] text-slate-700 dark:text-slate-300">
+                                  <span className="font-mono text-slate-500 dark:text-slate-400">
                                     {entry.at ? new Date(entry.at).toLocaleString(locale) : ''}
                                   </span>{' '}
                                   {entry.message}
@@ -2033,14 +2063,14 @@ export default function OperationsPage() {
                       {field(t.incidentKey, form.incidentKey, (v) =>
                         updateForm('incidentKey', v), { required: true, placeholder: 'FB-123' }
                       )}
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.severity}
                         <select
                           value={form.incidentSeverity}
                           onChange={(event) =>
                             updateForm('incidentSeverity', event.target.value)
                           }
-                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                          className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="low">{t.sevLow}</option>
                           <option value="medium">{t.sevMedium}</option>
@@ -2051,7 +2081,7 @@ export default function OperationsPage() {
                       {area(t.timelineNote, form.incidentUpdate, (v) =>
                         updateForm('incidentUpdate', v), 2
                       )}
-                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
                         <input
                           type="checkbox"
                           checked={resolveIncident}
@@ -2073,7 +2103,7 @@ export default function OperationsPage() {
                     onSubmit={handleSignoffSubmit}
                     className="mt-4 space-y-3"
                   >
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {lang === 'id' ? 'Jenis Persetujuan' : 'Approval Target Type'}
                       <select
                         value={signoffForm.targetType}
@@ -2083,7 +2113,7 @@ export default function OperationsPage() {
                             targetType: e.target.value as 'uat' | 'document' | 'release',
                           }))
                         }
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         <option value="uat">UAT (User Acceptance Test)</option>
                         <option value="document">{lang === 'id' ? 'Dokumen Spesifikasi (BRD/SRS)' : 'Specification Document'}</option>
@@ -2096,7 +2126,7 @@ export default function OperationsPage() {
                       (v) => setSignoffForm((p) => ({ ...p, targetLabel: v })),
                       { required: true }
                     )}
-                    <label className="block text-xs font-semibold text-slate-700">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {lang === 'id' ? 'Keputusan' : 'Decision'}
                       <select
                         value={signoffForm.decision}
@@ -2106,7 +2136,7 @@ export default function OperationsPage() {
                             decision: e.target.value as 'approved' | 'changes_requested',
                           }))
                         }
-                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         <option value="approved">{lang === 'id' ? 'Disetujui (Approved)' : 'Approved'}</option>
                         <option value="changes_requested">{lang === 'id' ? 'Minta Revisi (Changes Requested)' : 'Changes Requested'}</option>
@@ -2125,7 +2155,7 @@ export default function OperationsPage() {
                 {card(
                   lang === 'id' ? 'Riwayat Persetujuan Client & Stakeholder' : 'Client & Stakeholder Sign-Off Ledger',
                   signoffs.length === 0 ? (
-                    <p className="mt-3 text-xs text-slate-500">
+                    <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
                       {lang === 'id' ? 'Belum ada catatan sign-off pada proyek ini.' : 'No sign-offs recorded yet.'}
                     </p>
                   ) : (
@@ -2135,26 +2165,26 @@ export default function OperationsPage() {
                           key={String(s.id)}
                           className={`rounded-xl border p-3.5 text-xs ${
                             s.decision === 'approved'
-                              ? 'border-emerald-200 bg-emerald-50/40'
-                              : 'border-amber-200 bg-amber-50/40'
+                              ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/30'
+                              : 'border-amber-200 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/30'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-slate-900 dark:text-white">
                               [{String(s.target_type).toUpperCase()}] {String(s.target_label)}
                             </span>
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
                                 s.decision === 'approved'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-amber-100 text-amber-800'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
                               }`}
                             >
                               {String(s.decision).replace('_', ' ')}
                             </span>
                           </div>
-                          {s.comment ? <p className="mt-1.5 text-slate-700">{String(s.comment)}</p> : null}
-                          <p className="mt-1.5 font-mono text-[10px] text-slate-500">
+                          {s.comment ? <p className="mt-1.5 text-slate-700 dark:text-slate-300">{String(s.comment)}</p> : null}
+                          <p className="mt-1.5 font-mono text-[10px] text-slate-500 dark:text-slate-400">
                             {String(s.signed_by_email)} · {new Date(String(s.created_at)).toLocaleString(locale)}
                           </p>
                         </li>

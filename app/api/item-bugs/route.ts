@@ -5,6 +5,7 @@ import { can, visibleItemIds } from '../../../lib/permissions';
 import { matchesImageSignature } from '../../../lib/file-signature';
 import { addItemWatcher, notifyItemEvent } from '../../../lib/notifications';
 import { canVerifyBug, isBugStatusTransitionAllowed } from '../../../lib/bug-policy.mjs';
+import { runProjectAutomations } from '../../../lib/automations';
 
 const validProjectKey = (value: unknown) => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 const validCardId = (value: unknown) => typeof value === 'string' && /^[\w-]{1,100}$/.test(value) ? value : null;
@@ -170,6 +171,15 @@ export async function POST(request: Request) {
       itemId: item.id, projectKey, kind: 'bug.created', actorUserId: authenticated.auth.userId,
       payload: { bugId: id, severity, cardId, reporter: authenticated.auth.email },
     });
+    if (severity === 'critical') {
+      void runProjectAutomations({
+        projectKey,
+        trigger: 'bug_critical_created',
+        itemIds: [item.id],
+        actorUserId: authenticated.auth.userId,
+        contextLabel: text('title', 180) || description.slice(0, 80),
+      }).catch(() => undefined);
+    }
     return json({ bug: { ...bug, cardId, messages: [] } }, 201);
   } catch (error) {
     if (migrationMissing(error)) return migrationResponse();

@@ -1,10 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
   Check,
   Copy,
   ExternalLink,
@@ -20,14 +18,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { FlowBoardIcon } from '../../components/Logo';
 import {
   RAPTOR_PRESETS,
   RaptorFlowchartEditor,
   raptorNodesToMermaid,
 } from '../../components/RaptorFlowchartEditor';
-import { WordDocumentEditor } from '../../components/WordDocumentEditor';
+import { WordDocumentEditor, type EmbeddedCardRef } from '../../components/WordDocumentEditor';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
@@ -192,7 +189,7 @@ const COPY = {
     noticeSaved: 'Perubahan berhasil disimpan.',
     gitReposTitle: 'Repositori Terhubung',
     gitReposDesc:
-      'Kaitkan GitHub atau GitLab agar commit, branch, PR, dan rilis tampil di linimasa item.',
+      'Kaitkan GitHub, GitLab, atau Bitbucket agar commit, branch, PR, dan rilis tampil di linimasa item.',
     gitWebhookTitle: 'Endpoint Webhook',
     copyBtn: 'Salin',
     copiedBtn: 'Tersalin',
@@ -280,7 +277,7 @@ const COPY = {
     noticeSaved: 'Changes saved successfully.',
     gitReposTitle: 'Connected Repositories',
     gitReposDesc:
-      'Link GitHub or GitLab so commits, branches, PRs, and releases appear on item timelines.',
+      'Link GitHub, GitLab, or Bitbucket so commits, branches, PRs, and releases appear on item timelines.',
     gitWebhookTitle: 'Webhook Endpoint',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',
@@ -359,6 +356,7 @@ export default function ProjectContentPage() {
   const [commentHint, setCommentHint] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [boardCards, setBoardCards] = useState<EmbeddedCardRef[]>([]);
 
   const token = useCallback(async () => {
     if (!neon) throw new Error(t.errNeon);
@@ -405,15 +403,39 @@ export default function ProjectContentPage() {
         return;
       }
       try {
-        const response = await fetch(
-          `/api/project-content?project=${encodeURIComponent(key)}`,
-          { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' }
-        );
+        const auth = `Bearer ${await token()}`;
+        const [response, boardResponse] = await Promise.all([
+          fetch(`/api/project-content?project=${encodeURIComponent(key)}`, {
+            headers: { Authorization: auth },
+            cache: 'no-store',
+          }),
+          fetch(`/api/board?project=${encodeURIComponent(key)}`, {
+            headers: { Authorization: auth },
+            cache: 'no-store',
+          }).catch(() => null),
+        ]);
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || t.errLoadDocs);
         setProjectName(result.project.name);
         setDocuments(result.documents);
         setDiagrams(result.diagrams);
+        if (boardResponse && boardResponse.ok) {
+          const boardJson = await boardResponse.json();
+          const cols = Array.isArray(boardJson.project?.data?.columns) ? boardJson.project.data.columns : [];
+          const colNames = new Map<string, string>(
+            cols.map((c: { id: string; name: string }) => [c.id, c.name])
+          );
+          const rawCards = Array.isArray(boardJson.project?.data?.cards) ? boardJson.project.data.cards : [];
+          setBoardCards(
+            rawCards.map((c: { id: string; title: string; columnId: string; priority?: string; assignee?: { name?: string } }) => ({
+              id: c.id,
+              title: c.title,
+              columnName: colNames.get(c.columnId) || c.columnId,
+              priority: c.priority,
+              assigneeName: c.assignee?.name,
+            }))
+          );
+        }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t.errLoadDocs);
       } finally {
@@ -677,33 +699,22 @@ export default function ProjectContentPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <FlowBoardIcon size={28} />
-          <span className="font-display text-base font-semibold tracking-tight text-slate-900">
-            flowboard
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <LanguageToggle lang={lang} onChange={setLang} />
-          <Link
-            href={`/board?project=${encodeURIComponent(project)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t.backBoard}</span>
-          </Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+      <WorkspaceTopBar
+        activeSection="content"
+        project={project}
+        projectName={projectName}
+        lang={lang}
+        onChangeLang={setLang}
+      />
 
       <section className="mx-auto max-w-[1380px] px-5 py-8 sm:px-8">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
           {projectName}
         </h1>
-        <p className="mt-1 text-xs text-slate-500">{t.subtitle}</p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.subtitle}</p>
 
-        <div className="mt-6 inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1">
+        <div className="mt-6 inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
             onClick={() => {
@@ -715,8 +726,8 @@ export default function ProjectContentPage() {
             }}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'document'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
@@ -733,8 +744,8 @@ export default function ProjectContentPage() {
             }}
             className={`min-h-[36px] rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'diagram'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             {t.tabDiagram}
@@ -748,8 +759,8 @@ export default function ProjectContentPage() {
             }}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'git'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             <GitBranch className="h-3.5 w-3.5" />
@@ -761,7 +772,7 @@ export default function ProjectContentPage() {
           <GitTimeline project={project} token={token} lang={lang} />
         ) : (
           <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
-            <aside className="rounded-xl border border-slate-200 bg-white p-4">
+            <aside className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
               <button
                 type="button"
                 onClick={() => {
@@ -773,7 +784,7 @@ export default function ProjectContentPage() {
                   setNotice('');
                   setError('');
                 }}
-                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100"
+                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
               >
                 <Plus className="h-4 w-4" />
                 <span>{activeTab === 'document' ? t.newDoc : t.newDiagram}</span>
@@ -796,8 +807,8 @@ export default function ProjectContentPage() {
                         }
                         className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors ${
                           selectedId === entry.id
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : 'text-slate-700 hover:bg-slate-50'
+                            ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
                         }`}
                       >
                         <span className="block truncate text-xs font-semibold">
@@ -824,26 +835,26 @@ export default function ProjectContentPage() {
                 )}
             </aside>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="text-xs font-semibold text-slate-700">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {t.titleLabel}
                   <input
                     value={title}
                     onChange={(event) => setTitle(event.target.value)}
                     maxLength={180}
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </label>
 
                 {activeTab === 'document' ? (
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.templateLabel}
                     <select
                       disabled={Boolean(selectedId)}
                       value={docType}
                       onChange={(event) => setDocType(event.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       {Object.entries(docTypeNames).map(([key, meta]) => (
                         <option key={key} value={key}>
@@ -853,7 +864,7 @@ export default function ProjectContentPage() {
                     </select>
                   </label>
                 ) : (
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.formatLabel}
                     <select
                       disabled={Boolean(selectedId)}
@@ -861,7 +872,7 @@ export default function ProjectContentPage() {
                       onChange={(event) =>
                         setDiagramKind(event.target.value as 'mermaid' | 'plantuml')
                       }
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal"
+                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="mermaid">Mermaid</option>
                       <option value="plantuml">PlantUML</option>
@@ -874,10 +885,10 @@ export default function ProjectContentPage() {
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 {activeTab === 'document' && (
                   <div>
-                    <span className="block text-xs font-semibold text-slate-700">
+                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.statusLabel}
                     </span>
-                    <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1">
+                    <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-900">
                       {(['draft', 'review', 'approved', 'archived'] as const).map((step) => (
                         <button
                           key={step}
@@ -886,7 +897,7 @@ export default function ProjectContentPage() {
                           className={`rounded-md py-1.5 text-[11px] font-semibold capitalize transition-colors ${
                             status === step
                               ? 'bg-indigo-600 text-white'
-                              : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                              : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
                           }`}
                         >
                           {step}
@@ -895,13 +906,13 @@ export default function ProjectContentPage() {
                     </div>
                   </div>
                 )}
-                <label className="text-xs font-semibold text-slate-700">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {t.visibilityLabel}
                   <select
                     disabled={Boolean(selectedId)}
                     value={visibility}
                     onChange={(event) => setVisibility(event.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-normal"
+                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
                     <option value="internal">{t.visInternal}</option>
                     <option value="shared">{t.visShared}</option>
@@ -911,13 +922,13 @@ export default function ProjectContentPage() {
               </div>
 
               {activeTab === 'document' && selectedId && (
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setShowDiffModal(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
                   >
-                    <History className="h-3.5 w-3.5 text-indigo-600" />
+                    <History className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                     <span>
                       {t.btnHistoryDiff} ({versions.length})
                     </span>
@@ -927,11 +938,11 @@ export default function ProjectContentPage() {
                     onClick={() => setShowCommentsPanel((open) => !open)}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                       showCommentsPanel
-                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                     }`}
                   >
-                    <MessageSquare className="h-3.5 w-3.5 text-indigo-600" />
+                    <MessageSquare className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                     <span>
                       {t.btnDocComments} ({docComments.filter((c) => !c.resolved_at).length})
                     </span>
@@ -940,15 +951,15 @@ export default function ProjectContentPage() {
               )}
 
               {activeTab === 'document' && selectedId && showCommentsPanel && (
-                <div className="mt-4 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-4">
+                <div className="mt-4 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-4 dark:border-indigo-900/60 dark:bg-slate-900">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-xs font-semibold text-slate-900">
+                    <h3 className="font-display text-xs font-semibold text-slate-900 dark:text-white">
                       {t.commentsPanelTitle}
                     </h3>
                     <button
                       type="button"
                       onClick={() => setShowCommentsPanel(false)}
-                      className="rounded p-1 text-slate-400 hover:text-slate-700"
+                      className="rounded p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -960,7 +971,7 @@ export default function ProjectContentPage() {
                       onChange={(e) => setCommentHint(e.target.value)}
                       maxLength={120}
                       placeholder={t.commentHintPh}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
                     <input
                       required
@@ -968,7 +979,7 @@ export default function ProjectContentPage() {
                       onChange={(e) => setCommentBody(e.target.value)}
                       maxLength={3000}
                       placeholder={t.commentBodyPh}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
                     <button
                       type="submit"
@@ -983,20 +994,20 @@ export default function ProjectContentPage() {
                     {docComments.map((c) => (
                       <li
                         key={c.id}
-                        className={`rounded-lg border bg-white p-3 text-xs ${
-                          c.resolved_at ? 'border-slate-200 opacity-65' : 'border-slate-200'
+                        className={`rounded-lg border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-[#111827] ${
+                          c.resolved_at ? 'opacity-65' : ''
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-slate-800">{c.author_email}</span>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">{c.author_email}</span>
                             {c.block_hint && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {c.block_hint}
                               </span>
                             )}
                             {c.resolved_at && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                                 {t.commentResolvedTag}
                               </span>
                             )}
@@ -1005,12 +1016,12 @@ export default function ProjectContentPage() {
                             type="button"
                             disabled={commentBusy}
                             onClick={() => void toggleDocCommentResolved(c.id, !c.resolved_at)}
-                            className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                           >
                             {c.resolved_at ? t.commentReopen : t.commentResolve}
                           </button>
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.body}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">{c.body}</p>
                       </li>
                     ))}
                     {docComments.length === 0 && (
@@ -1030,6 +1041,7 @@ export default function ProjectContentPage() {
                   onChangeContent={setContent}
                   onInsertTemplate={() => setContent(docTypeNames[docType]?.starter || '')}
                   onConvertBlockToCard={(blockText) => void convertBlockToCard(blockText)}
+                  cards={boardCards}
                   lang={lang}
                 />
               ) : (
@@ -1088,15 +1100,15 @@ export default function ProjectContentPage() {
             <section
               role="dialog"
               aria-modal="true"
-              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#111827]"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                 <div>
-                  <h2 className="font-display text-sm font-semibold text-slate-900">
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.diffModalTitle}
                   </h2>
                   {compareVersion !== null && (
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                       {t.diffComparing(compareVersion)}
                     </p>
                   )}
@@ -1104,19 +1116,19 @@ export default function ProjectContentPage() {
                 <button
                   type="button"
                   onClick={() => setShowDiffModal(false)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F8F9FB] px-5 py-3">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F8F9FB] px-5 py-3 dark:border-slate-800 dark:bg-slate-900">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
                   <span>{t.diffSelectVersion}</span>
                   <select
                     value={compareVersion ?? ''}
                     onChange={(e) => setCompareVersion(Number(e.target.value))}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                   >
                     {versions.map((v) => (
                       <option key={v.version} value={v.version}>
@@ -1136,7 +1148,7 @@ export default function ProjectContentPage() {
                         setShowDiffModal(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>{t.diffRestoreBtn}</span>
@@ -1148,16 +1160,16 @@ export default function ProjectContentPage() {
                 {versions.length === 0 ? (
                   <p className="py-8 text-center text-slate-400">{t.diffNoVersions}</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                     {diffRows.map((row, idx) => (
                       <div
                         key={idx}
                         className={`flex gap-3 px-3 py-1 whitespace-pre-wrap ${
                           row.kind === 'added'
-                            ? 'bg-emerald-50 text-emerald-900'
+                            ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
                             : row.kind === 'removed'
-                            ? 'bg-rose-50 text-rose-900'
-                            : 'bg-white text-slate-600'
+                            ? 'bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
+                            : 'bg-white text-slate-600 dark:bg-[#111827] dark:text-slate-300'
                         }`}
                       >
                         <span className="w-4 shrink-0 select-none font-bold">
@@ -1220,7 +1232,7 @@ function GitTimeline({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [provider, setProvider] = useState<'github' | 'gitlab'>('github');
+  const [provider, setProvider] = useState<'github' | 'gitlab' | 'bitbucket'>('github');
   const [fullName, setFullName] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
@@ -1339,15 +1351,15 @@ function GitTimeline({
 
   return (
     <div className="mt-5 grid gap-5 lg:grid-cols-[320px_1fr]">
-      <aside className="rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="font-display text-sm font-semibold text-slate-900">
+      <aside className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
+        <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
           {t.gitReposTitle}
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500">{t.gitReposDesc}</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.gitReposDesc}</p>
 
-        <div className="mt-4 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3">
+        <div className="mt-4 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-slate-600">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               {t.gitWebhookTitle}
             </span>
             <button
@@ -1357,39 +1369,40 @@ function GitTimeline({
                 setCopiedWebhook(true);
                 window.setTimeout(() => setCopiedWebhook(false), 1800);
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
             >
               {copiedWebhook ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
               <span>{copiedWebhook ? t.copiedBtn : t.copyBtn}</span>
             </button>
           </div>
-          <p className="mt-1 truncate font-mono text-[11px] text-slate-500">
+          <p className="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
             /api/git/webhook
           </p>
         </div>
 
         <form onSubmit={(event) => void connect(event)} className="mt-4 space-y-3">
-          <label className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {t.gitProvider}
             <select
               value={provider}
               onChange={(event) =>
-                setProvider(event.target.value as 'github' | 'gitlab')
+                setProvider(event.target.value as 'github' | 'gitlab' | 'bitbucket')
               }
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="github">GitHub</option>
               <option value="gitlab">GitLab</option>
+              <option value="bitbucket">Bitbucket</option>
             </select>
           </label>
-          <label className="block text-xs font-semibold text-slate-700">
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {t.gitRepoName}
             <input
               required
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               placeholder={t.gitRepoPlaceholder}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </label>
           <button
@@ -1408,14 +1421,14 @@ function GitTimeline({
 
         <ul className="mt-5 space-y-2.5">
           {repos.map((repo) => (
-            <li key={repo.id} className="rounded-xl border border-slate-200 p-3.5">
-              <p className="truncate text-xs font-semibold text-slate-900">
+            <li key={repo.id} className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+              <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                 {repo.full_name}
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500">
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                 {repo.provider} · {repo.default_branch}
               </p>
-              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+              <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                 <input
                   type="checkbox"
                   checked={repo.automation_enabled}
@@ -1439,7 +1452,7 @@ function GitTimeline({
                     type="button"
                     disabled={saving}
                     onClick={() => setConfirmDisconnectId(null)}
-                    className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                    className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                   >
                     {t.gitCancel}
                   </button>
@@ -1449,7 +1462,7 @@ function GitTimeline({
                   type="button"
                   disabled={saving}
                   onClick={() => setConfirmDisconnectId(repo.id)}
-                  className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 disabled:opacity-50"
+                  className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-700 disabled:opacity-50 dark:text-rose-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>{t.gitDisconnect}</span>
@@ -1458,27 +1471,27 @@ function GitTimeline({
             </li>
           ))}
           {!repos.length && !loading && (
-            <li className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+            <li className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
               {t.gitEmptyRepos}
             </li>
           )}
         </ul>
       </aside>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-sm font-semibold text-slate-900">
+            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
               {t.gitTimelineTitle}
             </h2>
-            <p className="mt-1 text-xs text-slate-500">{t.gitTimelineDesc}</p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.gitTimelineDesc}</p>
           </div>
           <div className="flex items-center gap-2">
             <select
               aria-label={t.gitFilterAll}
               value={eventFilter}
               onChange={(e) => setEventFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               <option value="all">{t.gitFilterAll}</option>
               <option value="commit">Commit</option>
@@ -1490,7 +1503,7 @@ function GitTimeline({
               type="button"
               onClick={() => void load()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-indigo-500"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{t.gitRefresh}</span>
@@ -1501,7 +1514,7 @@ function GitTimeline({
         {error && (
           <p
             role="alert"
-            className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+            className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
           >
             {error}
           </p>
@@ -1509,7 +1522,7 @@ function GitTimeline({
         {notice && (
           <p
             role="status"
-            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
           >
             {notice}
           </p>
@@ -1519,27 +1532,27 @@ function GitTimeline({
           {filteredEvents.map((event) => (
             <li
               key={event.id}
-              className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4"
+              className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-900"
             >
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
-                <span className="font-semibold text-slate-800">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
                   {event.event_type}
                 </span>
                 {event.status && (
                   <>
-                    <span aria-hidden="true" className="text-slate-300">
+                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                       ·
                     </span>
                     <span>{event.status}</span>
                   </>
                 )}
-                <span aria-hidden="true" className="text-slate-300">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                   ·
                 </span>
                 <span className="font-mono text-[11px] tabular-nums">
                   {new Date(event.occurred_at).toLocaleString(locale)}
                 </span>
-                <span aria-hidden="true" className="text-slate-300">
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                   ·
                 </span>
                 <span className="truncate font-mono text-[11px]">
@@ -1547,13 +1560,13 @@ function GitTimeline({
                 </span>
               </div>
 
-              <p className="mt-1.5 text-sm font-semibold text-slate-900">
+              <p className="mt-1.5 text-sm font-semibold text-slate-900 dark:text-white">
                 {event.item_key ? `${event.item_key} · ` : ''}
                 {event.item_title || event.title || event.external_id}
               </p>
 
               {event.branch_name && (
-                <p className="mt-1 font-mono text-xs text-slate-500">
+                <p className="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
                   Branch: {event.branch_name}
                 </p>
               )}
@@ -1563,7 +1576,7 @@ function GitTimeline({
                   href={event.url}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                 >
                   <span>{t.gitOpenProvider}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
@@ -1573,7 +1586,7 @@ function GitTimeline({
           ))}
 
           {!filteredEvents.length && !loading && (
-            <li className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+            <li className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
               {t.gitEmptyEvents}
             </li>
           )}

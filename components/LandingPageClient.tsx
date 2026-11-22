@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useLanguage, type Lang } from '../lib/i18n';
 import { LanguageToggle } from './LanguageToggle';
+import { ThemeToggle } from './ThemeToggle';
 import { FlowBoardIcon } from './Logo';
 
 type StageMode = 'board' | 'cli' | 'roles';
@@ -898,51 +899,52 @@ export function LandingPageClient() {
     t.roles.profiles.find((role) => role.key === activeRole) || t.roles.profiles[0];
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] text-slate-900">
+    <div className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111827]/95">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-6">
           <Link
             href="/"
             className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <FlowBoardIcon size={28} />
-            <span className="font-display text-lg font-semibold tracking-tight text-slate-900">
+            <span className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
               flowboard
             </span>
           </Link>
 
           <nav
             aria-label={lang === 'id' ? 'Navigasi utama' : 'Primary navigation'}
-            className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex"
+            className="hidden items-center gap-7 text-sm font-medium text-slate-600 md:flex dark:text-slate-300"
           >
             <a
               href="#fitur"
-              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline"
+              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline dark:hover:text-white"
             >
               {t.nav.features}
             </a>
             <a
               href="#peran"
-              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline"
+              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline dark:hover:text-white"
             >
               {t.nav.roles}
             </a>
             <a
               href="#alur-kerja"
-              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline"
+              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline dark:hover:text-white"
             >
               {t.nav.workflow}
             </a>
             <a
               href="#dokumentasi"
-              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline"
+              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline dark:hover:text-white"
             >
               {t.nav.architecture}
             </a>
           </nav>
 
           <div className="flex shrink-0 items-center gap-2.5">
+            <ThemeToggle lang={lang} />
             <LanguageToggle lang={lang} onChange={setLang} />
             <Link
               href="/login"
@@ -956,7 +958,7 @@ export function LandingPageClient() {
       </header>
 
       {/* Hero Section + Interactive 3D Workspace Stage */}
-      <section className="relative overflow-hidden border-b border-slate-200/80 bg-white px-6 pb-20 pt-14 sm:pt-20">
+      <section className="relative overflow-hidden border-b border-slate-200/80 bg-white px-6 pb-20 pt-14 sm:pt-20 dark:border-slate-800 dark:bg-[#111827]">
         <div className="mx-auto max-w-[1160px]">
           <motion.div
             initial={prefersReducedMotion ? undefined : { opacity: 0, y: 14 }}
@@ -964,10 +966,10 @@ export function LandingPageClient() {
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="mx-auto max-w-3xl text-center"
           >
-            <h1 className="font-display text-[clamp(2.25rem,4.4vw,3.75rem)] font-semibold leading-[1.08] tracking-tight text-slate-900 text-balance">
+            <h1 className="font-display text-[clamp(2.25rem,4.4vw,3.75rem)] font-semibold leading-[1.08] tracking-tight text-slate-900 text-balance dark:text-white">
               {t.hero.title}
             </h1>
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600">
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-relaxed text-slate-600 dark:text-slate-400">
               {t.hero.subtitle}
             </p>
 
@@ -981,7 +983,7 @@ export function LandingPageClient() {
               </Link>
               <a
                 href="#alur-kerja"
-                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 {t.hero.secondaryCta}
                 <ArrowUpRight className="h-4 w-4" />
@@ -991,7 +993,7 @@ export function LandingPageClient() {
 
           {/* Interactive 3D Workspace Stage */}
           <div ref={heroStageRef} className="relative mt-12">
-            <div className="mx-auto mb-5 flex w-fit flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1">
+            <div className="mx-auto mb-5 flex w-fit flex-wrap items-center justify-center gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-900">
               {t.stage.modes.map(([mode, label]) => (
                 <button
                   key={mode}
@@ -1000,8 +1002,8 @@ export function LandingPageClient() {
                   aria-pressed={stageMode === mode}
                   className={`min-h-[40px] whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                     stageMode === mode
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                   }`}
                 >
                   {label}
@@ -1032,20 +1034,20 @@ export function LandingPageClient() {
                       ? undefined
                       : { rotateX, rotateY, transformStyle: 'preserve-3d' }
                   }
-                  className="rounded-2xl border border-slate-200 bg-[#F8F9FB] p-4 shadow-[0_20px_50px_-28px_rgba(15,23,42,0.16)] sm:p-6"
+                  className="rounded-2xl border border-slate-200 bg-[#F8F9FB] p-4 shadow-[0_20px_50px_-28px_rgba(15,23,42,0.16)] sm:p-6 dark:border-slate-800 dark:bg-[#0B0F19]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4 dark:border-slate-800">
                     <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-indigo-600">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400">
                         {stageMode === 'board' && <Layers3 className="h-4 w-4" />}
                         {stageMode === 'cli' && <Terminal className="h-4 w-4" />}
                         {stageMode === 'roles' && <ShieldCheck className="h-4 w-4" />}
                       </span>
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">
                           {t.stage.projectTitle}
                         </p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
                           {t.stage.modeDescriptions[stageMode]}
                         </p>
                       </div>
@@ -1055,7 +1057,7 @@ export function LandingPageClient() {
                       <button
                         type="button"
                         onClick={advanceSelectedCard}
-                        className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-indigo-500"
                       >
                         {t.stage.moveAction} {selectedCard.key}
                         <ArrowRight className="h-3.5 w-3.5" />
@@ -1087,11 +1089,11 @@ export function LandingPageClient() {
                             return (
                               <div
                                 key={col.name}
-                                className="flex min-h-[244px] flex-col rounded-xl border border-slate-200/80 bg-white p-3"
+                                className="flex min-h-[244px] flex-col rounded-xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-[#111827]"
                               >
-                                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 text-xs font-semibold text-slate-700">
+                                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-200">
                                   <span>{col.name}</span>
-                                  <span className="font-mono tabular-nums text-slate-500">
+                                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                                     {colCards.length}
                                     {col.wipLimit !== null ? `/${col.wipLimit}` : ''}
                                   </span>
@@ -1118,25 +1120,25 @@ export function LandingPageClient() {
                                         }}
                                         className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                                           isSelected
-                                            ? 'border-indigo-500 bg-indigo-50/35 shadow-sm'
-                                            : 'border-slate-200 bg-[#FAFBFD] hover:border-slate-300'
+                                            ? 'border-indigo-500 bg-indigo-50/35 shadow-sm dark:bg-indigo-950/40'
+                                            : 'border-slate-200 bg-[#FAFBFD] hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600'
                                         }`}
                                       >
-                                        <div className="flex items-center justify-between font-mono text-[11px] text-slate-500">
+                                        <div className="flex items-center justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                           <span>{card.key}</span>
                                           <span>{card.visibility}</span>
                                         </div>
-                                        <p className="mt-1.5 text-xs font-semibold leading-snug text-slate-900">
+                                        <p className="mt-1.5 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">
                                           {card.title[lang]}
                                         </p>
-                                        <p className="mt-2 text-[11px] text-slate-500">
+                                        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
                                           {t.stage.priorityPrefix} {card.priority[lang]}
                                         </p>
                                       </motion.button>
                                     );
                                   })}
                                   {colCards.length === 0 && (
-                                    <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                                    <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400 dark:border-slate-800">
                                       {t.stage.emptyColumn}
                                     </div>
                                   )}
@@ -1172,14 +1174,14 @@ export function LandingPageClient() {
                                 onClick={() => setCliCommand(cmd)}
                                 className={`min-h-[44px] rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                                   cliCommand === cmd
-                                    ? 'border-indigo-500 bg-white text-slate-900 shadow-xs'
-                                    : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white'
+                                    ? 'border-indigo-500 bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-white'
+                                    : 'border-slate-200 bg-white/70 text-slate-600 hover:bg-white dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:bg-slate-900'
                                 }`}
                               >
-                                <span className="block font-mono text-xs font-semibold text-indigo-700">
+                                <span className="block font-mono text-xs font-semibold text-indigo-700 dark:text-indigo-400">
                                   $ flowboard {cmd}
                                 </span>
-                                <span className="mt-1 block text-xs text-slate-500">
+                                <span className="mt-1 block text-xs text-slate-500 dark:text-slate-400">
                                   {t.stage.cliCommands[cmd].label}
                                 </span>
                               </button>
@@ -1220,31 +1222,31 @@ export function LandingPageClient() {
                               : { opacity: 0, rotateX: 8, rotateY: -4, scale: 0.97 }
                           }
                           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                          className="transform-style-3d overflow-x-auto rounded-xl border border-slate-200 bg-white"
+                          className="transform-style-3d overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827]"
                         >
                           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-                            <thead className="bg-slate-50 text-slate-600">
+                            <thead className="bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
                               <tr>
                                 {t.stage.roleTableHeaders.map((header) => (
                                   <th
                                     key={header}
-                                    className="border-b border-slate-200 px-4 py-3 font-semibold"
+                                    className="border-b border-slate-200 px-4 py-3 font-semibold dark:border-slate-800"
                                   >
                                     {header}
                                   </th>
                                 ))}
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                               {t.stage.roleTableRows.map((row) => (
                                 <tr key={row[0]}>
-                                  <td className="px-4 py-3 font-semibold text-slate-900">
+                                  <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                                     {row[0]}
                                   </td>
-                                  <td className="px-4 py-3 text-slate-600">{row[1]}</td>
-                                  <td className="px-4 py-3 text-slate-600">{row[2]}</td>
-                                  <td className="px-4 py-3 text-slate-600">{row[3]}</td>
-                                  <td className="px-4 py-3 font-mono text-slate-700">
+                                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row[1]}</td>
+                                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row[2]}</td>
+                                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{row[3]}</td>
+                                  <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
                                     {row[4]}
                                   </td>
                                 </tr>
@@ -1266,13 +1268,13 @@ export function LandingPageClient() {
       <section id="fitur" className="px-6 py-24">
         <div className="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[0.82fr_1.18fr] lg:items-start">
           <div className="lg:sticky lg:top-24">
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance">
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance dark:text-white">
               {t.features.title}
             </h2>
-            <p className="mt-4 text-base leading-relaxed text-slate-600">
+            <p className="mt-4 text-base leading-relaxed text-slate-600 dark:text-slate-400">
               {t.features.subtitle}
             </p>
-            <div className="mt-6 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
+            <div className="mt-6 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500 dark:border-slate-800 dark:text-slate-400">
               {t.features.footnote}
             </div>
           </div>
@@ -1280,20 +1282,20 @@ export function LandingPageClient() {
           <div className="flex flex-col gap-5">
             {t.features.items.map((item, idx) => (
               <StackedDeskCard key={item.index} index={idx}>
-                <article className="rounded-xl border border-slate-200 bg-white p-6 sm:p-7">
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span className="font-medium text-indigo-700">{item.category}</span>
+                <article className="rounded-xl border border-slate-200 bg-white p-6 sm:p-7 dark:border-slate-800 dark:bg-[#111827]">
+                  <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-medium text-indigo-700 dark:text-indigo-400">{item.category}</span>
                     <span className="font-mono tabular-nums text-slate-400">
                       {item.index}
                     </span>
                   </div>
-                  <h3 className="mt-3 font-display text-xl font-semibold tracking-tight text-slate-900">
+                  <h3 className="mt-3 font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
                     {item.title}
                   </h3>
-                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     {item.description}
                   </p>
-                  <p className="mt-4 text-xs font-medium text-slate-500">{item.detail}</p>
+                  <p className="mt-4 text-xs font-medium text-slate-500 dark:text-slate-400">{item.detail}</p>
                 </article>
               </StackedDeskCard>
             ))}
@@ -1304,14 +1306,14 @@ export function LandingPageClient() {
       {/* Section 2 (#peran): Concept 2 (Opposing 3D Gate Swing) */}
       <section
         id="peran"
-        className="overflow-hidden border-y border-slate-200/80 bg-[#F1F4F9] px-6 py-24"
+        className="overflow-hidden border-y border-slate-200/80 bg-[#F1F4F9] px-6 py-24 dark:border-slate-800 dark:bg-[#0D1322]"
       >
         <div ref={roleSectionRef} className="perspective-deep relative mx-auto max-w-[1160px]">
           <div className="max-w-2xl">
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance">
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance dark:text-white">
               {t.roles.title}
             </h2>
-            <p className="mt-3 text-base leading-relaxed text-slate-600">
+            <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-slate-400">
               {t.roles.subtitle}
             </p>
           </div>
@@ -1340,17 +1342,17 @@ export function LandingPageClient() {
                     aria-pressed={isActive}
                     className={`flex min-h-[56px] w-full items-center justify-between rounded-xl border px-4 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                       isActive
-                        ? 'border-indigo-500 bg-white text-slate-900 shadow-xs'
-                        : 'border-slate-200/80 bg-white/60 text-slate-700 hover:bg-white'
+                        ? 'border-indigo-500 bg-white text-slate-900 shadow-xs dark:bg-[#111827] dark:text-white'
+                        : 'border-slate-200/80 bg-white/60 text-slate-700 hover:bg-white dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:bg-[#111827]'
                     }`}
                   >
                     <div>
                       <span className="block text-sm font-semibold">{role.label}</span>
-                      <span className="mt-0.5 block text-xs text-slate-500">{role.scope}</span>
+                      <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{role.scope}</span>
                     </div>
                     <ArrowRight
                       className={`h-4 w-4 shrink-0 transition-transform ${
-                        isActive ? 'translate-x-0.5 text-indigo-600' : 'text-slate-400'
+                        isActive ? 'translate-x-0.5 text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
                       }`}
                     />
                   </button>
@@ -1386,10 +1388,10 @@ export function LandingPageClient() {
                       : { opacity: 0, rotateY: -10, scale: 0.98 }
                   }
                   transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-                  className="backface-hidden rounded-xl border border-slate-200 bg-white p-6 sm:p-8"
+                  className="backface-hidden rounded-xl border border-slate-200 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-[#111827]"
                 >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-                    <span className="font-semibold text-indigo-700">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-semibold text-indigo-700 dark:text-indigo-400">
                       {currentRoleProfile.scope}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -1402,20 +1404,20 @@ export function LandingPageClient() {
                     </span>
                   </div>
 
-                  <h3 className="mt-3 font-display text-2xl font-semibold text-slate-900">
+                  <h3 className="mt-3 font-display text-2xl font-semibold text-slate-900 dark:text-white">
                     {currentRoleProfile.label}
                   </h3>
-                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
                     {currentRoleProfile.summary}
                   </p>
 
-                  <ul className="mt-6 space-y-3 border-t border-slate-100 pt-5">
+                  <ul className="mt-6 space-y-3 border-t border-slate-100 pt-5 dark:border-slate-800">
                     {currentRoleProfile.capabilities.map((cap) => (
                       <li
                         key={cap}
-                        className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700"
+                        className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-700 dark:text-slate-300"
                       >
-                        <Check className="mt-1 h-4 w-4 shrink-0 text-indigo-600" />
+                        <Check className="mt-1 h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                         <span>{cap}</span>
                       </li>
                     ))}
@@ -1428,10 +1430,10 @@ export function LandingPageClient() {
       </section>
 
       {/* Section 3 (#alur-kerja): Concept 3 (Cascading 3D Page Flip per Step) */}
-      <section id="alur-kerja" className="bg-white px-6 py-24">
+      <section id="alur-kerja" className="bg-white px-6 py-24 dark:bg-[#111827]">
         <div className="mx-auto max-w-[1160px]">
           <div className="max-w-2xl">
-            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance">
+            <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl text-balance dark:text-white">
               {t.workflow.title}
             </h2>
           </div>
@@ -1439,20 +1441,20 @@ export function LandingPageClient() {
           <div className="mt-12 grid gap-8 md:grid-cols-3">
             {t.workflow.steps.map((item, idx) => (
               <CascadingFlipStep key={item.step} index={idx}>
-                <div className="flex h-full flex-col justify-between border-t border-slate-200 pt-6">
+                <div className="flex h-full flex-col justify-between border-t border-slate-200 pt-6 dark:border-slate-800">
                   <div>
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900">
+                      <span className="font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">
                         {item.step}
                       </span>
-                      <span className="font-mono text-xs text-slate-500">
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
                         {item.command}
                       </span>
                     </div>
-                    <h3 className="mt-4 font-display text-lg font-semibold text-slate-900">
+                    <h3 className="mt-4 font-display text-lg font-semibold text-slate-900 dark:text-white">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                       {item.body}
                     </p>
                   </div>
@@ -1572,7 +1574,7 @@ export function LandingPageClient() {
       </section>
 
       {/* Section 5: Concept 5 (Gentle Horizon Settle) — Editorial FAQ + Natural Closing CTA */}
-      <section className="bg-white px-6 py-24">
+      <section className="bg-white px-6 py-24 dark:bg-[#111827]">
         <div ref={closingSectionRef} className="perspective-deep relative mx-auto max-w-[1160px]">
           <motion.div
             style={
@@ -1588,10 +1590,10 @@ export function LandingPageClient() {
             className="grid gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-start"
           >
             <div>
-              <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 text-balance">
+              <h2 className="font-display text-3xl font-semibold tracking-tight text-slate-900 text-balance dark:text-white">
                 {t.closing.title}
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">
+              <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                 {t.closing.subtitle}
               </p>
               <div className="mt-6">
@@ -1605,14 +1607,14 @@ export function LandingPageClient() {
               </div>
             </div>
 
-            <div className="divide-y divide-slate-200 border-y border-slate-200">
+            <div className="divide-y divide-slate-200 border-y border-slate-200 dark:divide-slate-800 dark:border-slate-800">
               {t.closing.faqs.map((item) => (
                 <details key={item.q} className="group py-4">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-slate-900">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-semibold text-slate-900 dark:text-white">
                     <span>{item.q}</span>
                     <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180" />
                   </summary>
-                  <p className="mt-2.5 pr-6 text-sm leading-relaxed text-slate-600">
+                  <p className="mt-2.5 pr-6 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                     {item.a}
                   </p>
                 </details>
@@ -1623,9 +1625,9 @@ export function LandingPageClient() {
       </section>
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-[#F8F9FB] px-6 py-7 text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-[#F8F9FB] px-6 py-7 text-xs text-slate-500 dark:border-slate-800 dark:bg-[#0B0F19] dark:text-slate-400">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4">
-          <Link href="/" className="inline-flex items-center gap-2 text-slate-800">
+          <Link href="/" className="inline-flex items-center gap-2 text-slate-800 dark:text-white">
             <FlowBoardIcon size={22} />
             <span className="font-display font-semibold">flowboard</span>
           </Link>
@@ -1635,11 +1637,11 @@ export function LandingPageClient() {
               href="https://github.com/Temlearnt/agile-kanban"
               target="_blank"
               rel="noreferrer"
-              className="hover:text-slate-900"
+              className="hover:text-slate-900 dark:hover:text-white"
             >
               GitHub
             </a>
-            <Link href="/login" className="hover:text-slate-900">
+            <Link href="/login" className="hover:text-slate-900 dark:hover:text-white">
               {t.footer.signin}
             </Link>
           </div>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   BarChart3,
   Bell,
@@ -12,15 +13,19 @@ import {
   Calendar,
   Check,
   CheckCheck,
+  CheckCircle2,
   CheckSquare,
   CircleDashed,
   Clock,
   Copy,
+  Database,
+  Download,
   FileText,
   FileUp,
   FolderKanban,
   GitMerge,
   Kanban,
+  KeyRound,
   Layers,
   Loader2,
   LogOut,
@@ -29,14 +34,17 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Terminal,
   Trash2,
   UsersRound,
   X,
+  XCircle,
 } from 'lucide-react';
 import { LanguageToggle } from '../../components/LanguageToggle';
+import { ThemeToggle } from '../../components/ThemeToggle';
 import { FlowBoardIcon } from '../../components/Logo';
 import { Modal } from '../../components/Modal';
 import { useLanguage } from '../../lib/i18n';
@@ -96,9 +104,34 @@ type WorkspaceNotification = {
   item_title: string | null;
 };
 
-type WorkspaceSection = 'overview' | 'tasks' | 'inbox' | 'activity' | 'tools';
+type WorkspaceSection = 'overview' | 'tasks' | 'inbox' | 'activity' | 'tools' | 'security';
 type RoleFilter = 'all' | 'admin' | 'developer' | 'viewer';
 type SortOption = 'updated' | 'name' | 'progress';
+type ProjectTemplate = 'blank' | 'scrum_software' | 'qa_regression' | 'product_launch';
+
+type PatTokenRow = {
+  id: string;
+  name: string;
+  token_prefix: string;
+  scopes: string[];
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+};
+
+type SystemHealthState = {
+  databaseReady: boolean;
+  allMigrationsReady: boolean;
+  migrations: Array<{ migration: string; ready: boolean }>;
+  integrations: {
+    emailResend: boolean;
+    objectStorageS3: boolean;
+    githubWebhook: boolean;
+    gitlabWebhook: boolean;
+    bitbucketWebhook: boolean;
+  };
+};
 
 const COPY = {
   id: {
@@ -112,6 +145,7 @@ const COPY = {
     navInbox: 'Inbox Notifikasi',
     navActivity: 'Aktivitas Tim',
     navTools: 'CLI, Pintasan & Panduan',
+    navSecurity: 'Keamanan, PAT & Sistem',
     navSuperadmin: 'Panel Sistem',
     selectActiveProject: 'Pilih proyek aktif',
     projBoard: 'Papan Kanban',
@@ -132,12 +166,22 @@ const COPY = {
       inbox: 'Inbox Notifikasi',
       activity: 'Aktivitas Tim',
       tools: 'CLI, Pintasan & Panduan',
+      security: 'Keamanan, PAT & Sistem',
     },
     pageTitle: 'Ruang kerja Anda',
     pageSubtitle:
       'Pantau seluruh proyek backlog, progres penyelesaian kartu, dan akses cepat ke modul tim.',
     createPlaceholder: 'Nama proyek baru...',
+    templateLabel: 'Template proyek',
+    templateBlank: 'Template: Board Kosong',
+    templateScrum: 'Template: Scrum Software (IT + QA)',
+    templateQa: 'Template: QA Regression & UAT',
+    templateLaunch: 'Template: Product Launch & BA',
     createButton: 'Buat proyek',
+    portfolioHealthy: 'Kesehatan Portofolio: Semua kartu memiliki target yang terkendali — 0 kartu terlambat.',
+    portfolioAttention: (count: number) =>
+      `Perhatian SLA Portofolio: ${count} kartu melewati tenggat waktu across proyek Anda.`,
+    portfolioViewOverdue: 'Tinjau Tugas Aktif',
     kpiProjects: 'Total proyek',
     kpiCards: 'Total kartu',
     kpiActive: 'Kartu berjalan',
@@ -262,6 +306,36 @@ const COPY = {
       diagram: 'Diagram',
       git: 'Git Event',
     } as Record<string, string>,
+    secTitle: 'Keamanan Akun, Token API & Kesehatan Sistem',
+    secSubtitle:
+      'Kelola Personal Access Token (PAT) dengan scope terbatas untuk CLI/CI-CD, ekspor audit log kepatuhan, dan periksa kesiapan migrasi database.',
+    patTitle: 'Personal Access Tokens (Scoped PAT)',
+    patDesc: 'Token ini menggantikan sandi akun untuk sinkronisasi CLI, GitHub Actions, atau runner QA API.',
+    patNamePh: 'Nama token (mis. CI QA Runner / Laptop Dev)',
+    patExpiryLabel: 'Masa berlaku',
+    patExpiry30: '30 hari',
+    patExpiry90: '90 hari',
+    patExpiry365: '365 hari',
+    patExpiryNever: 'Tanpa kadaluarsa',
+    patCreateBtn: 'Buat PAT Baru',
+    patOnceWarning: 'Salin token di bawah ini sekarang — demi keamanan, nilai token penuh hanya ditampilkan sekali ini saja:',
+    patRevoke: 'Cabut',
+    patRevoked: 'Dicabut',
+    patEmpty: 'Belum ada Personal Access Token aktif.',
+    patExpires: 'Kadaluarsa',
+    patCreated: 'Dibuat',
+    auditTitle: 'Ekspor Jejak Audit (Compliance & SOC2)',
+    auditDesc: 'Unduh rekaman aktivitas terenkripsi (perubahan peran, rilis, PAT, dan webhook) untuk proyek aktif atau riwayat akun Anda.',
+    auditCsvBtn: 'Unduh Audit CSV',
+    auditJsonBtn: 'Unduh Audit JSON',
+    healthTitle: 'Diagnostik Migrasi & Integrasi Server',
+    healthDesc: 'Status tabel Neon PostgreSQL (001–012) dan integrasi environment server secara real-time.',
+    healthRefresh: 'Pindai Ulang',
+    healthDbOk: 'Database Neon Terhubung',
+    healthMigrationsOk: 'Semua migrasi (001–012) siap',
+    healthMigrationsPending: 'Ada tabel migrasi yang belum dijalankan',
+    healthReady: 'Siap',
+    healthNotSet: 'Belum diatur',
   },
   en: {
     workspaceBrand: 'FlowBoard Workspace',
@@ -274,6 +348,7 @@ const COPY = {
     navInbox: 'Notification Inbox',
     navActivity: 'Team Activity',
     navTools: 'CLI, Shortcuts & Guides',
+    navSecurity: 'Security, PAT & System',
     navSuperadmin: 'System Admin',
     selectActiveProject: 'Select active project',
     projBoard: 'Kanban Board',
@@ -294,12 +369,22 @@ const COPY = {
       inbox: 'Notification Inbox',
       activity: 'Team Activity',
       tools: 'CLI, Shortcuts & Guides',
+      security: 'Security, PAT & System',
     },
     pageTitle: 'Your workspace',
     pageSubtitle:
       'Monitor project backlogs, completion progress, and jump straight into any team module.',
     createPlaceholder: 'New project name...',
+    templateLabel: 'Project template',
+    templateBlank: 'Template: Blank Board',
+    templateScrum: 'Template: Scrum Software (IT + QA)',
+    templateQa: 'Template: QA Regression & UAT',
+    templateLaunch: 'Template: Product Launch & BA',
     createButton: 'Create project',
+    portfolioHealthy: 'Portfolio Health: All due dates on track — 0 overdue cards across your projects.',
+    portfolioAttention: (count: number) =>
+      `Portfolio SLA Alert: ${count} cards are past their due date across your projects.`,
+    portfolioViewOverdue: 'Review Active Tasks',
     kpiProjects: 'Total projects',
     kpiCards: 'Total cards',
     kpiActive: 'Active cards',
@@ -424,6 +509,36 @@ const COPY = {
       diagram: 'Diagram',
       git: 'Git Event',
     } as Record<string, string>,
+    secTitle: 'Account Security, API Tokens & System Health',
+    secSubtitle:
+      'Issue scoped Personal Access Tokens (PATs) for CLI & CI pipelines, export compliance audit logs, and inspect live server & migration health.',
+    patTitle: 'Personal Access Tokens (Scoped PAT)',
+    patDesc: 'Use scoped tokens instead of passwords for FlowBoard CLI, CI/CD, and automated QA runners.',
+    patNamePh: 'Token label (e.g. QA CI Runner / Dev Laptop)',
+    patExpiryLabel: 'Expiration',
+    patExpiry30: '30 days',
+    patExpiry90: '90 days',
+    patExpiry365: '365 days',
+    patExpiryNever: 'No expiration',
+    patCreateBtn: 'Create PAT',
+    patOnceWarning: 'Copy your token below now — for security, the plaintext secret is shown only once:',
+    patRevoke: 'Revoke',
+    patRevoked: 'Revoked',
+    patEmpty: 'No Personal Access Tokens issued yet.',
+    patExpires: 'Expires',
+    patCreated: 'Created',
+    auditTitle: 'Compliance Audit Log Export',
+    auditDesc: 'Download immutable audit events (role changes, releases, tokens, and webhooks) for your active project or personal history.',
+    auditCsvBtn: 'Export Audit CSV',
+    auditJsonBtn: 'Export Audit JSON',
+    healthTitle: 'Migration & Integration Diagnostics',
+    healthDesc: 'Live Neon PostgreSQL schema readiness (001–012) and configured server integrations.',
+    healthRefresh: 'Re-check',
+    healthDbOk: 'Neon Database Connected',
+    healthMigrationsOk: 'All migrations (001–012) ready',
+    healthMigrationsPending: 'Some database migrations are pending',
+    healthReady: 'Ready',
+    healthNotSet: 'Not set',
   },
 } as const;
 
@@ -482,6 +597,17 @@ export default function DashboardPage() {
   const [editingProjectName, setEditingProjectName] = useState('');
   const [savingProjectKey, setSavingProjectKey] = useState<string | null>(null);
   const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | null>(null);
+  const [projectTemplate, setProjectTemplate] = useState<ProjectTemplate>('blank');
+  const [tokens, setTokens] = useState<PatTokenRow[]>([]);
+  const [tokensLoading, setTokensLoading] = useState(false);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenScopes, setTokenScopes] = useState<string[]>(['board:read', 'cli:sync']);
+  const [tokenExpiryDays, setTokenExpiryDays] = useState('90');
+  const [newPlainToken, setNewPlainToken] = useState('');
+  const [systemHealth, setSystemHealth] = useState<SystemHealthState | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [exportingAudit, setExportingAudit] = useState<'csv' | 'json' | null>(null);
+  const [todayIso, setTodayIso] = useState('');
 
   const loadWorkspace = useCallback(async () => {
     if (!neon || !isNeonConfigured) {
@@ -541,6 +667,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      setTodayIso(new Date().toISOString().slice(0, 10));
       void loadWorkspace();
     }, 0);
     return () => window.clearTimeout(timer);
@@ -578,6 +705,118 @@ export default function DashboardPage() {
       window.clearTimeout(timer);
     };
   }, [omniQuery]);
+
+  const loadSecurityData = useCallback(async () => {
+    if (!neon) return;
+    setTokensLoading(true);
+    setHealthLoading(true);
+    try {
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+      const [tokRes, healthRes] = await Promise.all([
+        fetch('/api/tokens', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+        fetch('/api/system-health', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+      ]);
+      if (tokRes.ok) {
+        const tokBody = await tokRes.json();
+        setTokens(Array.isArray(tokBody.tokens) ? tokBody.tokens : []);
+      }
+      if (healthRes.ok) {
+        const healthBody = await healthRes.json();
+        setSystemHealth(healthBody);
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setTokensLoading(false);
+      setHealthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection !== 'security') return;
+    const timer = window.setTimeout(() => {
+      void loadSecurityData();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [activeSection, loadSecurityData]);
+
+  const createPat = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!neon || !tokenName.trim() || !tokenScopes.length) return;
+    setError('');
+    setNewPlainToken('');
+    setTokensLoading(true);
+    try {
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+      const res = await fetch('/api/tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authHeader },
+        body: JSON.stringify({
+          name: tokenName.trim(),
+          scopes: tokenScopes,
+          expiresDays: tokenExpiryDays === 'never' ? 0 : Number(tokenExpiryDays),
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'Gagal membuat PAT.');
+      setTokenName('');
+      if (body.plaintextToken) setNewPlainToken(String(body.plaintextToken));
+      await loadSecurityData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal membuat PAT.');
+      setTokensLoading(false);
+    }
+  };
+
+  const revokePat = async (id: string) => {
+    if (!neon) return;
+    setError('');
+    try {
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+      const res = await fetch(`/api/tokens?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: authHeader },
+      });
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body.error || 'Gagal mencabut token.');
+      }
+      await loadSecurityData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal mencabut token.');
+    }
+  };
+
+  const downloadAuditExport = async (format: 'csv' | 'json') => {
+    if (!neon) return;
+    setExportingAudit(format);
+    setError('');
+    try {
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
+      const projParam = selectedSidebarProject
+        ? `&project=${encodeURIComponent(selectedSidebarProject)}`
+        : '';
+      const res = await fetch(`/api/audit-export?format=${format}${projParam}`, {
+        headers: { Authorization: authHeader },
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Gagal mengekspor audit log.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `flowboard-audit-${selectedSidebarProject || 'personal'}.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal mengekspor audit log.');
+    } finally {
+      setExportingAudit(null);
+    }
+  };
 
   const markNotificationsRead = async (id?: number) => {
     if (!neon) return;
@@ -621,7 +860,7 @@ export default function DashboardPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${await neon.auth.getJWTToken(false)}`,
         },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, template: projectTemplate }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || t.errCreateProject);
@@ -732,6 +971,17 @@ export default function DashboardPage() {
 
   const activeCount = allCards.length - doneCount;
   const percent = allCards.length ? Math.round((doneCount / allCards.length) * 100) : 0;
+  const overdueCount = useMemo(() => {
+    if (!todayIso) return 0;
+    return projects.reduce(
+      (count, project) =>
+        count +
+        (project.data?.cards || []).filter(
+          (card) => !isCardComplete(card, project) && card.dueDate && card.dueDate < todayIso
+        ).length,
+      0
+    );
+  }, [projects, isCardComplete, todayIso]);
   const accountHandle = (email.split('@')[0] || 'User').toLowerCase();
   const initials = (email.split('@')[0] || 'FB').slice(0, 2).toUpperCase();
   const locale = lang === 'id' ? 'id-ID' : 'en-US';
@@ -872,15 +1122,15 @@ export default function DashboardPage() {
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-white">
+    <div className="flex h-full flex-col justify-between bg-white dark:bg-[#111827]">
       <div className="overflow-y-auto">
-        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5">
+        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5 dark:border-slate-800">
           <Link
             href="/"
             className="flex items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <FlowBoardIcon size={28} />
-            <span className="font-display text-base font-semibold tracking-tight text-slate-900">
+            <span className="font-display text-base font-semibold tracking-tight text-slate-900 dark:text-white">
               flowboard
             </span>
           </Link>
@@ -888,7 +1138,7 @@ export default function DashboardPage() {
             type="button"
             onClick={() => setIsMobileNavOpen(false)}
             aria-label={t.closeMenu}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-5 w-5" />
           </button>
@@ -919,14 +1169,14 @@ export default function DashboardPage() {
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors ${
                     active
-                      ? 'bg-indigo-50 font-semibold text-indigo-700'
-                      : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                      ? 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                      : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Icon
                       className={`h-4 w-4 shrink-0 ${
-                        active ? 'text-indigo-600' : 'text-slate-400'
+                        active ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
                       }`}
                     />
                     <span className="truncate">{label}</span>
@@ -937,8 +1187,8 @@ export default function DashboardPage() {
                         key === 'inbox'
                           ? 'bg-rose-600 text-white'
                           : active
-                          ? 'bg-indigo-100 text-indigo-700'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-200'
+                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
                       {badge}
@@ -951,7 +1201,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Group 2: Active Project Module Shortcuts */}
-        <div className="mt-5 border-t border-slate-100 px-3 pt-4">
+        <div className="mt-5 border-t border-slate-100 px-3 pt-4 dark:border-slate-800">
           <p className="px-3 pb-2 text-[11px] font-semibold text-slate-400">
             {t.groupProject}
           </p>
@@ -962,7 +1212,7 @@ export default function DashboardPage() {
                   aria-label={t.selectActiveProject}
                   value={activeProject.project_key}
                   onChange={(e) => setSelectedSidebarProject(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
                   {projects.map((p) => (
                     <option key={p.project_key} value={p.project_key}>
@@ -1012,7 +1262,7 @@ export default function DashboardPage() {
                     key={href}
                     href={href}
                     onClick={() => setIsMobileNavOpen(false)}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-indigo-700"
+                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-indigo-300"
                   >
                     <Icon className="h-4 w-4 shrink-0 text-slate-400" />
                     <span className="truncate">{label}</span>
@@ -1028,7 +1278,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Group 3: Support & Admin */}
-        <div className="mt-5 border-t border-slate-100 px-3 pt-4 pb-4">
+        <div className="mt-5 border-t border-slate-100 px-3 pt-4 pb-4 dark:border-slate-800">
           <p className="px-3 pb-1.5 text-[11px] font-semibold text-slate-400">
             {t.groupSupport}
           </p>
@@ -1041,22 +1291,42 @@ export default function DashboardPage() {
               }}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
                 activeSection === 'tools'
-                  ? 'bg-indigo-50 font-semibold text-indigo-700'
-                  : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  ? 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                  : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
               }`}
             >
               <BookOpen
                 className={`h-4 w-4 shrink-0 ${
-                  activeSection === 'tools' ? 'text-indigo-600' : 'text-slate-400'
+                  activeSection === 'tools' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
                 }`}
               />
               <span className="truncate">{t.navTools}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection('security');
+                setIsMobileNavOpen(false);
+              }}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
+                activeSection === 'security'
+                  ? 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                  : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+              }`}
+            >
+              <KeyRound
+                className={`h-4 w-4 shrink-0 ${
+                  activeSection === 'security' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
+                }`}
+              />
+              <span className="truncate">{t.navSecurity}</span>
+            </button>
+
             {accountRole === 'superadmin' && (
               <Link
                 href="/superadmin"
-                className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
               >
                 <ShieldCheck className="h-4 w-4 shrink-0 text-slate-400" />
                 <span className="truncate">{t.navSuperadmin}</span>
@@ -1070,16 +1340,16 @@ export default function DashboardPage() {
       </div>
 
       {/* Signed-in User Footer */}
-      <div className="flex items-center justify-between gap-2.5 border-t border-slate-200/80 p-4">
+      <div className="flex items-center justify-between gap-2.5 border-t border-slate-200/80 p-4 dark:border-slate-800">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-semibold text-white">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-semibold text-white dark:bg-indigo-600">
             {initials}
           </span>
           <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-slate-900">
+            <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
               {email.split('@')[0] || 'User'}
             </p>
-            <p className="truncate text-[11px] text-slate-500">{t.accountLabel}</p>
+            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{t.accountLabel}</p>
           </div>
         </div>
         <button
@@ -1087,7 +1357,7 @@ export default function DashboardPage() {
           onClick={logout}
           aria-label={t.signOut}
           title={t.signOut}
-          className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+          className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:bg-red-950/50 dark:hover:text-red-400"
         >
           <LogOut className="h-4 w-4" />
         </button>
@@ -1096,9 +1366,9 @@ export default function DashboardPage() {
   );
 
   return (
-    <main className="flex min-h-screen bg-[#F8F9FB] text-slate-900">
+    <main className="flex min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-[256px] shrink-0 border-r border-slate-200 bg-white lg:block">
+      <aside className="hidden w-[256px] shrink-0 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-[#111827]">
         {sidebarContent}
       </aside>
 
@@ -1110,8 +1380,8 @@ export default function DashboardPage() {
             if (e.target === e.currentTarget) setIsMobileNavOpen(false);
           }}
         >
-          <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs" aria-hidden="true" />
-          <aside className="relative z-10 h-full w-[272px] border-r border-slate-200 bg-white shadow-2xl">
+          <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs" aria-hidden="true" />
+          <aside className="relative z-10 h-full w-[272px] border-r border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#111827]">
             {sidebarContent}
           </aside>
         </div>
@@ -1120,38 +1390,38 @@ export default function DashboardPage() {
       {/* Main Content */}
       <section className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8 dark:border-slate-800 dark:bg-[#111827]/95">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setIsMobileNavOpen(true)}
               aria-label={t.openMenu}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
             >
               <Menu className="h-5 w-5" />
             </button>
             <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs">
               <Link
                 href="/"
-                className="font-medium text-slate-500 transition-colors hover:text-slate-900"
+                className="font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               >
                 {t.breadcrumbRoot}
               </Link>
-              <span className="text-slate-300" aria-hidden="true">
+              <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">
                 /
               </span>
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {t.breadcrumbMap[activeSection]}
               </span>
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setActiveSection('inbox')}
               aria-label={t.navInbox}
-              className="relative rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
+              className="relative rounded-lg border border-slate-200 bg-white p-2 text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
             >
               <Bell className="h-4 w-4" />
               {unreadNotifications > 0 && (
@@ -1160,22 +1430,23 @@ export default function DashboardPage() {
                 </span>
               )}
             </button>
+            <ThemeToggle lang={lang} />
             <LanguageToggle lang={lang} onChange={setLang} />
             {accountRole === 'superadmin' && (
               <Link
                 href="/superadmin"
-                className="hidden whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 sm:inline-flex"
+                className="hidden whitespace-nowrap rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 sm:inline-flex dark:border-slate-700 dark:text-slate-200 dark:hover:border-indigo-500"
               >
                 {t.navSuperadmin}
               </Link>
             )}
-            <span className="hidden max-w-48 truncate text-xs text-slate-500 md:inline">
+            <span className="hidden max-w-48 truncate text-xs text-slate-500 md:inline dark:text-slate-400">
               {email}
             </span>
             <button
               type="button"
               onClick={logout}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 lg:hidden"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600 lg:hidden dark:border-slate-700 dark:text-slate-300 dark:hover:bg-red-950/50"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{t.signOut}</span>
@@ -1188,9 +1459,9 @@ export default function DashboardPage() {
           {error && (
             <div
               role="alert"
-              className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
+              className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>{error}</span>
             </div>
           )}
@@ -1198,19 +1469,19 @@ export default function DashboardPage() {
           {/* SECTION 1: OVERVIEW & PROJECTS */}
           {activeSection === 'overview' && (
             <>
-              <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+              <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
                 <div className="max-w-2xl">
-                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl text-balance">
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl text-balance dark:text-white">
                     {t.pageTitle}
                   </h1>
-                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                     {t.pageSubtitle}
                   </p>
                 </div>
 
                 <form
                   onSubmit={createProject}
-                  className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto"
+                  className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto"
                 >
                   <input
                     ref={createInputRef}
@@ -1220,8 +1491,19 @@ export default function DashboardPage() {
                     maxLength={120}
                     placeholder={t.createPlaceholder}
                     aria-label={t.createPlaceholder}
-                    className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 sm:w-64"
+                    className="min-h-[42px] min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 sm:w-52 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900/50"
                   />
+                  <select
+                    aria-label={t.templateLabel}
+                    value={projectTemplate}
+                    onChange={(e) => setProjectTemplate(e.target.value as ProjectTemplate)}
+                    className="min-h-[42px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="blank">{t.templateBlank}</option>
+                    <option value="scrum_software">{t.templateScrum}</option>
+                    <option value="qa_regression">{t.templateQa}</option>
+                    <option value="product_launch">{t.templateLaunch}</option>
+                  </select>
                   <button
                     type="submit"
                     disabled={creating || !isNeonConfigured}
@@ -1246,23 +1528,23 @@ export default function DashboardPage() {
                     value={omniQuery}
                     onChange={(e) => setOmniQuery(e.target.value)}
                     placeholder={t.omnisearchPh}
-                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-indigo-900/50"
                   />
                   {omniQuery && (
                     <button
                       type="button"
                       onClick={() => setOmniQuery('')}
                       aria-label={t.clearSearch}
-                      className="absolute right-3 top-2.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      className="absolute right-3 top-2.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
                 {omniQuery.trim().length >= 2 && (
-                  <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#111827]">
                     {omniLoading ? (
-                      <p className="py-3 text-center text-xs text-slate-500">
+                      <p className="py-3 text-center text-xs text-slate-500 dark:text-slate-400">
                         {t.omnisearchSearching}
                       </p>
                     ) : omniResults.length === 0 ? (
@@ -1270,27 +1552,27 @@ export default function DashboardPage() {
                         {t.omnisearchEmpty}
                       </p>
                     ) : (
-                      <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto text-xs">
+                      <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto text-xs dark:divide-slate-800">
                         {omniResults.map((item) => (
                           <li key={`${item.kind}:${item.projectKey}:${item.id}`}>
                             <Link
                               href={item.href}
-                              className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-indigo-50/70"
+                              className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40"
                             >
                               <div className="min-w-0">
-                                <p className="truncate font-semibold text-slate-900">
+                                <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
                                   {item.key ? (
-                                    <span className="mr-1.5 font-mono text-[11px] text-indigo-600">
+                                    <span className="mr-1.5 font-mono text-[11px] text-indigo-600 dark:text-indigo-400">
                                       {item.key}
                                     </span>
                                   ) : null}
                                   {item.title}
                                 </p>
-                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
                                   {item.projectName} · {item.subtitle}
                                 </p>
                               </div>
-                              <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                              <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {t.omnisearchKind[item.kind] || item.kind}
                               </span>
                             </Link>
@@ -1312,31 +1594,59 @@ export default function DashboardPage() {
                 ].map(({ label, value, Icon }) => (
                   <div
                     key={label}
-                    className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-4"
+                    className="flex items-center gap-3.5 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       <Icon className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
-                      <p className="font-display text-2xl font-semibold leading-none tabular-nums text-slate-900">
+                      <p className="font-display text-2xl font-semibold leading-none tabular-nums text-slate-900 dark:text-white">
                         {value}
                       </p>
-                      <p className="mt-1.5 truncate text-xs text-slate-500">{label}</p>
+                      <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">{label}</p>
                     </div>
                   </div>
                 ))}
               </div>
 
+              {projects.length > 0 && (
+                <div
+                  className={`mt-3.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+                    overdueCount > 0
+                      ? 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200'
+                      : 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 font-medium tabular-nums">
+                    {overdueCount > 0 ? (
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span>{overdueCount > 0 ? t.portfolioAttention(overdueCount) : t.portfolioHealthy}</span>
+                  </span>
+                  {overdueCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('tasks')}
+                      className="font-semibold underline underline-offset-2 hover:opacity-80"
+                    >
+                      {t.portfolioViewOverdue} →
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Projects Toolbar */}
               <div
                 id="projects"
-                className="mt-8 flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 xl:flex-row xl:items-center"
+                className="mt-8 flex flex-col justify-between gap-3 border-b border-slate-200 pb-4 xl:flex-row xl:items-center dark:border-slate-800"
               >
                 <div className="flex flex-wrap items-center gap-3">
                   <div
                     role="tablist"
                     aria-label={t.navOverview}
-                    className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1"
+                    className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-700 dark:bg-slate-900"
                   >
                     {(
                       [
@@ -1356,8 +1666,8 @@ export default function DashboardPage() {
                           onClick={() => setRoleFilter(key)}
                           className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                             active
-                              ? 'bg-white text-slate-900 shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900'
+                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                           }`}
                         >
                           <span>{label}</span>
@@ -1369,7 +1679,7 @@ export default function DashboardPage() {
                     })}
                   </div>
 
-                  <span className="text-xs tabular-nums text-slate-500">
+                  <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
                     {t.showingCount(filteredProjects.length, projects.length)}
                   </span>
                 </div>
@@ -1383,7 +1693,7 @@ export default function DashboardPage() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={t.searchPlaceholder}
                       aria-label={t.searchPlaceholder}
-                      className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                      className="min-h-[38px] w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-8 text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                     {searchQuery && (
                       <button
@@ -1397,14 +1707,14 @@ export default function DashboardPage() {
                     )}
                   </div>
 
-                  <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600">
+                  <label className="inline-flex min-h-[38px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
                     <span className="sr-only">{t.sortLabel}</span>
                     <select
                       value={sortBy}
                       onChange={(e) => setSortBy(e.target.value as SortOption)}
                       aria-label={t.sortLabel}
-                      className="bg-transparent text-xs font-medium text-slate-800 outline-none"
+                      className="bg-transparent text-xs font-medium text-slate-800 outline-none dark:text-slate-200"
                     >
                       <option value="updated">{t.sortUpdated}</option>
                       <option value="name">{t.sortName}</option>
@@ -1418,7 +1728,7 @@ export default function DashboardPage() {
                       setLoading(true);
                       void loadWorkspace();
                     }}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                     <span>{t.refresh}</span>
@@ -1431,18 +1741,18 @@ export default function DashboardPage() {
                   {[0, 1, 2].map((skeleton) => (
                     <div
                       key={skeleton}
-                      className="rounded-xl border border-slate-200 bg-white p-5"
+                      className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]"
                     >
                       <div className="flex items-center justify-between">
-                        <div className="h-4 w-28 rounded bg-slate-100" />
-                        <div className="h-4 w-14 rounded bg-slate-100" />
+                        <div className="h-4 w-28 rounded bg-slate-100 dark:bg-slate-800" />
+                        <div className="h-4 w-14 rounded bg-slate-100 dark:bg-slate-800" />
                       </div>
-                      <div className="mt-4 h-5 w-48 rounded bg-slate-200/80" />
-                      <div className="mt-2 h-3.5 w-36 rounded bg-slate-100" />
-                      <div className="mt-6 h-2 w-full rounded-full bg-slate-100" />
-                      <div className="mt-5 flex justify-between border-t border-slate-100 pt-3">
-                        <div className="h-4 w-24 rounded bg-slate-100" />
-                        <div className="h-4 w-20 rounded bg-slate-100" />
+                      <div className="mt-4 h-5 w-48 rounded bg-slate-200/80 dark:bg-slate-800" />
+                      <div className="mt-2 h-3.5 w-36 rounded bg-slate-100 dark:bg-slate-800" />
+                      <div className="mt-6 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800" />
+                      <div className="mt-5 flex justify-between border-t border-slate-100 pt-3 dark:border-slate-800">
+                        <div className="h-4 w-24 rounded bg-slate-100 dark:bg-slate-800" />
+                        <div className="h-4 w-20 rounded bg-slate-100 dark:bg-slate-800" />
                       </div>
                     </div>
                   ))}
@@ -1464,18 +1774,18 @@ export default function DashboardPage() {
                     return (
                       <article
                         key={project.project_key}
-                        className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300"
+                        className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-indigo-500"
                       >
                         <div>
                           <div className="flex items-start justify-between gap-3">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                              <span className="font-semibold text-slate-800">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                              <span className="font-semibold text-slate-800 dark:text-slate-200">
                                 {roleLabel(project.role)}
                               </span>
-                              <span aria-hidden="true" className="text-slate-300">
+                              <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                                 ·
                               </span>
-                              <span className="font-mono text-[11px] text-slate-500">
+                              <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                 {project.project_key}
                               </span>
                             </div>
@@ -1492,7 +1802,7 @@ export default function DashboardPage() {
                                   }}
                                   title={t.editNameTitle}
                                   aria-label={`${t.editNameTitle} ${project.name}`}
-                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50"
+                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </button>
@@ -1502,7 +1812,7 @@ export default function DashboardPage() {
                                   onClick={() => setPendingDeleteProject(project)}
                                   title={t.deleteTitle}
                                   aria-label={`${t.deleteTitle} ${project.name}`}
-                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1526,7 +1836,7 @@ export default function DashboardPage() {
                                   setEditingProjectName(event.target.value)
                                 }
                                 aria-label={t.newNameLabel}
-                                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+                                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                               />
                               <button
                                 type="submit"
@@ -1546,7 +1856,7 @@ export default function DashboardPage() {
                                 onClick={() => setEditingProjectKey(null)}
                                 title={t.cancelEdit}
                                 aria-label={t.cancelEdit}
-                                className="rounded-lg border border-slate-200 px-3 py-2 text-slate-500 hover:bg-slate-50"
+                                className="rounded-lg border border-slate-200 px-3 py-2 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                               >
                                 <X className="h-4 w-4" />
                               </button>
@@ -1556,35 +1866,35 @@ export default function DashboardPage() {
                               href={boardHref}
                               className="mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
-                              <h2 className="font-display truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600">
+                              <h2 className="font-display truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
                                 {project.name}
                               </h2>
-                              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                                 <span className="tabular-nums">
                                   {t.updatedAt}{' '}
                                   {new Date(project.updated_at).toLocaleDateString(locale)}
                                 </span>
-                                <span aria-hidden="true" className="text-slate-300">
+                                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                                   ·
                                 </span>
-                                <span className="font-mono text-[11px] tabular-nums text-emerald-700">
+                                <span className="font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-400">
                                   {project.release_revision > 0
                                     ? `${t.releasePrefix} v${project.release_major}.${project.release_minor}.${project.release_patch} (${t.releaseRev} ${project.release_revision})`
                                     : t.releaseDraft}
                                 </span>
                               </div>
 
-                              <div className="mt-5 flex items-center justify-between text-xs text-slate-600">
+                              <div className="mt-5 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                                 <span className="tabular-nums">
                                   {cards.length} {t.cardsLabel} · {completed} {t.doneLabel}
                                 </span>
-                                <span className="font-mono font-semibold tabular-nums text-slate-900">
+                                <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
                                   {ratio}%
                                 </span>
                               </div>
-                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                 <div
-                                  className="h-full rounded-full bg-indigo-600 transition-all"
+                                  className="h-full rounded-full bg-indigo-600 transition-all dark:bg-indigo-500"
                                   style={{ width: `${ratio}%` }}
                                 />
                               </div>
@@ -1592,20 +1902,20 @@ export default function DashboardPage() {
                           )}
                         </div>
 
-                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs">
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
                           <Link
                             href={boardHref}
-                            className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-700"
+                            className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
                           >
                             <span>{t.openBoard}</span>
                             <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                           </Link>
 
-                          <div className="flex items-center gap-3 text-slate-500">
+                          <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
                             {canManage && (
                               <Link
                                 href={`/project-members?project=${encodeURIComponent(project.project_key)}`}
-                                className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
+                                className="inline-flex items-center gap-1 transition-colors hover:text-slate-900 dark:hover:text-white"
                               >
                                 <UsersRound className="h-3.5 w-3.5" />
                                 <span>{t.quickMembers}</span>
@@ -1613,14 +1923,14 @@ export default function DashboardPage() {
                             )}
                             <Link
                               href={`/project-content?project=${encodeURIComponent(project.project_key)}`}
-                              className="inline-flex items-center gap-1 transition-colors hover:text-slate-900"
+                              className="inline-flex items-center gap-1 transition-colors hover:text-slate-900 dark:hover:text-white"
                             >
                               <FileText className="h-3.5 w-3.5" />
                               <span>{t.quickDocs}</span>
                             </Link>
                             <Link
                               href={`/operations?project=${encodeURIComponent(project.project_key)}`}
-                              className="transition-colors hover:text-slate-900"
+                              className="transition-colors hover:text-slate-900 dark:hover:text-white"
                             >
                               {t.quickOps}
                             </Link>
@@ -1631,14 +1941,14 @@ export default function DashboardPage() {
                   })}
                 </div>
               ) : projects.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center dark:border-slate-700 dark:bg-[#111827]">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                     <FolderKanban className="h-6 w-6" />
                   </span>
-                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
+                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900 dark:text-white">
                     {t.emptyTitle}
                   </h2>
-                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {t.emptyDesc}
                   </p>
                   <button
@@ -1651,14 +1961,14 @@ export default function DashboardPage() {
                   </button>
                 </div>
               ) : (
-                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                <div className="mt-6 flex flex-col items-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center dark:border-slate-700 dark:bg-[#111827]">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                     <Search className="h-5 w-5" />
                   </span>
-                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900">
+                  <h2 className="mt-4 font-display text-base font-semibold text-slate-900 dark:text-white">
                     {t.filteredEmptyTitle}
                   </h2>
-                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {t.filteredEmptyDesc}
                   </p>
                   <button
@@ -1667,14 +1977,14 @@ export default function DashboardPage() {
                       setSearchQuery('');
                       setRoleFilter('all');
                     }}
-                    className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                    className="mt-5 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     {t.resetFilters}
                   </button>
                 </div>
               )}
 
-              <p className="mt-8 text-xs text-slate-500">{t.footerHint}</p>
+              <p className="mt-8 text-xs text-slate-500 dark:text-slate-400">{t.footerHint}</p>
             </>
           )}
 
@@ -1683,21 +1993,21 @@ export default function DashboardPage() {
             <section>
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
                     {t.tasksTitle}
                   </h1>
-                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
                     {t.tasksSubtitle}
                   </p>
                 </div>
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 text-xs">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-1 text-xs dark:border-slate-700 dark:bg-slate-900">
                   <button
                     type="button"
                     onClick={() => setTaskScope('all')}
                     className={`rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
                       taskScope === 'all'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     {t.tasksScopeAll}
@@ -1707,8 +2017,8 @@ export default function DashboardPage() {
                     onClick={() => setTaskScope('mine')}
                     className={`rounded-md px-3 py-1.5 font-semibold whitespace-nowrap ${
                       taskScope === 'mine'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     {t.tasksScopeMine}
@@ -1723,14 +2033,14 @@ export default function DashboardPage() {
                     value={taskSearch}
                     onChange={(e) => setTaskSearch(e.target.value)}
                     placeholder={t.tasksSearchPlaceholder}
-                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
                 <select
                   aria-label={t.tasksFilterProject}
                   value={taskProjectFilter}
                   onChange={(e) => setTaskProjectFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <option value="all">{t.tasksFilterProject}</option>
                   {projects.map((p) => (
@@ -1742,7 +2052,7 @@ export default function DashboardPage() {
               </div>
 
               {crossProjectTasks.length === 0 ? (
-                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-400">
                   {taskScope === 'mine' ? t.tasksEmptyMine : t.tasksEmptyAll}
                 </div>
               ) : (
@@ -1753,11 +2063,11 @@ export default function DashboardPage() {
                     return (
                       <li
                         key={card.id || `${projectKey}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3.5 transition-colors hover:border-indigo-300"
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-5 py-3.5 transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-indigo-500"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            <span className="font-semibold text-indigo-600">{projectName}</span>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-indigo-600 dark:text-indigo-400">{projectName}</span>
                             <span>·</span>
                             <span className="inline-flex items-center gap-1.5">
                               <span
@@ -1773,16 +2083,16 @@ export default function DashboardPage() {
                               </>
                             ) : null}
                             <span>·</span>
-                            <span className="capitalize font-semibold text-slate-700">
+                            <span className="capitalize font-semibold text-slate-700 dark:text-slate-200">
                               {card.priority || 'medium'}
                             </span>
                           </div>
-                          <p className="mt-1 truncate text-sm font-semibold text-slate-900">
+                          <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-white">
                             {card.title || 'Untitled card'}
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-4 text-xs text-slate-500">
+                        <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
                           {clTotal > 0 && (
                             <span className="font-mono tabular-nums">
                               {clDone}/{clTotal}
@@ -1797,7 +2107,7 @@ export default function DashboardPage() {
                           )}
                           <Link
                             href={`/board?project=${encodeURIComponent(projectKey)}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
                           >
                             <span>{t.tasksOpenBoard}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
@@ -1816,10 +2126,10 @@ export default function DashboardPage() {
             <section>
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                  <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
                     {t.inboxTitle}
                   </h1>
-                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                  <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
                     {t.inboxSubtitle}
                   </p>
                 </div>
@@ -1829,8 +2139,8 @@ export default function DashboardPage() {
                     onClick={() => setInboxUnreadOnly((v) => !v)}
                     className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
                       inboxUnreadOnly
-                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                        : 'border-slate-200 bg-white text-slate-600'
+                        ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                     }`}
                   >
                     {t.inboxUnreadOnly}
@@ -1849,7 +2159,7 @@ export default function DashboardPage() {
               </div>
 
               {notifications.filter((n) => !inboxUnreadOnly || !n.read_at).length === 0 ? (
-                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-400">
                   {t.inboxEmpty}
                 </div>
               ) : (
@@ -1859,15 +2169,15 @@ export default function DashboardPage() {
                     .map((notification) => (
                       <li
                         key={notification.id}
-                        className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white px-5 py-4 ${
+                        className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white px-5 py-4 dark:bg-[#111827] ${
                           notification.read_at
-                            ? 'border-slate-200 opacity-75'
-                            : 'border-indigo-200'
+                            ? 'border-slate-200 opacity-75 dark:border-slate-800'
+                            : 'border-indigo-200 dark:border-indigo-700/70'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            <span className="font-semibold text-slate-900">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-slate-900 dark:text-slate-100">
                               {notification.project_name || notification.project_key}
                             </span>
                             <span>·</span>
@@ -1879,7 +2189,7 @@ export default function DashboardPage() {
                               {new Date(notification.created_at).toLocaleString(locale)}
                             </span>
                           </div>
-                          <p className="mt-1 text-sm font-semibold text-slate-900">
+                          <p className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">
                             {notification.item_key ? `${notification.item_key} · ` : ''}
                             {notification.item_title || notification.kind}
                           </p>
@@ -1890,14 +2200,14 @@ export default function DashboardPage() {
                             <button
                               type="button"
                               onClick={() => void markNotificationsRead(notification.id)}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300"
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                             >
                               {t.inboxMarkRead}
                             </button>
                           )}
                           <Link
                             href={`/board?project=${encodeURIComponent(notification.project_key)}`}
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
                           >
                             <span>{t.inboxOpenProject}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
@@ -1914,16 +2224,16 @@ export default function DashboardPage() {
           {activeSection === 'activity' && (
             <section>
               <div>
-                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
                   {t.activityTitle}
                 </h1>
-                <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
                   {t.activitySubtitle}
                 </p>
               </div>
 
               {crossProjectActivity.length === 0 ? (
-                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500">
+                <div className="mt-6 rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center text-xs text-slate-500 dark:border-slate-700 dark:bg-[#111827] dark:text-slate-400">
                   {t.activityEmpty}
                 </div>
               ) : (
@@ -1931,13 +2241,13 @@ export default function DashboardPage() {
                   {crossProjectActivity.map(({ projectKey, projectName, item }, idx) => (
                     <li
                       key={item.id || `${projectKey}-${idx}`}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5 dark:border-slate-800 dark:bg-[#111827]"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                          <span className="font-semibold text-indigo-600">{projectName}</span>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-semibold text-indigo-600 dark:text-indigo-400">{projectName}</span>
                           <span>·</span>
-                          <span className="font-medium text-slate-800">
+                          <span className="font-medium text-slate-800 dark:text-slate-200">
                             {item.userName || 'Team'}
                           </span>
                           <span>·</span>
@@ -1947,8 +2257,8 @@ export default function DashboardPage() {
                               : '—'}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-slate-700">
-                          <span className="font-semibold text-slate-900">
+                        <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
+                          <span className="font-semibold text-slate-900 dark:text-white">
                             {item.action || 'Update'}
                           </span>
                           {item.cardTitle ? ` — ${item.cardTitle}` : ''}
@@ -1959,7 +2269,7 @@ export default function DashboardPage() {
                       </div>
                       <Link
                         href={`/board?project=${encodeURIComponent(projectKey)}`}
-                        className="text-xs font-semibold text-indigo-600 hover:underline"
+                        className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                       >
                         {t.openBoard}
                       </Link>
@@ -1974,24 +2284,24 @@ export default function DashboardPage() {
           {activeSection === 'tools' && (
             <section>
               <div>
-                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
                   {t.toolsTitle}
                 </h1>
-                <p className="mt-1.5 max-w-2xl text-sm text-slate-600">
+                <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
                   {t.toolsSubtitle}
                 </p>
               </div>
 
               <div className="mt-6 grid gap-5 lg:grid-cols-2">
                 {/* CLI & VS Code */}
-                <div className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                   <div className="flex items-center gap-2">
-                    <Terminal className="h-4 w-4 text-indigo-600" />
-                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                    <Terminal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                       {t.cliCardTitle}
                     </h2>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {t.cliCardDesc}
                   </p>
                   <div className="mt-4 space-y-2.5">
@@ -2002,13 +2312,13 @@ export default function DashboardPage() {
                     ].map((cmd) => (
                       <div
                         key={cmd}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
                       >
-                        <code className="truncate font-mono text-xs text-slate-800">{cmd}</code>
+                        <code className="truncate font-mono text-xs text-slate-800 dark:text-slate-200">{cmd}</code>
                         <button
                           type="button"
                           onClick={() => copyCommand(cmd)}
-                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
                         >
                           {copiedCmd === cmd ? (
                             <Check className="h-3 w-3" />
@@ -2021,17 +2331,17 @@ export default function DashboardPage() {
                     ))}
                   </div>
 
-                  <h3 className="mt-6 font-display text-sm font-semibold text-slate-900">
+                  <h3 className="mt-6 font-display text-sm font-semibold text-slate-900 dark:text-white">
                     {t.shortcutsTitle}
                   </h3>
                   <ul className="mt-3 space-y-2">
                     {t.shortcutItems.map((shortcut) => (
                       <li
                         key={shortcut.keys}
-                        className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-[#F8F9FB] px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900"
                       >
-                        <span className="text-slate-600">{shortcut.desc}</span>
-                        <kbd className="shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                        <span className="text-slate-600 dark:text-slate-300">{shortcut.desc}</span>
+                        <kbd className="shrink-0 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                           {shortcut.keys}
                         </kbd>
                       </li>
@@ -2040,10 +2350,10 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Role-Based Guide */}
-                <div className="rounded-xl border border-slate-200 bg-white p-6">
+                <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                   <div className="flex items-center gap-2">
-                    <BookOpen className="h-4 w-4 text-indigo-600" />
-                    <h2 className="font-display text-sm font-semibold text-slate-900">
+                    <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                       {t.roleGuideTitle}
                     </h2>
                   </div>
@@ -2051,17 +2361,282 @@ export default function DashboardPage() {
                     {t.roleGuideItems.map((item) => (
                       <div
                         key={item.role}
-                        className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4"
+                        className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-900"
                       >
-                        <p className="font-display text-xs font-semibold text-slate-900">
+                        <p className="font-display text-xs font-semibold text-slate-900 dark:text-white">
                           {item.role}
                         </p>
-                        <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
                           {item.desc}
                         </p>
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* SECTION 6: SECURITY, SCOPED PATs, AUDIT EXPORT & SYSTEM HEALTH */}
+          {activeSection === 'security' && (
+            <section className="space-y-6">
+              <div>
+                <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                  {t.secTitle}
+                </h1>
+                <p className="mt-1.5 max-w-2xl text-sm text-slate-600 dark:text-slate-400">
+                  {t.secSubtitle}
+                </p>
+              </div>
+
+              {/* Scoped PAT Manager */}
+              <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                    {t.patTitle}
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.patDesc}</p>
+
+                <form onSubmit={createPat} className="mt-4 space-y-3">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      required
+                      maxLength={100}
+                      value={tokenName}
+                      onChange={(e) => setTokenName(e.target.value)}
+                      placeholder={t.patNamePh}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                    <select
+                      aria-label={t.patExpiryLabel}
+                      value={tokenExpiryDays}
+                      onChange={(e) => setTokenExpiryDays(e.target.value)}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <option value="30">{t.patExpiry30}</option>
+                      <option value="90">{t.patExpiry90}</option>
+                      <option value="365">{t.patExpiry365}</option>
+                      <option value="never">{t.patExpiryNever}</option>
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={tokensLoading || !tokenScopes.length}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {tokensLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>{t.patCreateBtn}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {(['board:read', 'board:write', 'qa:run', 'cli:sync', 'export:audit'] as const).map((scope) => {
+                      const active = tokenScopes.includes(scope);
+                      return (
+                        <button
+                          key={scope}
+                          type="button"
+                          onClick={() =>
+                            setTokenScopes((prev) =>
+                              prev.includes(scope)
+                                ? prev.filter((s) => s !== scope)
+                                : [...prev, scope]
+                            )
+                          }
+                          aria-pressed={active}
+                          className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-300'
+                              : 'border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                          }`}
+                        >
+                          {scope}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </form>
+
+                {newPlainToken && (
+                  <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200">
+                    <p className="font-semibold">{t.patOnceWarning}</p>
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 dark:border-emerald-800 dark:bg-slate-900">
+                      <code className="truncate font-mono text-xs text-slate-900 dark:text-emerald-200">
+                        {newPlainToken}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => copyCommand(newPlainToken)}
+                        className="inline-flex shrink-0 items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        {copiedCmd === newPlainToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        <span>{copiedCmd === newPlainToken ? t.copiedBtn : t.copyBtn}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-5 space-y-2">
+                  {tokens.map((tok) => (
+                    <div
+                      key={tok.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          {tok.name}{' '}
+                          <span className="ml-1 font-mono text-[11px] font-normal text-slate-500">
+                            ({tok.token_prefix}…)
+                          </span>
+                        </p>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                          {(tok.scopes || []).join(', ')} · {t.patCreated}{' '}
+                          {new Date(tok.created_at).toLocaleDateString(locale)}
+                          {tok.expires_at
+                            ? ` · ${t.patExpires} ${new Date(tok.expires_at).toLocaleDateString(locale)}`
+                            : ''}
+                        </p>
+                      </div>
+                      {tok.revoked_at ? (
+                        <span className="font-mono text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          {t.patRevoked}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void revokePat(tok.id)}
+                          className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-slate-800 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                        >
+                          {t.patRevoke}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {!tokensLoading && tokens.length === 0 && (
+                    <p className="py-4 text-center text-xs text-slate-400">{t.patEmpty}</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid gap-5 lg:grid-cols-2">
+                {/* Audit Export */}
+                <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.auditTitle}
+                    </h2>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.auditDesc}
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={exportingAudit !== null}
+                      onClick={() => void downloadAuditExport('csv')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+                    >
+                      {exportingAudit === 'csv' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t.auditCsvBtn}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingAudit !== null}
+                      onClick={() => void downloadAuditExport('json')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3.5 py-2 text-xs font-semibold text-slate-800 hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+                    >
+                      {exportingAudit === 'json' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Download className="h-3.5 w-3.5" />
+                      )}
+                      <span>{t.auditJsonBtn}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live System Health */}
+                <div className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        {t.healthTitle}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadSecurityData()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:text-slate-300"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin' : ''}`} />
+                      <span>{t.healthRefresh}</span>
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{t.healthDesc}</p>
+
+                  {systemHealth && (
+                    <div className="mt-4 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {systemHealth.allMigrationsReady
+                            ? t.healthMigrationsOk
+                            : t.healthMigrationsPending}
+                        </span>
+                        <span className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                          {systemHealth.databaseReady ? t.healthDbOk : 'Offline'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {systemHealth.migrations.map((m) => (
+                          <div
+                            key={m.migration}
+                            className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-100 bg-[#F8F9FB] px-2.5 py-1.5 font-mono text-[11px] dark:border-slate-800 dark:bg-slate-900"
+                          >
+                            <span className="truncate text-slate-700 dark:text-slate-300">
+                              {m.migration.replace('.sql', '')}
+                            </span>
+                            {m.ready ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
+                        {[
+                          ['Resend Email', systemHealth.integrations.emailResend],
+                          ['S3 / R2 Storage', systemHealth.integrations.objectStorageS3],
+                          ['GitHub Webhook', systemHealth.integrations.githubWebhook],
+                          ['GitLab Webhook', systemHealth.integrations.gitlabWebhook],
+                          ['Bitbucket Webhook', systemHealth.integrations.bitbucketWebhook],
+                        ].map(([label, ok]) => (
+                          <div
+                            key={String(label)}
+                            className="flex items-center justify-between rounded-lg border border-slate-100 px-2.5 py-1.5 dark:border-slate-800"
+                          >
+                            <span className="text-slate-600 dark:text-slate-300">{label}</span>
+                            <span
+                              className={`font-semibold ${
+                                ok
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {ok ? t.healthReady : t.healthNotSet}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -2080,15 +2655,15 @@ export default function DashboardPage() {
         maxWidth="sm"
       >
         <div className="space-y-5">
-          <p className="text-sm leading-relaxed text-slate-600">
+          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             {pendingDeleteProject ? t.deleteConfirmText(pendingDeleteProject.name) : ''}
           </p>
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
             <button
               type="button"
               disabled={Boolean(savingProjectKey)}
               onClick={() => setPendingDeleteProject(null)}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {t.deleteCancel}
             </button>
