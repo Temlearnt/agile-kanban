@@ -9,9 +9,11 @@ import {
   BarChart3,
   Bug,
   CalendarRange,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   FileCheck2,
@@ -483,6 +485,8 @@ export default function OperationsPage() {
   const [resolveIncident, setResolveIncident] = useState(false);
   const [rowActualNotes, setRowActualNotes] = useState<Record<string, string>>({});
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showDevopsQuickstart, setShowDevopsQuickstart] = useState(false);
+  const [copiedSnippetKey, setCopiedSnippetKey] = useState('');
   const [bugModal, setBugModal] = useState<{
     open: boolean;
     cardId: string;
@@ -598,9 +602,15 @@ export default function OperationsPage() {
   );
 
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('project') || '';
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get('project') || '';
+    const tabParam = params.get('tab') as Panel | null;
+    const validTabs: Panel[] = ['planning', 'qa', 'release', 'security', 'signoff'];
     const timer = window.setTimeout(() => {
       setProject(key);
+      if (tabParam && validTabs.includes(tabParam)) {
+        setPanel(tabParam);
+      }
       if (!key) {
         setError(t.errMissingProject);
         setLoading(false);
@@ -618,6 +628,27 @@ export default function OperationsPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh, t.errMissingProject]);
+
+  const changePanel = (next: Panel) => {
+    setPanel(next);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', next);
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore history errors
+    }
+  };
+
+  const copySnippet = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedSnippetKey(key);
+      window.setTimeout(() => setCopiedSnippetKey((prev) => (prev === key ? '' : prev)), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
 
   const { peers: livePeers, connected: liveConnected } = useProjectLive({
     projectKey: project,
@@ -1153,7 +1184,7 @@ export default function OperationsPage() {
             <button
               key={id}
               type="button"
-              onClick={() => setPanel(id)}
+              onClick={() => changePanel(id)}
               aria-current={panel === id ? 'page' : undefined}
               className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 panel === id
@@ -2292,6 +2323,75 @@ export default function OperationsPage() {
                       </ul>
                     </>
                   )}
+
+                <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2 dark:border-slate-800 dark:bg-[#111827]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <Terminal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      <div>
+                        <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                          {lang === 'id' ? 'DevOps CLI, CI/CD Webhook & MCP Quickstart' : 'DevOps CLI, CI/CD Webhook & MCP Quickstart'}
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {lang === 'id'
+                            ? 'Jalankan pembaruan environment, rilis, insiden, dan QA langsung dari terminal Linux/Docker atau pipeline CI/CD.'
+                            : 'Push deployments, environments, incidents, and QA checks straight from Linux terminals or CI pipelines.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDevopsQuickstart((v) => !v)}
+                      className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      {showDevopsQuickstart
+                        ? lang === 'id' ? 'Sembunyikan Snippet' : 'Hide Snippets'
+                        : lang === 'id' ? 'Tampilkan Snippet CLI & CI' : 'Show CLI & CI Snippets'}
+                    </button>
+                  </div>
+
+                  {showDevopsQuickstart && (() => {
+                    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://flowboard.app';
+                    const cliCmd = `export FLOWBOARD_URL="${origin}"\nexport FLOWBOARD_TOKEN="fb_pat_..."\nflowboard env set ${project || 'PROJECT'} production --version 1.2.3 --status healthy\nflowboard release create ${project || 'PROJECT'} 1.2.3 "Production Deploy"`;
+                    const webhookCmd = `curl -X POST "${origin}/api/ops/webhook" \\\n  -H "Content-Type: application/json" \\\n  -H "X-FlowBoard-Ops-Secret: $FLOWBOARD_OPS_WEBHOOK_SECRET" \\\n  -d '{"project":"${project || 'PROJECT'}","event":"deploy","environment":"production","kind":"production","version":"1.2.3","status":"succeeded","pipelineUrl":"https://github.com/org/repo/actions/runs/1"}'`;
+                    const mcpJson = JSON.stringify({
+                      mcpServers: {
+                        flowboard: {
+                          command: 'node',
+                          args: ['mcp/server.mjs'],
+                          env: { FLOWBOARD_URL: origin, FLOWBOARD_TOKEN: 'fb_pat_...' },
+                        },
+                      },
+                    }, null, 2);
+                    const snippets = [
+                      { key: 'cli', title: '1. CLI Headless (Linux / Docker / CI)', code: cliCmd },
+                      { key: 'webhook', title: '2. CI/CD Deploy & Incident Webhook (/api/ops/webhook)', code: webhookCmd },
+                      { key: 'mcp', title: '3. AI Agent MCP Config (Cursor / Claude / VS Code)', code: mcpJson },
+                    ];
+                    return (
+                      <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                        {snippets.map((snip) => (
+                          <div key={snip.key} className="flex flex-col rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{snip.title}</span>
+                              <button
+                                type="button"
+                                onClick={() => void copySnippet(snip.key, snip.code)}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                              >
+                                {copiedSnippetKey === snip.key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                <span>{copiedSnippetKey === snip.key ? 'Copied' : 'Copy'}</span>
+                              </button>
+                            </div>
+                            <pre className="mt-2 flex-1 overflow-x-auto rounded-lg bg-slate-900 p-2.5 font-mono text-[10.5px] leading-relaxed text-slate-100">
+                              {snip.code}
+                            </pre>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </section>
 
                 <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 lg:col-span-2 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
                   {data.releaseNotice}

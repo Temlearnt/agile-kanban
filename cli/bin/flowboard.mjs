@@ -10,8 +10,9 @@ import { findBacklogSecrets } from '../lib/security.mjs';
 
 const appDir = path.join(homedir(), '.flowboard');
 const authPath = path.join(appDir, 'auth.json');
-const siteUrl = (process.env.FLOWBOARD_SITE_URL || 'https://agilekanban.vercel.app').replace(/\/+$/, '');
-const cliVersion = '0.1.1';
+const configPath = path.join(appDir, 'config.json');
+const defaultSiteUrl = (process.env.FLOWBOARD_SITE_URL || 'https://agilekanban.vercel.app').replace(/\/+$/, '');
+const cliVersion = '0.2.0';
 const githubRepo = 'Temlearnt/agile-kanban';
 const projectPath = path.join(process.cwd(), '.kanban', 'project.json');
 const backlogPath = path.join(process.cwd(), '.kanban', 'backlog.json');
@@ -19,6 +20,7 @@ const contextDir = path.join(process.cwd(), '.flowboard');
 const contextConfigPath = path.join(contextDir, 'config.json');
 const supportedRoles = ['developer', 'qa', 'devops', 'designer', 'analyst', 'security', 'pm_po'];
 let [command, ...args] = process.argv.slice(2);
+let resolvedSiteUrl = defaultSiteUrl;
 
 function prompt(question) {
   const rl = createInterface({ input: stdin, output: stdout });
@@ -28,7 +30,7 @@ function prompt(question) {
   }));
 }
 
-const isInteractive = stdin.isTTY && stdout.isTTY;
+const isInteractive = stdin.isTTY && stdout.isTTY && !process.env.NO_COLOR;
 const ansi = (code, value) => isInteractive ? `\u001b[${code}m${value}\u001b[0m` : value;
 const color = {
   title: (value) => ansi('1;36', value),
@@ -114,7 +116,12 @@ function optionValue(option, fallback = '') {
 }
 
 const jsonOutput = process.argv.includes('--json');
-const flagsWithValue = new Set(['--role', '--budget', '--type', '--priority', '--column', '--description', '--visibility', '--kind', '--file', '--title']);
+const flagsWithValue = new Set([
+  '--role', '--budget', '--type', '--priority', '--column', '--description',
+  '--visibility', '--kind', '--file', '--title', '--token', '--site',
+  '--status', '--severity', '--env', '--commit', '--url', '--pipeline',
+  '--notes', '--limit', '--project',
+]);
 
 /** Positional arguments only, skipping flags and their values. */
 function positionalArguments() {
@@ -220,16 +227,35 @@ async function generateContext() {
   console.log(`Context ${task.key} (${estimateTokens(output)} / ${budget} token perkiraan) ditulis ke ${path.relative(process.cwd(), outputPath)}.`);
 }
 
+async function resolveSiteUrl() {
+  const flagSite = optionValue('--site', '');
+  if (flagSite) return flagSite.replace(/\/+$/, '');
+  if (process.env.FLOWBOARD_SITE_URL) return process.env.FLOWBOARD_SITE_URL.replace(/\/+$/, '');
+  const cfg = await readJson(configPath, {});
+  return String(cfg?.siteUrl || defaultSiteUrl).replace(/\/+$/, '');
+}
+
 async function requireAuth() {
-  const auth = await readJson(authPath);
-  if (!auth?.session?.access_token || !auth?.session?.refresh_token) {
-    throw new Error('Belum login. Jalankan perintah login dari folder cli.');
+  resolvedSiteUrl = await resolveSiteUrl();
+  const envToken = (process.env.FLOWBOARD_TOKEN || '').trim();
+  if (envToken) {
+    return { siteUrl: resolvedSiteUrl, patToken: envToken, session: { access_token: envToken } };
   }
-  auth.siteUrl = auth.siteUrl || siteUrl;
+  const auth = await readJson(authPath);
+  if (auth?.patToken) {
+    return { siteUrl: auth.siteUrl || resolvedSiteUrl, patToken: auth.patToken, session: { access_token: auth.patToken } };
+  }
+  if (!auth?.session?.access_token || !auth?.session?.refresh_token) {
+    throw new Error('Belum login. Set env FLOWBOARD_TOKEN=fb_pat_..., jalankan `flowboard login --token <PAT>`, atau `flowboard login`.');
+  }
+  auth.siteUrl = optionValue('--site', '') || process.env.FLOWBOARD_SITE_URL || auth.siteUrl || resolvedSiteUrl;
   return auth;
 }
 
 async function renewSession(auth) {
+  if (auth.patToken || !auth.session?.refresh_token) {
+    throw new Error('Token PAT atau sesi ditolak server. Periksa FLOWBOARD_TOKEN atau login ulang.');
+  }
   const response = await fetch(`${auth.siteUrl}/api/cli/auth`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -251,7 +277,7 @@ async function apiRequest(auth, route, options = {}) {
     headers: { ...(options.headers || {}), Authorization: `Bearer ${auth.session.access_token}`, 'X-FlowBoard-Client': 'cli' },
   });
   let response = await send();
-  if (response.status === 401) {
+  if (response.status === 401 && !auth.patToken && auth.session?.refresh_token) {
     await renewSession(auth);
     response = await send();
   }
@@ -261,8 +287,10 @@ async function apiRequest(auth, route, options = {}) {
 }
 
 async function requireProject() {
+  const flagProj = optionValue('--project', '') || process.env.FLOWBOARD_PROJECT || '';
+  if (flagProj) return { key: flagProj, name: flagProj };
   const project = await readJson(projectPath);
-  if (!project?.key) throw new Error('Proyek belum ditautkan. Jalankan perintah link [project-key] dari folder proyek.');
+  if (!project?.key) throw new Error('Proyek belum ditautkan. Jalankan `flowboard link <project-key>` atau sertakan --project <key>.');
   return project;
 }
 
@@ -459,6 +487,35 @@ async function handleTaskCommand() {
   const project = await requireProject();
   const action = args[0];
   const positional = positionalArguments();
+  if (action === 'list' || action === 'ls') {
+    const data = await apiRequest(auth, `/api/items?project=${encodeURIComponent(project.key)}`);
+    const statusFilter = optionValue('--status', '').toLowerCase();
+    const prioFilter = optionValue('--priority', '').toLowerCase();
+    const items = (data.items || [])
+      .filter((it) => !statusFilter || String(it.status).toLowerCase() === statusFilter)
+      .filter((it) => !prioFilter || String(it.priority).toLowerCase() === prioFilter);
+    if (jsonOutput) { emit('', { items }); return; }
+    if (!items.length) { console.log('Tidak ada item yang sesuai filter.'); return; }
+    for (const it of items) {
+      console.log(`${color.title(String(it.key).padEnd(9))} [${String(it.status).padEnd(12)}] (${String(it.priority).padEnd(6)}) ${it.title}`);
+    }
+    return;
+  }
+  if (action === 'show') {
+    const itemKey = positional[1];
+    if (!itemKey) throw new Error('Gunakan task show <FB-123>.');
+    const data = await apiRequest(auth, `/api/context?project=${encodeURIComponent(project.key)}&item=${encodeURIComponent(itemKey)}`);
+    if (jsonOutput) { emit('', data); return; }
+    const it = data.item;
+    console.log(`${color.title(it.key)} · ${it.title}`);
+    console.log(`Status: ${it.status} | Prioritas: ${it.priority} | Tipe: ${it.type}`);
+    if (it.description) console.log(`\n${it.description}`);
+    if (data.comments?.length) {
+      console.log(`\nKomentar (${data.comments.length}):`);
+      for (const c of data.comments.slice(0, 8)) console.log(`  - ${c.author}: ${c.text}`);
+    }
+    return;
+  }
   if (action === 'new') {
     const title = positional.slice(1).join(' ').trim();
     if (!title) throw new Error('Gunakan task new "<judul>" [--type task] [--priority medium] [--column backlog].');
@@ -502,7 +559,165 @@ async function handleTaskCommand() {
     emit('Komentar ditambahkan.', result);
     return;
   }
-  throw new Error('Aksi task tidak dikenal. Gunakan: task new | task move | task comment.');
+  throw new Error('Aksi task tidak dikenal. Gunakan: task list | task show | task new | task move | task comment.');
+}
+
+async function handleOpsAndQaCommands(cmd) {
+  const auth = await requireAuth();
+  const project = await requireProject();
+  const action = args[0];
+  const positional = positionalArguments();
+
+  if (cmd === 'release') {
+    if (action === 'list') {
+      const data = await apiRequest(auth, `/api/operations?project=${encodeURIComponent(project.key)}`);
+      const releases = data.releases || [];
+      if (jsonOutput) { emit('', { releases }); return; }
+      if (!releases.length) { console.log('Belum ada rilis tercatat.'); return; }
+      for (const r of releases) console.log(`${color.title(`v${r.version}`)} [${r.status}] ${r.title || '-'}`);
+      return;
+    }
+    if (action === 'create') {
+      const version = positional[1];
+      if (!version) throw new Error('Gunakan release create <1.2.3> [--title "..."] [--notes "..."].');
+      const result = await apiRequest(auth, '/api/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: project.key,
+          kind: 'release',
+          version,
+          title: optionValue('--title', `Release ${version}`),
+          notes: optionValue('--notes', ''),
+        }),
+      });
+      emit(`Rilis v${version} tercatat (${result.release?.id || 'ok'}).`, result);
+      return;
+    }
+    throw new Error('Gunakan: release list | release create <versi>.');
+  }
+
+  if (cmd === 'env') {
+    if (action === 'list') {
+      const data = await apiRequest(auth, `/api/operations?project=${encodeURIComponent(project.key)}`);
+      const envs = data.environments || [];
+      if (jsonOutput) { emit('', { environments: envs }); return; }
+      if (!envs.length) { console.log('Belum ada environment.'); return; }
+      for (const e of envs) console.log(`${color.title(e.name)} (${e.kind}) · ${e.notes || e.url || '-'}`);
+      return;
+    }
+    if (action === 'set') {
+      const envName = positional[1];
+      const version = positional[2];
+      if (!envName || !version) throw new Error('Gunakan env set <production|staging> <versi> [--status succeeded|failed] [--commit <sha>].');
+      const result = await apiRequest(auth, '/api/ops/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: project.key,
+          event: 'deploy',
+          environment: envName,
+          version,
+          status: optionValue('--status', 'succeeded'),
+          commitSha: optionValue('--commit', ''),
+          url: optionValue('--url', ''),
+          pipelineUrl: optionValue('--pipeline', ''),
+          notes: optionValue('--notes', ''),
+        }),
+      });
+      emit(`Environment ${envName} diperbarui ke v${version}.`, result);
+      return;
+    }
+    throw new Error('Gunakan: env list | env set <nama> <versi>.');
+  }
+
+  if (cmd === 'incident') {
+    if (action === 'create' || action === 'open') {
+      const title = positional.slice(1).join(' ').trim();
+      if (!title) throw new Error('Gunakan incident create "<judul>" [--severity high|critical] [--env production].');
+      const result = await apiRequest(auth, '/api/ops/webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: project.key,
+          event: 'incident',
+          title,
+          severity: optionValue('--severity', 'high'),
+          environment: optionValue('--env', 'production'),
+          description: optionValue('--description', ''),
+        }),
+      });
+      emit(`Insiden ${result.incident?.item_key || ''} dibuka (${result.incident?.incident_severity}).`, result);
+      return;
+    }
+    if (action === 'note' || action === 'resolve') {
+      const itemKey = positional[1];
+      const message = positional.slice(2).join(' ').trim();
+      const resolve = action === 'resolve' || args.includes('--resolve');
+      if (!itemKey || (!message && !resolve)) throw new Error('Gunakan incident note <FB-123> "<pesan>" [--resolve].');
+      const result = await apiRequest(auth, '/api/operations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: project.key,
+          kind: 'incident',
+          itemKey,
+          severity: optionValue('--severity', 'high'),
+          timelineEntry: message || 'Insiden ditandai selesai via CLI.',
+          resolve,
+        }),
+      });
+      emit(`Insiden ${itemKey} diperbarui${resolve ? ' (RESOLVED)' : ''}.`, result);
+      return;
+    }
+    throw new Error('Gunakan: incident create "<judul>" | incident note <KEY> "<pesan>" | incident resolve <KEY>.');
+  }
+
+  if (cmd === 'qa' && action === 'run') {
+    const data = await apiRequest(auth, `/api/qa-api-tests?project=${encodeURIComponent(project.key)}`);
+    const collections = data.collections || [];
+    if (!collections.length) { emit('Tidak ada koleksi QA API tersimpan.', { total: 0, passed: 0, failed: 0 }); return; }
+    const defaultEnv = (data.environments || []).find((e) => e.is_default) || data.environments?.[0];
+    const envVars = { ...(defaultEnv?.variables || {}) };
+    let passed = 0;
+    let failed = 0;
+    const runs = [];
+    for (const ep of collections) {
+      const res = await apiRequest(auth, '/api/qa-api-tests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: project.key,
+          kind: 'run',
+          collectionId: ep.id,
+          requestName: ep.name,
+          method: ep.method,
+          url: ep.url,
+          headers: ep.headers || {},
+          queryParams: ep.query_params || {},
+          body: ep.body || '',
+          assertions: ep.assertions || [],
+          envVariables: envVars,
+          extractVarName: ep.extract_var_name || '',
+          extractJsonPath: ep.extract_json_path || '',
+        }),
+      });
+      if (res.extracted?.varName) envVars[res.extracted.varName] = res.extracted.value;
+      const ok = Boolean(res.run?.passed);
+      if (ok) passed += 1;
+      else failed += 1;
+      runs.push({ name: ep.name, method: ep.method, status: res.run?.status_code, latencyMs: res.run?.latency_ms, passed: ok });
+      if (!jsonOutput) {
+        console.log(`${ok ? color.success('PASS') : ansi('31;1', 'FAIL')}  ${ep.method.padEnd(6)} ${ep.name} (${res.run?.status_code ?? 'ERR'} · ${res.run?.latency_ms ?? 0}ms)`);
+      }
+    }
+    if (jsonOutput) emit('', { total: collections.length, passed, failed, runs });
+    else console.log(`\nRingkasan QA API: ${passed}/${collections.length} lulus.`);
+    if (failed > 0) process.exitCode = 1;
+    return;
+  }
+
+  throw new Error('Perintah operasi tidak dikenal.');
 }
 
 async function handleDocCommand() {
@@ -634,10 +849,33 @@ try {
     console.log(`FlowBoard CLI ${cliVersion}: OK\nProject: ${project.key} · revision server ${result.project.revision}\nContext pack: ${config ? `siap (${config.role})` : 'belum dibuat'}\nAutentikasi dan izin proyek: OK`);
   } else if (command === 'update') {
     await updateExecutable();
+  } else if (command === 'config') {
+    const sub = args[0];
+    const key = args[1];
+    const val = args[2];
+    const cfg = await readJson(configPath, {});
+    if (sub === 'set' && key === 'site' && val) {
+      cfg.siteUrl = val.replace(/\/+$/, '');
+      await writeJson(configPath, cfg);
+      console.log(`Site URL disimpan: ${cfg.siteUrl}`);
+    } else if (sub === 'get') {
+      console.log(JSON.stringify(cfg, null, 2));
+    } else {
+      throw new Error('Gunakan: config get | config set site <https://url-anda>');
+    }
   } else if (command === 'login') {
+    const tokenArg = optionValue('--token', '');
+    const currentSite = await resolveSiteUrl();
+    if (tokenArg) {
+      if (!tokenArg.startsWith('fb_pat_')) throw new Error('Token PAT harus berawalan fb_pat_.');
+      await mkdir(appDir, { recursive: true });
+      await writeJson(authPath, { siteUrl: currentSite, patToken: tokenArg });
+      console.log(color.success(`PAT disimpan ke ~/.flowboard/auth.json untuk ${currentSite}.`));
+      return;
+    }
     const email = await prompt('Email: ');
     const password = await promptSecret('Password (input disembunyikan): ');
-    const response = await fetch(`${siteUrl}/api/cli/auth`, {
+    const response = await fetch(`${currentSite}/api/cli/auth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -645,21 +883,40 @@ try {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.session) throw new Error(result.error || `Login gagal (${response.status}).`);
     await mkdir(appDir, { recursive: true });
-    await writeJson(authPath, { siteUrl, session: result.session });
+    await writeJson(authPath, { siteUrl: currentSite, session: result.session });
     console.log(color.success(`Login berhasil sebagai ${result.user?.email || email}.`));
-    await showMenu();
+    if (isInteractive) await showMenu();
   } else if (command === 'logout') {
     const auth = await readJson(authPath);
     if (auth) {
       auth.session = null;
+      auth.patToken = null;
       await writeJson(authPath, auth);
     }
-    console.log('Sesi lokal dihapus.');
+    console.log('Sesi dan PAT lokal dihapus.');
   } else if (command === 'link') {
     const key = args[0] || 'default';
     if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(key)) throw new Error('Project key hanya boleh berisi huruf, angka, _ dan -.');
     await writeJson(projectPath, { key });
     console.log(`Folder ini ditautkan ke project '${key}'. File konfigurasi: .kanban/project.json`);
+  } else if (command === 'diff') {
+    const snapshot = await readJson(backlogPath);
+    if (!snapshot?.board || !snapshot?.baseBoard) throw new Error('Belum ada snapshot lokal. Jalankan `flowboard pull` dahulu.');
+    const baseMap = new Map((snapshot.baseBoard.cards || []).map((c) => [c.id, c]));
+    const currMap = new Map((snapshot.board.cards || []).map((c) => [c.id, c]));
+    let diffs = 0;
+    for (const [id, c] of currMap) {
+      const b = baseMap.get(id);
+      if (!b) { diffs += 1; console.log(color.success(`+ [BARU] ${c.title} (${c.columnId})`)); }
+      else if (JSON.stringify(b) !== JSON.stringify(c)) {
+        diffs += 1;
+        console.log(color.warning(`~ [UBAH] ${c.title}${b.columnId !== c.columnId ? ` : ${b.columnId} -> ${c.columnId}` : ''}`));
+      }
+    }
+    for (const [id, b] of baseMap) {
+      if (!currMap.has(id)) { diffs += 1; console.log(ansi('31;1', `- [HAPUS] ${b.title}`)); }
+    }
+    if (diffs === 0) console.log('Tidak ada perubahan lokal dibanding revision terakhir yang di-pull.');
   } else if (command === 'pull') {
     const auth = await requireAuth();
     const project = await requireProject();
@@ -671,7 +928,7 @@ try {
       && existing.baseBoard
       && JSON.stringify(existing.board) !== JSON.stringify(existing.baseBoard);
     if (hasLocalEdits && !force) {
-      throw new Error('Ada edit lokal yang belum di-push. Salin .kanban/backlog.json untuk backup, lalu jalankan pull --force jika memang ingin menggantinya.');
+      throw new Error('Ada edit lokal yang belum di-push. Jalankan `flowboard diff` atau `pull --force` jika memang ingin menimpa.');
     }
     const snapshot = {
       format: 'flowboard-backlog/v1',
@@ -717,6 +974,24 @@ try {
     await showIdentity();
   } else if (command === 'task') {
     await handleTaskCommand();
+  } else if (command === 'release' || command === 'env' || command === 'incident' || command === 'qa') {
+    await handleOpsAndQaCommands(command);
+  } else if (command === 'audit') {
+    const auth = await requireAuth();
+    const project = await requireProject();
+    const limit = Math.min(100, Math.max(1, Number(optionValue('--limit', '20')) || 20));
+    const data = await apiRequest(auth, `/api/audit-export?project=${encodeURIComponent(project.key)}&format=json`);
+    const rows = (data.events || []).slice(0, limit);
+    if (jsonOutput) { emit('', { events: rows }); return; }
+    for (const ev of rows) console.log(`${ev.created_at} · ${ev.action} · ${ev.target_type}:${ev.target_id}`);
+  } else if (command === 'completion') {
+    const shell = (args[0] || 'bash').toLowerCase();
+    const cmds = 'init context role doctor login logout link config whoami task release env incident qa audit diff pull push status watch doc diagram completion update';
+    if (shell === 'zsh') {
+      console.log(`#compdef flowboard\n_flowboard() { compadd ${cmds}; }\ncompdef _flowboard flowboard`);
+    } else {
+      console.log(`complete -W "${cmds}" flowboard`);
+    }
   } else if (command === 'doc') {
     await handleDocCommand();
   } else if (command === 'diagram') {
@@ -724,7 +999,7 @@ try {
   } else if (command === 'watch') {
     await watchStatus();
   } else {
-    console.log(`FlowBoard CLI\n\nPerintah:\n  (tanpa argumen)              Buka menu interaktif (perlu login)\n  login | logout | link [key]  Autentikasi dan tautkan proyek\n  whoami                       Tampilkan akun dan akses proyek\n  init --role <peran>           Siapkan .flowboard/ dan instruksi editor\n  role [peran]                  Lihat atau ganti peran konteks aktif\n  context <FB-123> [opsi]       Buat paket konteks item yang difilter server\n  context --stats               Estimasi ukuran konteks lokal\n  pull [--force] | push         Sinkronkan backlog dengan revision check\n  status | watch | doctor       Status sinkronisasi, pantau, dan diagnosis\n  task new|move|comment         Kelola task lewat API item terstruktur\n  doc new|push|search           Kelola dokumen proyek\n  diagram new|push              Kelola diagram Mermaid/PlantUML\n  update                        Periksa update CLI\n\nOpsi context: --budget 4000 --role qa\nOpsi task: --type --priority --column --description --visibility\nOpsi dokumen: --type brd|srs|user_story|test_plan|adr|runbook --file\nOpsi diagram: --kind mermaid|plantuml --file\nTambahkan --json untuk keluaran terstruktur.\nPeran: ${supportedRoles.join(', ')}\n`);
+    console.log(`FlowBoard CLI v${cliVersion}\n\nPerintah:\n  (tanpa argumen)              Buka menu interaktif\n  login [--token fb_pat_...]   Login interaktif atau simpan Personal Access Token\n  config set site <url>        Atur URL server FlowBoard default\n  link <key> | logout | whoami Tautkan proyek & lihat status akun\n  init --role <peran>          Siapkan .flowboard/ dan instruksi AI editor\n  context <FB-123> [opsi]      Buat paket konteks item\n  task list|show|new|move|comment  Kelola tugas langsung via API\n  release list|create          Catat rilis proyek dari pipeline CD\n  env list|set <env> <versi>   Update status & versi deploy environment\n  incident create|note|resolve Laporkan atau selesaikan insiden produksi\n  qa run                       Jalankan suite QA API (exit 1 jika gagal)\n  audit [--limit 20]           Tarik ringkasan audit log proyek\n  diff | pull | push | watch   Sinkronisasi backlog .kanban/\n  doc | diagram                Kelola dokumen & diagram proyek\n  completion bash|zsh          Hasilkan skrip autocomplete terminal\n\nCI/CD & Docker env: FLOWBOARD_TOKEN, FLOWBOARD_SITE_URL, FLOWBOARD_PROJECT, NO_COLOR\nTambahkan --json untuk keluaran JSON.\n`);
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

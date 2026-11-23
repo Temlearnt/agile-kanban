@@ -8,6 +8,7 @@ import {
   Copy,
   FolderOpen,
   History,
+  KeyRound,
   Layers,
   Loader2,
   Play,
@@ -281,6 +282,10 @@ export function QaApiTester({
   const [bodyText, setBodyText] = useState('{\n  "title": "QA Smoke Check",\n  "completed": true\n}');
   const [reqTab, setReqTab] = useState<'assertions' | 'headers' | 'params' | 'body'>('assertions');
   const [kvEditMode, setKvEditMode] = useState<'kv' | 'json'>('kv');
+  const [showAuthWizard, setShowAuthWizard] = useState(false);
+  const [authType, setAuthType] = useState<'bearer' | 'basic' | 'apikey'>('bearer');
+  const [authPrimary, setAuthPrimary] = useState('{{AUTH_TOKEN}}');
+  const [authSecondary, setAuthSecondary] = useState('');
   const [curlCopied, setCurlCopied] = useState(false);
   const [respTab, setRespTab] = useState<'body' | 'headers'>('body');
 
@@ -402,6 +407,32 @@ export function QaApiTester({
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed)) out[k] = String(v);
     return out;
+  };
+
+  const applyAuthHeader = () => {
+    try {
+      const current = parseJsonObj(headersJson, t.errJsonHeaders);
+      if (authType === 'bearer') {
+        current['Authorization'] = `Bearer ${authPrimary.trim()}`;
+      } else if (authType === 'basic') {
+        const raw = `${authPrimary}:${authSecondary}`;
+        const bytes = new TextEncoder().encode(raw);
+        let binary = '';
+        bytes.forEach((b) => {
+          binary += String.fromCharCode(b);
+        });
+        current['Authorization'] = `Basic ${btoa(binary)}`;
+      } else {
+        const headerName = authSecondary.trim() || 'X-API-Key';
+        current[headerName] = authPrimary.trim();
+      }
+      setHeadersJson(JSON.stringify(current, null, 2));
+      setShowAuthWizard(false);
+      setError('');
+      setNotice(lang === 'id' ? 'Header autentikasi diterapkan.' : 'Auth header applied.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t.errJsonHeaders);
+    }
   };
 
   const buildAssertions = () => ({
@@ -1282,33 +1313,110 @@ export function QaApiTester({
                   };
                   return (
                     <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {reqTab === 'headers'
                             ? lang === 'id' ? 'Daftar Header HTTP' : 'HTTP Request Headers'
                             : lang === 'id' ? 'Parameter Query URL' : 'URL Query Parameters'}
                         </span>
-                        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
-                          <button
-                            type="button"
-                            onClick={() => setKvEditMode('kv')}
-                            className={`rounded px-2 py-0.5 font-semibold ${
-                              kvEditMode === 'kv' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            Key-Value
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setKvEditMode('json')}
-                            className={`rounded px-2 py-0.5 font-semibold ${
-                              kvEditMode === 'json' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                            }`}
-                          >
-                            JSON
-                          </button>
+                        <div className="flex items-center gap-2">
+                          {reqTab === 'headers' && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAuthWizard((v) => !v)}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                                showAuthWizard
+                                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                              }`}
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              <span>Auth Helper</span>
+                            </button>
+                          )}
+                          <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+                            <button
+                              type="button"
+                              onClick={() => setKvEditMode('kv')}
+                              className={`rounded px-2 py-0.5 font-semibold ${
+                                kvEditMode === 'kv' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              Key-Value
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setKvEditMode('json')}
+                              className={`rounded px-2 py-0.5 font-semibold ${
+                                kvEditMode === 'json' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              JSON
+                            </button>
+                          </div>
                         </div>
                       </div>
+                      {reqTab === 'headers' && showAuthWizard && (
+                        <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/20">
+                          <div className="grid gap-2 sm:grid-cols-[130px_1fr_1fr_auto] sm:items-end">
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {lang === 'id' ? 'Skema Auth' : 'Auth Scheme'}
+                              <select
+                                value={authType}
+                                onChange={(e) => {
+                                  const nextType = e.target.value as 'bearer' | 'basic' | 'apikey';
+                                  setAuthType(nextType);
+                                  if (nextType === 'bearer') {
+                                    setAuthPrimary('{{AUTH_TOKEN}}');
+                                    setAuthSecondary('');
+                                  } else if (nextType === 'basic') {
+                                    setAuthPrimary('');
+                                    setAuthSecondary('');
+                                  } else {
+                                    setAuthPrimary('{{API_KEY}}');
+                                    setAuthSecondary('X-API-Key');
+                                  }
+                                }}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              >
+                                <option value="bearer">Bearer Token</option>
+                                <option value="basic">Basic Auth</option>
+                                <option value="apikey">API Key</option>
+                              </select>
+                            </label>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {authType === 'basic' ? 'Username' : authType === 'apikey' ? 'API Key Value' : 'Token'}
+                              <input
+                                value={authPrimary}
+                                onChange={(e) => setAuthPrimary(e.target.value)}
+                                placeholder={authType === 'basic' ? 'user' : '{{AUTH_TOKEN}}'}
+                                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                            </label>
+                            {authType !== 'bearer' ? (
+                              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                {authType === 'basic' ? 'Password' : 'Header Name'}
+                                <input
+                                  type={authType === 'basic' ? 'password' : 'text'}
+                                  value={authSecondary}
+                                  onChange={(e) => setAuthSecondary(e.target.value)}
+                                  placeholder={authType === 'basic' ? '••••••••' : 'X-API-Key'}
+                                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                                />
+                              </label>
+                            ) : (
+                              <div className="hidden sm:block" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={applyAuthHeader}
+                              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 whitespace-nowrap"
+                            >
+                              {lang === 'id' ? 'Sisipkan Header' : 'Apply Header'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {kvEditMode === 'kv' && validObj ? (
                         <div className="space-y-1.5">
                           {entries.map(([k, v], idx) => (

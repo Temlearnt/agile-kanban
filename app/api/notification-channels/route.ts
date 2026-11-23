@@ -11,7 +11,7 @@ const validProject = (value: unknown) =>
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-const CHANNEL_TYPES = new Set(['slack', 'discord', 'webhook', 'email']);
+const CHANNEL_TYPES = new Set(['slack', 'discord', 'telegram', 'webhook', 'email']);
 const ALLOWED_EVENTS = new Set([
   '*',
   'item.mention',
@@ -20,6 +20,8 @@ const ALLOWED_EVENTS = new Set([
   'automation.triggered',
   'signoff.recorded',
   'sla.overdue',
+  'ops.deploy',
+  'ops.incident',
 ]);
 
 function missingSchema(error: unknown) {
@@ -54,7 +56,14 @@ export async function GET(request: Request) {
         target_masked:
           ch.channel_type === 'email'
             ? String(ch.target)
-            : `${String(ch.target).slice(0, 38)}...`,
+            : ch.channel_type === 'telegram'
+              ? (() => {
+                  const parts = String(ch.target).split(':');
+                  return parts.length >= 3
+                    ? `bot:${parts[0]}:***:chat_${parts[2]}${parts[3] ? `:topic_${parts[3]}` : ''}`
+                    : 'telegram:***';
+                })()
+              : `${String(ch.target).slice(0, 38)}...`,
       })),
       canManage,
       emailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.FLOWBOARD_EMAIL_FROM),
@@ -116,6 +125,21 @@ export async function POST(request: Request) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
       return json({ error: 'Format alamat email tujuan tidak valid.' }, 400);
     }
+  } else if (channelType === 'telegram') {
+    const parts = target.split(':');
+    const botToken = parts.length >= 3 ? `${parts[0]}:${parts[1]}` : '';
+    const chatId = parts[2]?.trim() || '';
+    const topicId = parts[3]?.trim() || '';
+    if (
+      !/^\d{6,16}:[A-Za-z0-9_-]{20,}$/.test(botToken) ||
+      !/^-?\d{5,20}$/.test(chatId) ||
+      (topicId && !/^\d{1,12}$/.test(topicId))
+    ) {
+      return json(
+        { error: 'Format target Telegram harus: <bot_token>:<chat_id> (atau :<topic_id> untuk grup forum).' },
+        400
+      );
+    }
   } else {
     const check = await resolveAndValidatePublicUrl(target);
     if (!check.ok) {
@@ -140,6 +164,9 @@ export async function POST(request: Request) {
     return json({ channel }, 201);
   } catch (error) {
     if (missingSchema(error)) return json({ error: 'Memerlukan migrations/012_production_upgrade.sql.' }, 503);
+    if ((error as { code?: string })?.code === '23514') {
+      return json({ error: 'Tipe kanal Telegram memerlukan migrations/015_devops_mcp_chatops.sql.' }, 503);
+    }
     throw error;
   }
 }

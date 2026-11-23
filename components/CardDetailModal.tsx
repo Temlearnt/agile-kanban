@@ -80,6 +80,7 @@ interface CardDetailModalProps {
   onUploadAttachment?: (cardId: string, file: File) => Promise<void>;
   onDeleteAttachment?: (attachmentId: string) => Promise<void>;
   mentionCandidates?: string[];
+  initialTab?: 'detail' | 'comments' | 'history';
 }
 
 const emptyBugDraft: CardBugDraft = {
@@ -226,6 +227,7 @@ const COPY: Record<
       deleteAria: string;
       uploadErr: string;
       deleteErr: string;
+      pastedNotice: string;
     };
     copyBranch: string;
     copyEmbed: string;
@@ -373,8 +375,8 @@ const COPY: Record<
     },
     attachments: {
       title: 'Lampiran File & Spesifikasi',
-      subtitle: 'Unggah PDF, TXT, PNG, JPG, atau WEBP (maks. 3 MB).',
-      subtitleS3: 'Object Storage S3/R2 aktif: PDF, TXT, gambar, atau video MP4/WEBM (maks. 25 MB).',
+      subtitle: 'Unggah PDF, TXT, PNG, JPG, atau WEBP (maks. 3 MB) · tempel screenshot dengan Ctrl+V.',
+      subtitleS3: 'Object Storage S3/R2 aktif: PDF, TXT, gambar, atau video (maks. 25 MB) · tempel screenshot dengan Ctrl+V.',
       pickBtn: 'Unggah File',
       uploading: 'Mengunggah...',
       empty: 'Belum ada file lampiran pada kartu ini.',
@@ -382,6 +384,7 @@ const COPY: Record<
       deleteAria: 'Hapus lampiran',
       uploadErr: 'Gagal mengunggah lampiran.',
       deleteErr: 'Gagal menghapus lampiran.',
+      pastedNotice: 'Screenshot dari clipboard berhasil diunggah!',
     },
     copyBranch: 'Salin Branch Git',
     copyEmbed: 'Salin Embed Dokumen',
@@ -528,8 +531,8 @@ const COPY: Record<
     },
     attachments: {
       title: 'File Attachments & Specs',
-      subtitle: 'Upload PDF, TXT, PNG, JPG, or WEBP (max 3 MB).',
-      subtitleS3: 'S3/R2 Object Storage active: PDF, TXT, images, or MP4/WEBM video (max 25 MB).',
+      subtitle: 'Upload PDF, TXT, PNG, JPG, or WEBP (max 3 MB) · paste screenshot with Ctrl+V.',
+      subtitleS3: 'S3/R2 Object Storage active: PDF, TXT, images, or video (max 25 MB) · paste screenshot with Ctrl+V.',
       pickBtn: 'Upload File',
       uploading: 'Uploading...',
       empty: 'No attachments uploaded to this card yet.',
@@ -537,6 +540,7 @@ const COPY: Record<
       deleteAria: 'Delete attachment',
       uploadErr: 'Failed to upload attachment.',
       deleteErr: 'Failed to delete attachment.',
+      pastedNotice: 'Clipboard screenshot uploaded!',
     },
     copyBranch: 'Copy Git Branch',
     copyEmbed: 'Copy Doc Embed Tag',
@@ -641,6 +645,7 @@ function CardDetailModalContent({
   onUploadAttachment,
   onDeleteAttachment,
   mentionCandidates = [],
+  initialTab = 'detail',
 }: CardDetailModalProps) {
   const { lang } = useLanguage();
   const copy = COPY[lang];
@@ -648,7 +653,7 @@ function CardDetailModalContent({
 
   const [newChecklistText, setNewChecklistText] = useState('');
   const [newCommentText, setNewCommentText] = useState('');
-  const [activeTab, setActiveTab] = useState<'detail' | 'comments' | 'history'>('detail');
+  const [activeTab, setActiveTab] = useState<'detail' | 'comments' | 'history'>(initialTab);
   const [bugDraft, setBugDraft] = useState<CardBugDraft>(emptyBugDraft);
   const [bugImage, setBugImage] = useState<File | null>(null);
   const [bugSaving, setBugSaving] = useState(false);
@@ -675,6 +680,7 @@ function CardDetailModalContent({
   const [planningSaved, setPlanningSaved] = useState(false);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [pastedAttachmentNotice, setPastedAttachmentNotice] = useState('');
   const [copiedKey, setCopiedKey] = useState<'branch' | 'embed' | ''>('');
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -777,6 +783,35 @@ function CardDetailModalContent({
     }
   };
 
+  const handlePasteImage = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    if (!card || !canEdit || !onUploadAttachment || attachmentBusy) return;
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item && item.kind === 'file' && item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        event.preventDefault();
+        const ext = blob.type.includes('jpeg') ? 'jpg' : blob.type.includes('webp') ? 'webp' : 'png';
+        const file = new File([blob], `pasted-screenshot-${Date.now()}.${ext}`, { type: blob.type });
+        setAttachmentBusy(true);
+        setAttachmentError('');
+        setPastedAttachmentNotice('');
+        void onUploadAttachment(card.id, file)
+          .then(() => {
+            setPastedAttachmentNotice(copy.attachments.pastedNotice);
+            window.setTimeout(() => setPastedAttachmentNotice(''), 2500);
+          })
+          .catch((err: unknown) =>
+            setAttachmentError(err instanceof Error ? err.message : copy.attachments.uploadErr)
+          )
+          .finally(() => setAttachmentBusy(false));
+        break;
+      }
+    }
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -785,7 +820,7 @@ function CardDetailModalContent({
       description={`Epic: ${card.epic} · ${copy.currentColumn}: ${currentColumn?.name || card.columnId}`}
       maxWidth="xl"
     >
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6" onPaste={handlePasteImage}>
         {/* Navigation Tabs */}
         <div className="flex gap-1 border-b border-slate-200 pb-2 dark:border-slate-800">
           <button
@@ -1527,6 +1562,11 @@ function CardDetailModalContent({
                     {attachmentError}
                   </p>
                 )}
+                {pastedAttachmentNotice && (
+                  <p role="status" className="mb-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    {pastedAttachmentNotice}
+                  </p>
+                )}
                 <div className="space-y-2">
                   {attachments.map((att) => {
                     const isImage = att.mime_type.startsWith('image/');
@@ -1969,6 +2009,6 @@ function CardDetailModalContent({
 
 export function CardDetailModal(props: CardDetailModalProps) {
   const bugSignature = props.bugReports.map((bug) => `${bug.id}:${bug.updatedAt}:${bug.messages.length}`).join('|');
-  const resetKey = `${props.isOpen}:${props.card?.id || ''}:${bugSignature}`;
+  const resetKey = `${props.isOpen}:${props.card?.id || ''}:${props.initialTab || 'detail'}:${bugSignature}`;
   return <CardDetailModalContent key={resetKey} {...props} />;
 }

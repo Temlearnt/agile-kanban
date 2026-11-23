@@ -98,14 +98,64 @@ export async function dispatchOutboundNotification(input: {
       continue;
     }
 
+    if (type === 'telegram') {
+      const parts = target.split(':');
+      // Format: <bot_id>:<bot_secret>:<chat_id>[:<message_thread_id>]
+      if (parts.length >= 3) {
+        const botToken = `${parts[0]}:${parts[1]}`;
+        const chatId = parts[2].trim();
+        const threadId = parts[3]?.trim() ? Number(parts[3].trim()) : undefined;
+        if (/^\d{6,16}:[A-Za-z0-9_-]{20,}$/.test(botToken) && /^-?\d{5,20}$/.test(chatId)) {
+          const itemLink =
+            appUrl && typeof payload.itemKey === 'string' && payload.itemKey
+              ? `${appUrl}/board?project=${encodeURIComponent(input.projectKey)}&item=${encodeURIComponent(payload.itemKey)}`
+              : boardUrl;
+          const text = `<b>${escapeHtml(heading)}</b> · <code>${escapeHtml(input.projectKey)}</code>\n${escapeHtml(body)}`;
+          try {
+            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(5_000),
+              body: JSON.stringify({
+                chat_id: chatId,
+                ...(Number.isInteger(threadId) && threadId! > 0 ? { message_thread_id: threadId } : {}),
+                text,
+                parse_mode: 'HTML',
+                disable_web_page_preview: true,
+                ...(itemLink
+                  ? {
+                      reply_markup: {
+                        inline_keyboard: [[{ text: 'Buka di FlowBoard', url: itemLink }]],
+                      },
+                    }
+                  : {}),
+              }),
+            });
+            if (tgRes.ok) {
+              webhooksSent += 1;
+              await sql`UPDATE flowboard_notification_channels SET last_dispatched_at = now() WHERE id = ${String(ch.id)}`.catch(() => undefined);
+            }
+          } catch {
+            // Do not fail primary mutation if Telegram API times out
+          }
+        }
+      }
+      continue;
+    }
+
     // Slack, Discord, or Generic Webhook — always verify via SSRF guard before outbound POST
     const check = await resolveAndValidatePublicUrl(target);
     if (!check.ok || !check.url) continue;
 
+    const itemUrl =
+      appUrl && typeof payload.itemKey === 'string' && payload.itemKey
+        ? `${appUrl}/board?project=${encodeURIComponent(input.projectKey)}&item=${encodeURIComponent(payload.itemKey)}`
+        : boardUrl;
+
     let reqBody: Record<string, unknown>;
     if (type === 'slack') {
       reqBody = {
-        text: `*${heading}* — Proyek \`${input.projectKey}\`\n${body}${boardUrl ? `\n<${boardUrl}|Buka Board>` : ''}`,
+        text: `*${heading}* — Proyek \`${input.projectKey}\`\n${body}${itemUrl ? `\n<${itemUrl}|Buka di FlowBoard>` : ''}`,
       };
     } else if (type === 'discord') {
       reqBody = {
@@ -114,7 +164,7 @@ export async function dispatchOutboundNotification(input: {
           {
             title: heading,
             description: body,
-            url: boardUrl || undefined,
+            url: itemUrl || undefined,
             color: 6511609,
           },
         ],
@@ -126,7 +176,7 @@ export async function dispatchOutboundNotification(input: {
         heading,
         message: body,
         payload,
-        boardUrl: boardUrl || null,
+        boardUrl: itemUrl || null,
         timestamp: new Date().toISOString(),
       };
     }

@@ -54,6 +54,12 @@ import {
   Palette,
   ShieldAlert,
   Trash2,
+  Zap,
+  FileText,
+  GitPullRequest,
+  ChevronUp,
+  ChevronDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -72,7 +78,16 @@ const BOARD_COPY = {
     navTools: 'Workflow & desain',
     navImport: 'Impor CSV',
     navDocs: 'Dokumen & Git',
+    navMembers: 'Anggota Proyek',
     navSettings: 'Pengaturan',
+    switchProjectLabel: 'Ganti proyek aktif',
+    showKpis: 'Tampilkan Ringkasan',
+    hideKpis: 'Sembunyikan Ringkasan',
+    moreFilters: 'Filter',
+    prOpenLabel: 'PR Terbuka',
+    prMergedLabel: 'PR Merged',
+    cardAssignedToast: 'Kartu Ditugaskan ke Anda',
+    prioUpdatedToast: 'Prioritas Diperbarui',
     accountSync: 'Sinkronisasi akun',
     signOut: 'Keluar',
     openMenu: 'Buka navigasi',
@@ -162,15 +177,18 @@ const BOARD_COPY = {
     onlyBugsToggle: 'Ada Bug',
     resetFilters: 'Reset Filter',
     qaReviewCue: 'Siap dicek QA / Review',
-    techHint: 'Tekan ⌘K untuk perintah · ? untuk pintasan',
+    techHint: 'Tekan J/K pilih kartu · ? untuk semua pintasan',
     cmdGlobalHeader: 'Hasil pencarian lintas modul',
     cmdSearching: 'Mencari dokumen, test case, dan commit…',
     shortcutsTitle: 'Pintasan Keyboard Papan Kanban',
     shortcutsList: [
-      { key: 'Ctrl / ⌘ + K', desc: 'Buka Command Palette & Pencarian Global' },
-      { key: 'N', desc: 'Buat kartu Kanban baru' },
-      { key: 'F', desc: 'Fokus ke kotak pencarian papan' },
-      { key: '?', desc: 'Tampilkan / tutup daftar pintasan ini' },
+      { key: 'Ctrl / ⌘ + K', desc: 'Command Palette & Pencarian Global' },
+      { key: 'G → B / O / Q / D / T', desc: 'Pindah halaman (Board / Ops / QA / Docs / Tools)' },
+      { key: 'J / K atau ↓ / ↑', desc: 'Pilih kartu berikutnya / sebelumnya' },
+      { key: 'Enter / C', desc: 'Buka detail kartu / langsung ke Komentar' },
+      { key: 'S / I / X', desc: 'Geser kolom berikutnya / Tugaskan ke saya / Pilih massal' },
+      { key: '1 / 2 / 3', desc: 'Ubah prioritas Tinggi / Sedang / Rendah' },
+      { key: 'N / F / ?', desc: 'Kartu baru / Fokus pencarian / Daftar pintasan' },
       { key: 'Esc', desc: 'Tutup dialog atau panel aktif' },
     ],
     blockedByLabel: 'Terhalang:',
@@ -193,7 +211,16 @@ const BOARD_COPY = {
     navTools: 'Workflows & design',
     navImport: 'Import CSV',
     navDocs: 'Docs & Git',
+    navMembers: 'Project Members',
     navSettings: 'Settings',
+    switchProjectLabel: 'Switch active project',
+    showKpis: 'Show Summary',
+    hideKpis: 'Hide Summary',
+    moreFilters: 'Filters',
+    prOpenLabel: 'PR Open',
+    prMergedLabel: 'PR Merged',
+    cardAssignedToast: 'Card Assigned to You',
+    prioUpdatedToast: 'Priority Updated',
     accountSync: 'Account synced',
     signOut: 'Sign out',
     openMenu: 'Open navigation',
@@ -283,15 +310,18 @@ const BOARD_COPY = {
     onlyBugsToggle: 'Has Bugs',
     resetFilters: 'Reset Filters',
     qaReviewCue: 'Ready for QA / Review',
-    techHint: 'Press ⌘K for quick commands · ? for shortcuts',
+    techHint: 'Press J/K to focus card · ? for shortcuts',
     cmdGlobalHeader: 'Cross-module search results',
     cmdSearching: 'Searching docs, test cases, and commits…',
     shortcutsTitle: 'Kanban Board Keyboard Shortcuts',
     shortcutsList: [
       { key: 'Ctrl / ⌘ + K', desc: 'Open Command Palette & Global Search' },
-      { key: 'N', desc: 'Create a new Kanban card' },
-      { key: 'F', desc: 'Focus the board search bar' },
-      { key: '?', desc: 'Toggle this shortcuts guide' },
+      { key: 'G → B / O / Q / D / T', desc: 'Go to Board / Ops / QA / Docs / Tools' },
+      { key: 'J / K or ↓ / ↑', desc: 'Focus next / previous card on board' },
+      { key: 'Enter / C', desc: 'Open focused card / jump to Comments' },
+      { key: 'S / I / X', desc: 'Move to next column / Assign to me / Bulk select' },
+      { key: '1 / 2 / 3', desc: 'Set High / Medium / Low priority' },
+      { key: 'N / F / ?', desc: 'Create card / Focus search / Toggle guide' },
       { key: 'Esc', desc: 'Close active dialog or panel' },
     ],
     blockedByLabel: 'Blocked by:',
@@ -353,6 +383,26 @@ export default function BoardPage() {
   const [todayIso, setTodayIso] = useState('');
   const [liveReady, setLiveReady] = useState(false);
   const [currentUserId, setCurrentUserId] = useState('');
+  const [projectsList, setProjectsList] = useState<Array<{ project_key: string; name: string }>>([]);
+  const [gitEvents, setGitEvents] = useState<
+    Array<{
+      id: string;
+      item_id?: string | null;
+      item_key?: string | null;
+      branch_name?: string | null;
+      event_type?: string | null;
+      status?: string | null;
+      url?: string | null;
+      title?: string | null;
+      metadata?: Record<string, unknown> | null;
+    }>
+  >([]);
+  const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<'detail' | 'comments' | 'history'>('detail');
+  const [showKpiStrip, setShowKpiStrip] = useState(true);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [projectSwitchNonce, setProjectSwitchNonce] = useState(0);
+  const deepLinkOpenedRef = useRef('');
 
   const boardRef = useRef({ columns, cards, history, comments });
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -431,10 +481,13 @@ export default function BoardPage() {
       userIdRef.current = session.user.id;
       setCurrentUserId(session.user.id);
       setUserName(session.user.email?.split('@')[0] || 'Pengguna');
-      projectKeyRef.current = new URLSearchParams(window.location.search).get('project') || 'default';
+      const params = new URLSearchParams(window.location.search);
+      projectKeyRef.current = params.get('project') || 'default';
+      window.localStorage.setItem('flowboard.activeProject', projectKeyRef.current);
       setProjectKey(projectKeyRef.current);
+      const tokenStr = await neon.auth.getJWTToken(false);
       const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
-        headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
+        headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store',
       });
       if (cancelled) return;
       const result = await response.json();
@@ -465,10 +518,29 @@ export default function BoardPage() {
           loadBugReports(projectKeyRef.current),
           loadDesignLinks(projectKeyRef.current),
           loadNotifications(),
-          fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' }).then(async (response) => {
+          fetch('/api/projects', { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
+            .then(async (res) => {
+              if (res.ok) {
+                const body = await res.json();
+                setProjectsList(Array.isArray(body.projects) ? body.projects : []);
+              }
+            })
+            .catch(() => undefined),
+          fetch(`/api/git?project=${encodeURIComponent(projectKeyRef.current)}`, {
+            headers: { Authorization: `Bearer ${tokenStr}` },
+            cache: 'no-store',
+          })
+            .then(async (res) => {
+              if (res.ok) {
+                const body = await res.json();
+                setGitEvents(Array.isArray(body.events) ? body.events : []);
+              }
+            })
+            .catch(() => undefined),
+          fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
             if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
           }).catch(() => undefined),
-          fetch(`/api/project-members?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store' }).then(async (response) => {
+          fetch(`/api/project-members?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
             if (response.ok) {
               const body = await response.json();
               const members = Array.isArray(body.members) ? (body.members as Array<{ email?: string }>) : [];
@@ -491,7 +563,15 @@ export default function BoardPage() {
       setLoadingProgress(100); setIsAppLoading(false);
     });
     return () => { cancelled = true; };
-  }, [router, loadBugReports, loadDesignLinks, loadNotifications]);
+  }, [router, loadBugReports, loadDesignLinks, loadNotifications, projectSwitchNonce]);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem('flowboard.showKpiStrip');
+    if (saved === '0') {
+      const timer = window.setTimeout(() => setShowKpiStrip(false), 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isCommandPaletteOpen) return;
@@ -598,6 +678,32 @@ export default function BoardPage() {
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [targetColumnForNewCard, setTargetColumnForNewCard] = useState<string>('backlog');
 
+  const keyboardCtxRef = useRef<{
+    filteredCards: KanbanCard[];
+    columns: KanbanColumn[];
+    focusedCardId: string | null;
+    userRole: UserRole;
+    userName: string;
+    hasModalOpen: boolean;
+    onOpenCard: (card: KanbanCard, tab: 'detail' | 'comments') => void;
+    onMoveNext: (card: KanbanCard) => void;
+    onToggleSelect: (cardId: string) => void;
+    onAssignToMe: (cardId: string) => void;
+    onSetPriority: (cardId: string, priority: Priority) => void;
+  }>({
+    filteredCards: [],
+    columns: [],
+    focusedCardId: null,
+    userRole: 'viewer',
+    userName: '',
+    hasModalOpen: false,
+    onOpenCard: () => undefined,
+    onMoveNext: () => undefined,
+    onToggleSelect: () => undefined,
+    onAssignToMe: () => undefined,
+    onSetPriority: () => undefined,
+  });
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -618,22 +724,68 @@ export default function BoardPage() {
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
           target.isContentEditable);
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key.toLowerCase() === 'n' && userRole !== 'viewer') {
+      const ctx = keyboardCtxRef.current;
+      if (isTyping || event.metaKey || event.ctrlKey || event.altKey || ctx.hasModalOpen) return;
+
+      const key = event.key.toLowerCase();
+      if (key === 'n' && ctx.userRole !== 'viewer') {
         event.preventDefault();
         setTargetColumnForNewCard(boardRef.current.columns[0]?.id || 'backlog');
         setIsNewCardModalOpen(true);
-      } else if (event.key.toLowerCase() === 'f') {
+      } else if (key === 'f') {
         event.preventDefault();
         searchInputRef.current?.focus();
       } else if (event.key === '?') {
         event.preventDefault();
         setIsShortcutsModalOpen((open) => !open);
+      } else if (key === 'j' || event.key === 'ArrowDown') {
+        if (!ctx.filteredCards.length) return;
+        event.preventDefault();
+        const idx = ctx.filteredCards.findIndex((c) => c.id === ctx.focusedCardId);
+        const nextIdx = idx < 0 ? 0 : Math.min(ctx.filteredCards.length - 1, idx + 1);
+        const nextId = ctx.filteredCards[nextIdx]?.id || null;
+        setFocusedCardId(nextId);
+        if (nextId) document.getElementById(`board-card-${nextId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else if (key === 'k' || event.key === 'ArrowUp') {
+        if (!ctx.filteredCards.length) return;
+        event.preventDefault();
+        const idx = ctx.filteredCards.findIndex((c) => c.id === ctx.focusedCardId);
+        const prevIdx = idx <= 0 ? 0 : idx - 1;
+        const prevId = ctx.filteredCards[prevIdx]?.id || null;
+        setFocusedCardId(prevId);
+        if (prevId) document.getElementById(`board-card-${prevId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else if (event.key === 'Enter' && ctx.focusedCardId) {
+        const card = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
+        if (card) {
+          event.preventDefault();
+          ctx.onOpenCard(card, 'detail');
+        }
+      } else if (key === 'c' && ctx.focusedCardId) {
+        const card = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
+        if (card) {
+          event.preventDefault();
+          ctx.onOpenCard(card, 'comments');
+        }
+      } else if (key === 'x' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        event.preventDefault();
+        ctx.onToggleSelect(ctx.focusedCardId);
+      } else if (key === 's' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        const card = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
+        if (card) {
+          event.preventDefault();
+          ctx.onMoveNext(card);
+        }
+      } else if (key === 'i' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        event.preventDefault();
+        ctx.onAssignToMe(ctx.focusedCardId);
+      } else if ((key === '1' || key === '2' || key === '3') && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        event.preventDefault();
+        ctx.onSetPriority(ctx.focusedCardId, key === '1' ? 'high' : key === '2' ? 'medium' : 'low');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [userRole]);
+  }, []);
 
   // Toast System
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -757,6 +909,27 @@ export default function BoardPage() {
       // ignore transient errors
     }
   }, [authHeader]);
+
+  useEffect(() => {
+    if (isAppLoading || cards.length === 0) return;
+    const itemParam = new URLSearchParams(window.location.search).get('item')?.trim() || '';
+    if (!itemParam || deepLinkOpenedRef.current === itemParam) return;
+    const matchedCard = cards.find(
+      (c) =>
+        c.id === itemParam ||
+        c.id.toLowerCase() === itemParam.toLowerCase() ||
+        c.title.toLowerCase() === itemParam.toLowerCase()
+    );
+    if (!matchedCard) return;
+    deepLinkOpenedRef.current = itemParam;
+    const timer = window.setTimeout(() => {
+      setFocusedCardId(matchedCard.id);
+      setModalInitialTab('detail');
+      setActiveCardModal(matchedCard);
+      void loadAttachmentsForCard(matchedCard.id);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isAppLoading, cards, loadAttachmentsForCard]);
 
   const uploadAttachment = async (cardId: string, file: File) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -1440,29 +1613,113 @@ export default function BoardPage() {
     return Array.from(map.entries()).map(([key, list]) => ({ key, label: key, cards: list }));
   }, [filteredCards, swimlaneBy, t.prioHigh, t.prioMedium, t.prioLow]);
 
+  const prByCardId = useMemo(() => {
+    const map: Record<string, { state: 'open' | 'merged'; count: number; url?: string | null }> = {};
+    if (!gitEvents.length || !cards.length) return map;
+    for (const ev of gitEvents) {
+      const eventType = (ev.event_type || '').toLowerCase();
+      if (!eventType.includes('pull') && !eventType.includes('pr') && !eventType.includes('merge')) continue;
+      const isMerged =
+        (ev.status || '').toLowerCase() === 'merged' ||
+        eventType.includes('merged') ||
+        Boolean((ev.metadata as { merged?: unknown } | null)?.merged);
+      const matchedCard = cards.find((c) => {
+        if (ev.item_id && c.id === ev.item_id) return true;
+        if (ev.item_key && c.id === ev.item_key) return true;
+        if (ev.branch_name) {
+          const branchLow = ev.branch_name.toLowerCase();
+          if (branchLow.includes(c.id.toLowerCase())) return true;
+          const slug = (c.title || '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 24);
+          if (slug.length >= 6 && branchLow.includes(slug)) return true;
+        }
+        return false;
+      });
+      if (!matchedCard) continue;
+      const cur = map[matchedCard.id];
+      const nextState: 'open' | 'merged' = isMerged || cur?.state === 'merged' ? 'merged' : 'open';
+      map[matchedCard.id] = {
+        state: nextState,
+        count: (cur?.count || 0) + 1,
+        url: ev.url || cur?.url,
+      };
+    }
+    return map;
+  }, [gitEvents, cards]);
+
+  useEffect(() => {
+    keyboardCtxRef.current = {
+      filteredCards,
+      columns,
+      focusedCardId,
+      userRole,
+      userName,
+      hasModalOpen: Boolean(
+        activeCardModal || isNewCardModalOpen || isSettingsOpen || isCommandPaletteOpen || isShortcutsModalOpen
+      ),
+      onOpenCard: (card, tab) => {
+        setModalInitialTab(tab);
+        setActiveCardModal(card);
+        void loadAttachmentsForCard(card.id);
+      },
+      onMoveNext: (card) => {
+        const colIdx = columns.findIndex((c) => c.id === card.columnId);
+        if (colIdx >= 0 && colIdx < columns.length - 1) {
+          handleMoveCard(card.id, columns[colIdx + 1].id);
+        }
+      },
+      onToggleSelect: toggleCardSelection,
+      onAssignToMe: (cardId) => {
+        const initials = userName.slice(0, 2).toUpperCase() || 'ME';
+        saveCards(
+          cards.map((c) =>
+            c.id === cardId
+              ? { ...c, assignee: { name: userName, initials }, updatedAt: getNowIso() }
+              : c
+          )
+        );
+        addToast('success', t.cardAssignedToast, userName);
+      },
+      onSetPriority: (cardId, priority) => {
+        saveCards(
+          cards.map((c) => (c.id === cardId ? { ...c, priority, updatedAt: getNowIso() } : c))
+        );
+        addToast('success', t.prioUpdatedToast, priority);
+      },
+    };
+  });
+
   const renderBoardCard = (card: KanbanCard, column: KanbanColumn) => {
     const completedCount = card.checklist.filter((i) => i.completed).length;
     const totalChecklist = card.checklist.length;
     const isDraggable = userRole !== 'viewer';
     const isDragging = draggedCardId === card.id;
     const isSelected = selectedCardIds.includes(card.id);
+    const isFocused = focusedCardId === card.id;
     const cardDesignLinks = designLinks[card.id] || [];
     const hasChangesRequested = cardDesignLinks.some((d) => d.review_status === 'changes_requested');
     const hasApprovedDesign = cardDesignLinks.some((d) => d.review_status === 'approved');
     const openCardBugs = (bugReports[card.id] || []).filter((b) => b.status === 'open' || b.status === 'reopened').length;
+    const prBadge = prByCardId[card.id];
 
     return (
       <div
         key={card.id}
+        id={`board-card-${card.id}`}
         draggable={isDraggable}
         onDragStart={(e) => handleDragStart(e, card.id)}
         onClick={() => {
+          setFocusedCardId(card.id);
+          setModalInitialTab('detail');
           setActiveCardModal(card);
           void loadAttachmentsForCard(card.id);
         }}
         className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
-          isSelected
-            ? 'border-indigo-500 ring-2 ring-indigo-500/20'
+          isSelected || isFocused
+            ? 'border-indigo-500 ring-2 ring-indigo-500/25'
             : 'border-slate-200 dark:border-slate-800'
         } ${
           isDragging ? 'card-3d-dragging ring-2 ring-indigo-500' : ''
@@ -1506,10 +1763,27 @@ export default function BoardPage() {
         <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
           {card.title}
         </h3>
-        {bugReports[card.id]?.length ? (
-          <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-            <AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}
-          </span>
+        {(bugReports[card.id]?.length || prBadge) ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {bugReports[card.id]?.length ? (
+              <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}
+              </span>
+            ) : null}
+            {prBadge ? (
+              <span
+                className={`inline-flex w-fit items-center gap-1 font-mono text-[10px] font-semibold ${
+                  prBadge.state === 'merged'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-indigo-600 dark:text-indigo-400'
+                }`}
+              >
+                <GitPullRequest className="h-3 w-3" />
+                {prBadge.state === 'merged' ? t.prMergedLabel : t.prOpenLabel}
+                {prBadge.count > 1 ? ` (${prBadge.count})` : ''}
+              </span>
+            ) : null}
+          </div>
         ) : null}
         {roleLens === 'qa' && /review|qa|test/i.test(column.name) && (
           <p className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
@@ -1655,10 +1929,36 @@ export default function BoardPage() {
             <span className="text-[11px] font-medium text-slate-500 block mb-1">
               {t.activeProject}
             </span>
-            <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {projectName}
-            </p>
-            <p className="mt-1 font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-300">
+            {projectsList.length > 0 ? (
+              <select
+                aria-label={t.switchProjectLabel}
+                value={projectKey}
+                onChange={(e) => {
+                  const nextKey = e.target.value;
+                  window.localStorage.setItem('flowboard.activeProject', nextKey);
+                  window.history.replaceState({}, '', `/board?project=${encodeURIComponent(nextKey)}`);
+                  deepLinkOpenedRef.current = '';
+                  setFocusedCardId(null);
+                  setActiveCardModal(null);
+                  setSelectedCardIds([]);
+                  setIsAppLoading(true);
+                  setLoadingProgress(40);
+                  setProjectSwitchNonce((n) => n + 1);
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-display text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              >
+                {projectsList.map((p) => (
+                  <option key={p.project_key} value={p.project_key}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {projectName}
+              </p>
+            )}
+            <p className="mt-1.5 font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-300">
               {releaseRevision > 0
                 ? `v${releaseVersion} · ${t.releasePrefix} #${releaseRevision}`
                 : t.notDeployed}
@@ -1707,7 +2007,7 @@ export default function BoardPage() {
               href={`/project-tools?project=${encodeURIComponent(projectKey)}`}
               className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              <Settings className="w-4 h-4 text-slate-400" />
+              <Zap className="w-4 h-4 text-slate-400" />
               <span>{t.navTools}</span>
             </Link>
 
@@ -1723,9 +2023,19 @@ export default function BoardPage() {
               href={`/project-content?project=${encodeURIComponent(projectKey)}`}
               className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              <Search className="w-4 h-4 text-slate-400" />
+              <FileText className="w-4 h-4 text-slate-400" />
               <span>{t.navDocs}</span>
             </Link>
+
+            {(userRole === 'admin' || userRole === 'superadmin') && (
+              <Link
+                href={`/project-members?project=${encodeURIComponent(projectKey)}`}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <UsersRound className="w-4 h-4 text-slate-400" />
+                <span>{t.navMembers}</span>
+              </Link>
+            )}
 
             {userRole !== 'viewer' && (
               <button
@@ -1936,6 +2246,21 @@ export default function BoardPage() {
               ))}
             </select>
 
+            {/* Responsive Filter Toggle (< 1280px) */}
+            <button
+              type="button"
+              onClick={() => setShowMobileFilters((v) => !v)}
+              aria-expanded={showMobileFilters}
+              className={`xl:hidden inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                showMobileFilters || selectedEpic !== 'all' || selectedAssignee !== 'all'
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.moreFilters}</span>
+            </button>
+
             {(userRole === 'admin' || userRole === 'superadmin') && <Link
               href={`/project-members?project=${encodeURIComponent(projectKey)}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
@@ -1957,17 +2282,66 @@ export default function BoardPage() {
           </div>
         </header>
 
-        <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-3 shrink-0">
-          {[
-            { label: t.kpiTotal, value: cards.length, Icon: Layers },
-            { label: t.kpiDoing, value: inProgressCount, Icon: CircleDashed },
-            { label: t.kpiDone, value: doneCount, Icon: CircleCheck },
-            { label: t.kpiProgress, value: `${progressPercent}%`, Icon: BarChart3 },
-          ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><Icon className="h-4 w-4" /></span>
-            <div className="min-w-0"><p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 truncate text-xs text-slate-500">{label}</p></div>
-          </div>)}
-        </section>
+        {showMobileFilters && (
+          <div className="xl:hidden flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/90 shrink-0">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="md:hidden min-w-[160px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <select
+              value={selectedPriority}
+              onChange={(e) => setSelectedPriority(e.target.value)}
+              className="sm:hidden rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="all">{t.allPriorities}</option>
+              <option value="high">{t.prioHigh}</option>
+              <option value="medium">{t.prioMedium}</option>
+              <option value="low">{t.prioLow}</option>
+            </select>
+            <select
+              value={selectedEpic}
+              onChange={(e) => setSelectedEpic(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="all">{t.allEpics}</option>
+              {epics.map((epic) => (
+                <option key={epic} value={epic}>
+                  {epic}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t.allAssignees}
+              value={selectedAssignee}
+              onChange={(e) => setSelectedAssignee(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <option value="all">{t.allAssignees}</option>
+              {assignees.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {showKpiStrip && (
+          <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-3 shrink-0">
+            {[
+              { label: t.kpiTotal, value: cards.length, Icon: Layers },
+              { label: t.kpiDoing, value: inProgressCount, Icon: CircleDashed },
+              { label: t.kpiDone, value: doneCount, Icon: CircleCheck },
+              { label: t.kpiProgress, value: `${progressPercent}%`, Icon: BarChart3 },
+            ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><Icon className="h-4 w-4" /></span>
+              <div className="min-w-0"><p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 truncate text-xs text-slate-500">{label}</p></div>
+            </div>)}
+          </section>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 sm:px-6 shrink-0 dark:border-slate-800">
           <div className="flex items-center gap-5 text-xs">
@@ -2029,6 +2403,20 @@ export default function BoardPage() {
                 {t.resetFilters}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showKpiStrip;
+                setShowKpiStrip(next);
+                window.localStorage.setItem('flowboard.showKpiStrip', next ? '1' : '0');
+              }}
+              title={showKpiStrip ? t.hideKpis : t.showKpis}
+              aria-label={showKpiStrip ? t.hideKpis : t.showKpis}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+            >
+              {showKpiStrip ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">KPI</span>
+            </button>
             <span className="hidden 2xl:inline text-xs text-slate-400">{roleLens === 'tech' ? t.techHint : syncMessage || t.savedHint}</span>
           </div>
         </div>
@@ -2396,7 +2784,11 @@ export default function BoardPage() {
         card={activeCardModal}
         columns={columns}
         isOpen={Boolean(activeCardModal)}
-        onClose={() => setActiveCardModal(null)}
+        initialTab={modalInitialTab}
+        onClose={() => {
+          setActiveCardModal(null);
+          setModalInitialTab('detail');
+        }}
         userRole={userRole}
         userName={userName}
         onToggleChecklistItem={handleToggleChecklist}

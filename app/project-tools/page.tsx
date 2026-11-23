@@ -89,7 +89,7 @@ type AutomationRule = {
 type NotificationChannelRow = {
   id: string;
   name: string;
-  channel_type: 'slack' | 'discord' | 'webhook' | 'email';
+  channel_type: 'slack' | 'discord' | 'telegram' | 'webhook' | 'email';
   target: string;
   event_filter: string;
   enabled: boolean;
@@ -259,20 +259,23 @@ const COPY = {
       bug_critical_created: 'Bug Severity Kritis Dilaporkan',
       test_run_failed: 'QA Test Run Gagal',
       sla_overdue_check: 'Pengecekan Kartu Lewat SLA',
+      deploy_succeeded: 'Deploy / Rilis Berhasil (DevOps)',
+      deploy_failed: 'Deploy Gagal (DevOps Alert)',
+      incident_opened: 'Insiden Operasional Dibuka',
     },
     actions: {
       move_column: 'Pindahkan kartu ke kolom target',
       notify_team: 'Kirim notifikasi ke anggota proyek',
       flag_priority_high: 'Naikkan prioritas kartu ke Tinggi',
     },
-    tabNotifications: 'Notifikasi & Webhook',
-    notifTitle: 'Integrasi Notifikasi Eksternal (Slack, Discord, Webhook, Email)',
-    notifDesc: 'Kirim peringatan real-time saat bug kritis, PR merge, QA gagal, atau kartu melewati tenggat SLA.',
+    tabNotifications: 'Notifikasi & ChatOps',
+    notifTitle: 'Integrasi Notifikasi & ChatOps (Slack, Discord, Telegram, Webhook, Email)',
+    notifDesc: 'Kirim peringatan real-time ke Telegram/Discord/Slack saat bug kritis, PR merge, deploy, QA gagal, atau kartu lewat SLA.',
     notifName: 'Nama saluran',
-    notifNamePh: 'mis. Channel #qa-alerts Slack',
+    notifNamePh: 'mis. Grup DevOps Telegram / #qa-alerts Discord',
     notifType: 'Jenis saluran',
-    notifTarget: 'Webhook URL / Email tujuan',
-    notifTargetPh: 'https://hooks.slack.com/services/... atau qa@perusahaan.com',
+    notifTarget: 'Target (Webhook URL / BotToken:ChatID / Email)',
+    notifTargetPh: 'https://hooks.slack.com/... atau <bot_token>:<chat_id>',
     notifFilter: 'Filter event',
     notifSave: 'Tambah Saluran Notifikasi',
     notifList: 'Saluran Notifikasi Terdaftar',
@@ -434,20 +437,23 @@ const COPY = {
       bug_critical_created: 'Critical Bug Reported',
       test_run_failed: 'QA Test Run Failed',
       sla_overdue_check: 'SLA Overdue Card Scan',
+      deploy_succeeded: 'Deployment Succeeded (DevOps)',
+      deploy_failed: 'Deployment Failed (DevOps Alert)',
+      incident_opened: 'Operational Incident Opened',
     },
     actions: {
       move_column: 'Move matched card to column',
       notify_team: 'Notify project members',
       flag_priority_high: 'Escalate card priority to High',
     },
-    tabNotifications: 'Notifications & Webhooks',
-    notifTitle: 'Outbound Notifications (Slack, Discord, Webhook, Email)',
-    notifDesc: 'Deliver real-time alerts for critical bugs, merged PRs, failed QA runs, and overdue SLA cards.',
+    tabNotifications: 'Notifications & ChatOps',
+    notifTitle: 'Outbound Notifications & ChatOps (Slack, Discord, Telegram, Webhook, Email)',
+    notifDesc: 'Deliver real-time alerts to Telegram/Discord/Slack on critical bugs, merged PRs, deploys, failed QA runs, and overdue SLA cards.',
     notifName: 'Channel name',
-    notifNamePh: 'e.g. #qa-alerts Slack Channel',
+    notifNamePh: 'e.g. DevOps Telegram Group / #qa-alerts Discord',
     notifType: 'Channel provider',
-    notifTarget: 'Webhook URL or Email address',
-    notifTargetPh: 'https://hooks.slack.com/services/... or qa@company.com',
+    notifTarget: 'Target (Webhook URL / BotToken:ChatID / Email)',
+    notifTargetPh: 'https://hooks.slack.com/... or <bot_token>:<chat_id>',
     notifFilter: 'Event filter',
     notifSave: 'Add Notification Channel',
     notifList: 'Configured Notification Channels',
@@ -569,7 +575,7 @@ export default function ProjectToolsPage() {
   const [channels, setChannels] = useState<NotificationChannelRow[]>([]);
   const [canManageChannels, setCanManageChannels] = useState(false);
   const [channelName, setChannelName] = useState('');
-  const [channelType, setChannelType] = useState<'slack' | 'discord' | 'webhook' | 'email'>('slack');
+  const [channelType, setChannelType] = useState<'slack' | 'discord' | 'telegram' | 'webhook' | 'email'>('slack');
   const [channelTarget, setChannelTarget] = useState('');
   const [channelEventFilter, setChannelEventFilter] = useState('all');
 
@@ -663,9 +669,15 @@ export default function ProjectToolsPage() {
   );
 
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('project') || '';
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get('project') || '';
+    const tabParam = params.get('tab') as ToolTab | null;
+    const validTabs: ToolTab[] = ['workflows', 'automations', 'notifications', 'filters', 'tokens', 'annotations'];
     const timer = window.setTimeout(() => {
       setProject(key);
+      if (tabParam && validTabs.includes(tabParam)) {
+        setActiveTab(tabParam);
+      }
       if (!isNeonConfigured) {
         setLoading(false);
         setError(t.errNeon);
@@ -683,6 +695,17 @@ export default function ProjectToolsPage() {
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh, t.errNeon]);
+
+  const changeTab = (next: ToolTab) => {
+    setActiveTab(next);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', next);
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore history errors
+    }
+  };
 
   const { peers: livePeers, connected: liveConnected } = useProjectLive({
     projectKey: project,
@@ -1185,7 +1208,7 @@ export default function ProjectToolsPage() {
             <button
               key={id}
               type="button"
-              onClick={() => setActiveTab(id)}
+              onClick={() => changeTab(id)}
               aria-current={activeTab === id ? 'page' : undefined}
               className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
                 activeTab === id
@@ -2063,11 +2086,12 @@ export default function ProjectToolsPage() {
                         <select
                           disabled={!canManageChannels}
                           value={channelType}
-                          onChange={(e) => setChannelType(e.target.value as 'slack' | 'discord' | 'webhook' | 'email')}
+                          onChange={(e) => setChannelType(e.target.value as 'slack' | 'discord' | 'telegram' | 'webhook' | 'email')}
                           className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         >
                           <option value="slack">Slack Incoming Webhook</option>
                           <option value="discord">Discord Webhook</option>
+                          <option value="telegram">Telegram Bot (token:chat_id)</option>
                           <option value="webhook">Custom JSON Webhook</option>
                           <option value="email">Email (Resend)</option>
                         </select>
@@ -2085,6 +2109,8 @@ export default function ProjectToolsPage() {
                           <option value="qa">QA & Test Runs</option>
                           <option value="git">Git PR & Commits</option>
                           <option value="sla">SLA Overdue</option>
+                          <option value="ops.deploy">DevOps Deploy & Release</option>
+                          <option value="ops.incident">Operational Incidents</option>
                         </select>
                       </label>
                     </div>
@@ -2095,12 +2121,41 @@ export default function ProjectToolsPage() {
                         disabled={!canManageChannels}
                         value={channelTarget}
                         onChange={(e) => setChannelTarget(e.target.value)}
-                        placeholder={t.notifTargetPh}
+                        placeholder={
+                          channelType === 'telegram'
+                            ? '123456:ABC-DEF...:-1001234567890'
+                            : channelType === 'discord'
+                              ? 'https://discord.com/api/webhooks/...'
+                              : channelType === 'email'
+                                ? 'qa@perusahaan.com'
+                                : t.notifTargetPh
+                        }
                         className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs font-normal outline-none focus:border-indigo-500 disabled:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </label>
+                    {channelType === 'telegram' && (
+                      <p className="rounded-lg border border-indigo-200/80 bg-indigo-50/50 px-3 py-2 text-[11px] text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
+                        {lang === 'id'
+                          ? 'Format Telegram: <bot_token>:<chat_id> (atau :<topic_id> untuk forum supergroup). Token otomatis disamarkan di daftar.'
+                          : 'Telegram format: <bot_token>:<chat_id> (optional :<topic_id>). Bot tokens are masked in UI responses.'}
+                      </p>
+                    )}
                     {canManageChannels && button(t.notifSave)}
                   </form>
+
+                  <div className="mt-5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+                    <p className="font-semibold text-slate-800 dark:text-slate-100">
+                      {lang === 'id' ? 'Two-Way ChatOps Bot (Telegram & Discord)' : 'Two-Way ChatOps Bot (Telegram & Discord)'}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                      {lang === 'id'
+                        ? 'Hubungkan Telegram/Discord bot webhook ke endpoint berikut agar developer dapat mengetik /list, /task, /status, /comment, atau /incident langsung dari chat:'
+                        : 'Point Telegram/Discord webhooks here so engineers can run /list, /task, /status, /comment, or /incident directly from chat:'}
+                    </p>
+                    <code className="mt-2 block overflow-x-auto rounded-lg bg-slate-900 px-3 py-2 font-mono text-[11px] text-indigo-200">
+                      POST /api/chatops/webhook?project={project || 'PROJECT'} (Header: X-FlowBoard-ChatOps-Secret)
+                    </code>
+                  </div>
                 </section>
 
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
@@ -2587,11 +2642,25 @@ export default function ProjectToolsPage() {
                       </form>
                     )}
 
-                    {/* Interactive Frame / Mockup Canvas */}
+                    {/* Interactive Frame / Mockup Canvas (supports Ctrl+V screenshot paste) */}
                     <div
                       role="button"
                       tabIndex={0}
                       aria-label={t.canvasLabel}
+                      onPaste={(e) => {
+                        const items = Array.from(e.clipboardData?.items || []);
+                        const imgItem = items.find((it) => it.type.startsWith('image/'));
+                        const file = imgItem?.getAsFile();
+                        if (!file) return;
+                        e.preventDefault();
+                        if (showNewDesignLinkForm) {
+                          handleFrameFileUpload(file);
+                        } else if (selectedLinkObj?.id) {
+                          void attachFrameToSelectedLink(String(selectedLinkObj.id), file);
+                        } else {
+                          setError(lang === 'id' ? 'Pilih atau buat Design Link terlebih dahulu untuk menempel screenshot.' : 'Select or create a Design Link first before pasting a screenshot.');
+                        }
+                      }}
                       onClick={(e) => {
                         const rect = e.currentTarget.getBoundingClientRect();
                         const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -2599,7 +2668,7 @@ export default function ProjectToolsPage() {
                         setAnnotationX(nx.toFixed(2));
                         setAnnotationY(ny.toFixed(2));
                       }}
-                      className="relative mt-4 flex h-72 w-full cursor-crosshair items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] dark:border-slate-700 dark:bg-slate-900"
+                      className="relative mt-4 flex h-72 w-full cursor-crosshair items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-[#F8F9FB] outline-none focus:ring-2 focus:ring-indigo-400 dark:border-slate-700 dark:bg-slate-900"
                     >
                       {activeImageSrc ? (
                         // eslint-disable-next-line @next/next/no-img-element

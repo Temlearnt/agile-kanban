@@ -1,19 +1,16 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
   Loader2,
   MailPlus,
   Shield,
   Trash2,
   UsersRound,
 } from 'lucide-react';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { FlowBoardIcon } from '../../components/Logo';
 import { Modal } from '../../components/Modal';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
@@ -370,47 +367,36 @@ export default function ProjectMembersPage() {
         : t.accessMember;
 
   return (
-    <main className="min-h-screen bg-[#F8F9FB] text-slate-900">
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-5 backdrop-blur-xs sm:px-8">
-        <Link href="/dashboard" className="flex items-center gap-2.5">
-          <FlowBoardIcon size={28} />
-          <span className="font-display text-base font-semibold tracking-tight text-slate-900">
-            flowboard
-          </span>
-        </Link>
-        <div className="flex items-center gap-3">
-          <LanguageToggle lang={lang} onChange={setLang} />
-          <Link
-            href={`/board?project=${encodeURIComponent(projectKey)}`}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{t.backBoard}</span>
-          </Link>
-        </div>
-      </header>
+    <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
+      <WorkspaceTopBar
+        activeSection="members"
+        project={projectKey}
+        projectName={projectName}
+        lang={lang}
+        onChangeLang={setLang}
+      />
 
       <section className="mx-auto max-w-4xl px-5 py-8 sm:px-8">
         <div className="flex items-center gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-indigo-600">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-indigo-600 dark:border-slate-800 dark:bg-[#111827] dark:text-indigo-400">
             <UsersRound className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {projectName}
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">{t.pageSubtitle}</p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{t.pageSubtitle}</p>
           </div>
         </div>
 
         <form
           onSubmit={invite}
-          className="mt-7 rounded-xl border border-slate-200 bg-white p-6"
+          className="mt-7 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]"
         >
-          <h2 className="font-display text-sm font-semibold text-slate-900">
+          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
             {t.inviteTitle}
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+          <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {t.inviteDesc}
           </p>
 
@@ -421,7 +407,7 @@ export default function ProjectMembersPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder={t.emailPlaceholder}
-              className="min-h-[42px] min-w-0 rounded-lg border border-slate-200 px-3.5 py-2 text-sm outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100"
+              className="min-h-[42px] min-w-0 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 outline-none transition focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:focus:ring-indigo-900/40"
             />
             <select
               value={accessLevel}
@@ -430,7 +416,7 @@ export default function ProjectMembersPage() {
                 setAccessLevel(value);
                 setRole(value === 'stakeholder' ? 'viewer' : 'developer');
               }}
-              className="min-h-[42px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-500"
+              className="min-h-[42px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             >
               <option value="manager">{t.accessManager}</option>
               <option value="member">{t.accessMember}</option>
@@ -450,15 +436,15 @@ export default function ProjectMembersPage() {
             </button>
           </div>
 
-          <fieldset className="mt-5 border-t border-slate-100 pt-4">
-            <legend className="text-xs font-semibold text-slate-700">
+          <fieldset className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <legend className="text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t.functionalRolesLabel}
             </legend>
             <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2.5">
               {functionalRoleOptions.map(([value, label]) => (
                 <label
                   key={value}
-                  className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600"
+                  className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300"
                 >
                   <input
                     type="checkbox"
@@ -470,7 +456,7 @@ export default function ProjectMembersPage() {
                           : current.filter((item) => item !== value)
                       )
                     }
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800"
                   />
                   <span>{label}</span>
                 </label>
@@ -497,23 +483,23 @@ export default function ProjectMembersPage() {
         </form>
 
         {invitations.length > 0 && (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-6 py-4">
-              <h2 className="font-display text-sm font-semibold text-slate-900">
+          <div className="mt-6 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827]">
+            <div className="border-b border-slate-100 px-6 py-4 dark:border-slate-800">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                 {t.pendingTitle}
               </h2>
             </div>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {invitations.map((invitation) => (
                 <li
                   key={invitation.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-slate-900">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                       {invitation.email}
                     </p>
-                    <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+                    <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
                       {accessLabel(invitation.access_level)} · {t.expiresPrefix}{' '}
                       {new Date(invitation.expires_at).toLocaleDateString(locale)}
                     </p>
@@ -523,14 +509,14 @@ export default function ProjectMembersPage() {
                       type="button"
                       disabled={saving}
                       onClick={() => void resendInvitation(invitation)}
-                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 disabled:opacity-50"
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 disabled:opacity-50 dark:text-indigo-400 dark:hover:bg-indigo-950/60"
                     >
                       {t.resend}
                     </button>
                     <button
                       type="button"
                       onClick={() => void revokeInvitation(invitation)}
-                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50"
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/50"
                     >
                       {t.revoke}
                     </button>
@@ -541,17 +527,17 @@ export default function ProjectMembersPage() {
           </div>
         )}
 
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+        <div className="mt-6 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 dark:border-slate-800">
             <div>
-              <h2 className="font-display text-sm font-semibold text-slate-900">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                 {t.membersTitle}
               </h2>
-              <p className="mt-0.5 text-xs tabular-nums text-slate-500">
+              <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
                 {t.membersCount(members.length)}
               </p>
             </div>
-            <Shield className="h-4 w-4 text-indigo-600" />
+            <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           </div>
 
           {loading ? (
@@ -559,17 +545,17 @@ export default function ProjectMembersPage() {
               <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
             </div>
           ) : members.length ? (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
               {members.map((member) => (
                 <li
                   key={member.user_id}
                   className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900">
+                    <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
                       {member.email}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                       {accessLabel(member.access_level)}
                       {member.functional_roles?.length
                         ? ` · ${member.functional_roles
@@ -587,7 +573,7 @@ export default function ProjectMembersPage() {
                       <button
                         type="button"
                         onClick={() => setPendingTransferMember(member)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50"
+                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 dark:border-slate-700 dark:text-indigo-400 dark:hover:bg-indigo-950/60"
                       >
                         {t.makeOwner}
                       </button>
@@ -597,7 +583,7 @@ export default function ProjectMembersPage() {
                       onClick={() => void remove(member)}
                       aria-label={`${t.removeTitle} ${member.email}`}
                       title={t.removeTitle}
-                      className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -606,13 +592,13 @@ export default function ProjectMembersPage() {
               ))}
             </ul>
           ) : (
-            <p className="px-6 py-10 text-center text-xs text-slate-500">
+            <p className="px-6 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
               {t.noMembers}
             </p>
           )}
         </div>
 
-        <p className="mt-4 text-xs leading-relaxed text-slate-500">{t.footerNote}</p>
+        <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.footerNote}</p>
       </section>
 
       <Modal
@@ -625,17 +611,17 @@ export default function ProjectMembersPage() {
         maxWidth="sm"
       >
         <div className="space-y-5">
-          <p className="text-sm leading-relaxed text-slate-600">
+          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             {pendingTransferMember
               ? t.transferConfirmBody(pendingTransferMember.email)
               : ''}
           </p>
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
             <button
               type="button"
               disabled={saving}
               onClick={() => setPendingTransferMember(null)}
-              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               {t.cancel}
             </button>

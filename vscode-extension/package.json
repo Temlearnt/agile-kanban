@@ -1,8 +1,8 @@
 {
   "name": "flowboard-vscode",
   "displayName": "FlowBoard",
-  "description": "Lihat backlog lokal FlowBoard dan gunakan CLI dari VS Code.",
-  "version": "0.1.0",
+  "description": "Lihat tugas aktif, pindah status langsung, buat branch Git, dan integrasi AI MCP FlowBoard dari VS Code.",
+  "version": "0.2.0",
   "publisher": "flowboard",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -11,12 +11,21 @@
   "contributes": {
     "commands": [
       { "command": "flowboard.refreshTasks", "title": "FlowBoard: Muat Ulang Tugas" },
+      { "command": "flowboard.moveStatus", "title": "FlowBoard: Pindah Status Kartu" },
       { "command": "flowboard.context", "title": "FlowBoard: Buka Konteks Item" },
       { "command": "flowboard.branch", "title": "FlowBoard: Buat Branch dari Item" },
+      { "command": "flowboard.copyMcpConfig", "title": "FlowBoard: Salin Konfigurasi MCP (AI Agent)" },
       { "command": "flowboard.pull", "title": "FlowBoard: Pull Konteks" },
       { "command": "flowboard.push", "title": "FlowBoard: Push Perubahan" }
     ],
     "views": { "explorer": [{ "id": "flowboard.tasks", "name": "FlowBoard: Tugas Saya" }] },
-    "configuration": { "title": "FlowBoard", "properties": { "flowboard.cliPath": { "type": "string", "default": "flowboard", "description": "Path ke FlowBoard CLI." } } }
+    "configuration": {
+      "title": "FlowBoard",
+      "properties": {
+        "flowboard.cliPath": { "type": "string", "default": "flowboard", "description": "Path ke FlowBoard CLI." },
+        "flowboard.siteUrl": { "type": "string", "default": "", "description": "URL server FlowBoard (opsional, mengoverride .flowboard config)." },
+        "flowboard.token": { "type": "string", "default": "", "description": "Personal Access Token (fb_pat_...) opsional untuk mode langsung tanpa CLI." }
+      }
+    }
   }
 }

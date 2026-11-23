@@ -8,6 +8,9 @@ export type AutomationTrigger =
   | 'commit_push'
   | 'bug_critical_created'
   | 'test_run_failed'
+  | 'deploy_succeeded'
+  | 'deploy_failed'
+  | 'incident_opened'
   | 'sla_overdue_check';
 
 export async function runProjectAutomations(input: {

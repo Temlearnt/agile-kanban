@@ -424,6 +424,22 @@ export default function ProjectContentPage() {
     [token]
   );
 
+  const initialDocParamRef = useRef<string>('');
+  const selectDocumentRef = useRef<((doc: DocumentRow) => void) | null>(null);
+  const selectDiagramRef = useRef<((diag: DiagramRow) => void) | null>(null);
+
+  const syncUrlParams = useCallback((nextTab: 'document' | 'diagram' | 'git', docId?: string) => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', nextTab);
+      if (docId) url.searchParams.set('doc', docId);
+      else url.searchParams.delete('doc');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore history errors
+    }
+  }, []);
+
   const load = useCallback(
     async (key: string) => {
       if (!isNeonConfigured) {
@@ -448,6 +464,21 @@ export default function ProjectContentPage() {
         setProjectName(result.project.name);
         setDocuments(result.documents);
         setDiagrams(result.diagrams);
+        if (initialDocParamRef.current) {
+          const targetId = initialDocParamRef.current;
+          initialDocParamRef.current = '';
+          const matchedDoc = Array.isArray(result.documents)
+            ? (result.documents as DocumentRow[]).find((d) => d.id === targetId)
+            : undefined;
+          const matchedDiag = Array.isArray(result.diagrams)
+            ? (result.diagrams as DiagramRow[]).find((d) => d.id === targetId)
+            : undefined;
+          if (matchedDoc && selectDocumentRef.current) {
+            selectDocumentRef.current(matchedDoc);
+          } else if (matchedDiag && selectDiagramRef.current) {
+            selectDiagramRef.current(matchedDiag);
+          }
+        }
         if (boardResponse && boardResponse.ok) {
           const boardJson = await boardResponse.json();
           const cols = Array.isArray(boardJson.project?.data?.columns) ? boardJson.project.data.columns : [];
@@ -475,9 +506,16 @@ export default function ProjectContentPage() {
   );
 
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('project') || '';
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get('project') || '';
+    const tabParam = params.get('tab');
+    const docParam = params.get('doc') || '';
+    initialDocParamRef.current = docParam;
     const projectTimer = window.setTimeout(() => {
       setProject(key);
+      if (tabParam === 'document' || tabParam === 'diagram' || tabParam === 'git') {
+        setActiveTab(tabParam);
+      }
       if (!key) {
         setError(t.errMissingKey);
         setLoading(false);
@@ -546,6 +584,7 @@ export default function ProjectContentPage() {
     const docContent = document.content || '';
     setActiveTab('document');
     setSelectedId(document.id);
+    syncUrlParams('document', document.id);
     setTitle(document.title);
     setDocType(document.type);
     setStatus(document.status);
@@ -588,6 +627,7 @@ export default function ProjectContentPage() {
   const selectDiagram = (diagram: DiagramRow) => {
     setActiveTab('diagram');
     setSelectedId(diagram.id);
+    syncUrlParams('diagram', diagram.id);
     setTitle(diagram.title);
     setDiagramKind(diagram.kind);
     setVersion(Number(diagram.version));
@@ -606,6 +646,11 @@ export default function ProjectContentPage() {
     setNotice('');
     setError('');
   };
+
+  useEffect(() => {
+    selectDocumentRef.current = selectDocument;
+    selectDiagramRef.current = selectDiagram;
+  });
 
   const diffRows = useMemo(() => {
     const target = versions.find((v) => v.version === compareVersion);
@@ -919,6 +964,7 @@ export default function ProjectContentPage() {
               setTitle('');
               setContent('');
               setStatus('draft');
+              syncUrlParams('document');
             }}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'document'
@@ -937,6 +983,7 @@ export default function ProjectContentPage() {
               setTitle('');
               setDiagramKind('mermaid');
               setSource(DEFAULT_RAPTOR_MERMAID);
+              syncUrlParams('diagram');
             }}
             className={`min-h-[36px] rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'diagram'
@@ -952,6 +999,7 @@ export default function ProjectContentPage() {
               setActiveTab('git');
               setError('');
               setNotice('');
+              syncUrlParams('git');
             }}
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
               activeTab === 'git'

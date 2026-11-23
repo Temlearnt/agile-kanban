@@ -105,8 +105,8 @@ export async function GET(request: Request) {
           title: String(item.title),
           subtitle: `${String(item.type)} · ${String(item.status)}`,
           href: isTc
-            ? `/operations?project=${encodeURIComponent(pk)}`
-            : `/board?project=${encodeURIComponent(pk)}`,
+            ? `/operations?project=${encodeURIComponent(pk)}&tab=qa`
+            : `/board?project=${encodeURIComponent(pk)}&item=${encodeURIComponent(String(item.item_key || item.legacy_card_id || item.id))}`,
         });
       }
 
@@ -121,7 +121,7 @@ export async function GET(request: Request) {
           projectName: pname,
           title: String(doc.title),
           subtitle: `${String(doc.type).toUpperCase()} · ${String(doc.status)}`,
-          href: `/project-content?project=${encodeURIComponent(pk)}`,
+          href: `/project-content?project=${encodeURIComponent(pk)}&tab=document&doc=${encodeURIComponent(String(doc.id))}`,
         });
       }
 
@@ -136,7 +136,7 @@ export async function GET(request: Request) {
           projectName: pname,
           title: String(diag.title),
           subtitle: `Diagram (${String(diag.kind)})`,
-          href: `/project-content?project=${encodeURIComponent(pk)}`,
+          href: `/project-content?project=${encodeURIComponent(pk)}&tab=diagram&doc=${encodeURIComponent(String(diag.id))}`,
         });
       }
 
@@ -149,7 +149,7 @@ export async function GET(request: Request) {
           projectName: pname,
           title: String(ev.title || ev.branch_name || 'Git Event'),
           subtitle: `${String(ev.event_type)}${ev.branch_name ? ` · ${String(ev.branch_name)}` : ''}`,
-          href: `/project-content?project=${encodeURIComponent(pk)}`,
+          href: `/project-content?project=${encodeURIComponent(pk)}&tab=git`,
         });
       }
     } catch {

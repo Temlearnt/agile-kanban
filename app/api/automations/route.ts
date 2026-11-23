@@ -8,7 +8,16 @@ const validProject = (value: unknown) =>
 const clean = (value: unknown, max: number) =>
   typeof value === 'string' ? value.trim().slice(0, max) : '';
 
-const TRIGGERS = new Set(['pr_opened', 'pr_merged', 'commit_push', 'bug_critical_created', 'test_run_failed']);
+const TRIGGERS = new Set([
+  'pr_opened',
+  'pr_merged',
+  'commit_push',
+  'bug_critical_created',
+  'test_run_failed',
+  'deploy_succeeded',
+  'deploy_failed',
+  'incident_opened',
+]);
 const ACTIONS = new Set(['move_column', 'notify_team', 'flag_priority_high']);
 
 function missingSchema(error: unknown) {
@@ -80,6 +89,9 @@ export async function POST(request: Request) {
     return json({ rule }, 201);
   } catch (error) {
     if (missingSchema(error)) return json({ error: 'Migration 011 diperlukan.' }, 503);
+    if ((error as { code?: string })?.code === '23514') {
+      return json({ error: 'Trigger DevOps memerlukan migrations/015_devops_mcp_chatops.sql.' }, 503);
+    }
     throw error;
   }
 }

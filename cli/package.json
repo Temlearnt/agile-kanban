@@ -5,6 +5,7 @@
   "type": "module",
   "files": [
     "bin",
+    "lib",
     "README.md"
   ],
   "bin": {
@@ -12,7 +13,9 @@
   },
   "scripts": {
     "start": "node ./bin/flowboard.mjs",
-    "build:exe": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npx --yes @yao-pkg/pkg@6.23.0 . --targets node24-win-x64 --output dist/flowboard.exe"
+    "build:exe": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npx --yes @yao-pkg/pkg@6.23.0 . --targets node24-win-x64 --output dist/flowboard.exe",
+    "build:linux": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npx --yes @yao-pkg/pkg@6.23.0 . --targets node24-linux-x64 --output dist/flowboard-linux-x64",
+    "build:mac": "node -e \"require('node:fs').mkdirSync('dist',{recursive:true})\" && npx --yes @yao-pkg/pkg@6.23.0 . --targets node24-macos-arm64 --output dist/flowboard-macos-arm64"
   },
   "engines": {
     "node": ">=20"
