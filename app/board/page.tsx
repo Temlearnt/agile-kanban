@@ -23,6 +23,8 @@ import {
 } from '../../lib/types';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
+import { matchesSmartBoardQuery } from '../../lib/ux-helpers.mjs';
+import { useProjectLive } from '../../lib/use-project-live';
 import { ToastContainer, ToastMessage } from '../../components/Toast';
 import { CardDetailModal } from '../../components/CardDetailModal';
 import { NewCardModal } from '../../components/NewCardModal';
@@ -81,7 +83,7 @@ const BOARD_COPY = {
     unreadLabel: 'belum dibaca',
     markAllRead: 'Tandai semua dibaca',
     noNotifications: 'Belum ada notifikasi.',
-    searchPlaceholder: 'Cari tugas / epic…',
+    searchPlaceholder: 'Cari / prio:high bug:yes due:overdue…',
     allPriorities: 'Semua Prioritas',
     prioHigh: 'Tinggi',
     prioMedium: 'Sedang',
@@ -174,6 +176,9 @@ const BOARD_COPY = {
     blockedByLabel: 'Terhalang:',
     shiftMinusDay: 'Mundur 1 hari',
     shiftPlusDay: 'Maju 1 hari',
+    gateBlockedTitle: 'Perpindahan Ditolak Workflow Gate',
+    checklistPromotedTitle: 'Sub-tugas dijadikan Kartu',
+    liveOnlineLabel: 'online',
   },
   en: {
     defaultUser: 'User',
@@ -199,7 +204,7 @@ const BOARD_COPY = {
     unreadLabel: 'unread',
     markAllRead: 'Mark all read',
     noNotifications: 'No notifications yet.',
-    searchPlaceholder: 'Search tasks / epics…',
+    searchPlaceholder: 'Search / prio:high bug:yes due:overdue…',
     allPriorities: 'All Priorities',
     prioHigh: 'High',
     prioMedium: 'Medium',
@@ -292,6 +297,9 @@ const BOARD_COPY = {
     blockedByLabel: 'Blocked by:',
     shiftMinusDay: 'Shift -1 day',
     shiftPlusDay: 'Shift +1 day',
+    gateBlockedTitle: 'Transition Blocked by Workflow Gate',
+    checklistPromotedTitle: 'Subtask Promoted to Card',
+    liveOnlineLabel: 'online',
   },
 } as const;
 
@@ -342,6 +350,9 @@ export default function BoardPage() {
   const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
   const [savedFilters, setSavedFilters] = useState<SavedBoardFilter[]>([]);
   const [activeSavedFilter, setActiveSavedFilter] = useState('');
+  const [todayIso, setTodayIso] = useState('');
+  const [liveReady, setLiveReady] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState('');
 
   const boardRef = useRef({ columns, cards, history, comments });
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -418,6 +429,7 @@ export default function BoardPage() {
       if (cancelled) return;
       if (authError || !session) { router.replace('/login'); return; }
       userIdRef.current = session.user.id;
+      setCurrentUserId(session.user.id);
       setUserName(session.user.email?.split('@')[0] || 'Pengguna');
       projectKeyRef.current = new URLSearchParams(window.location.search).get('project') || 'default';
       setProjectKey(projectKeyRef.current);
@@ -468,6 +480,8 @@ export default function BoardPage() {
           }).catch(() => undefined),
         ]);
         setSyncMessage(`Tersinkron · revision ${data.revision}`);
+        setTodayIso(new Date().toISOString().slice(0, 10));
+        setLiveReady(true);
       }
       setLoadingProgress(100); setIsAppLoading(false);
     };
@@ -513,79 +527,59 @@ export default function BoardPage() {
     };
   }, [commandQuery, isCommandPaletteOpen, authHeader]);
 
-  useEffect(() => {
-    if (!projectKey) return;
-    let stopped = false;
-    let controller: AbortController | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const refresh = async () => {
-      if (!neon || pendingSavesRef.current > 0) return;
-      try {
-        const response = await fetch(`/api/board?project=${encodeURIComponent(projectKey)}`, {
-          headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, cache: 'no-store',
-        });
-        if (!response.ok || stopped) return;
-        const result = await response.json();
-        const data = result.project;
-        if (!data || Number(data.revision) <= revisionRef.current || stopped || pendingSavesRef.current > 0) return;
-        const nextBoard = { columns: data.data?.columns || [], cards: data.data?.cards || [], history: data.data?.history || [], comments: data.data?.comments || [] };
-        boardRef.current = nextBoard;
-        revisionRef.current = Number(data.revision);
-        itemRevisionsRef.current = data.itemRevisions || {};
-        setColumns(nextBoard.columns); setCards(nextBoard.cards); setHistory(nextBoard.history); setComments(nextBoard.comments);
-        setReleaseVersion(`${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`);
-        setReleaseRevision(data.release_revision ?? 0);
-        setSyncMessage(`Board diperbarui · revision ${data.revision}`);
-        await Promise.all([loadBugReports(projectKey), loadDesignLinks(projectKey), loadNotifications()]);
-      } catch { /* jaringan sementara tidak tersedia; percobaan berikutnya mencoba kembali */ }
-    };
-
-    // Authenticated SSE. EventSource cannot send the Authorization header, so the
-    // stream is read with fetch and reconnected manually when the runtime ends it.
-    const connect = async () => {
-      if (stopped || !neon) return;
-      controller = new AbortController();
-      try {
-        const response = await fetch(`/api/board/stream?project=${encodeURIComponent(projectKey)}`, {
-          headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (!response.ok || !response.body) throw new Error('Stream board tidak tersedia.');
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        while (!stopped) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const blocks = buffer.split('\n\n');
-          buffer = blocks.pop() || '';
-          for (const block of blocks) {
-            const event = block.match(/^event: (.+)$/m)?.[1];
-            const raw = block.match(/^data: (.+)$/m)?.[1];
-            if (event !== 'revision' || !raw) continue;
-            try {
-              const payload = JSON.parse(raw) as { revision?: number };
-              if (typeof payload.revision === 'number' && payload.revision > revisionRef.current) await refresh();
-            } catch { /* abaikan frame yang tidak lengkap */ }
-          }
-        }
-      } catch { /* koneksi ditutup; jadwalkan ulang */ }
-      if (!stopped) retryTimer = setTimeout(() => void connect(), 5000);
-    };
-
-    void connect();
-    // Safety net if SSE is blocked by a proxy or the tab slept for a long time.
-    const fallback = window.setInterval(() => void refresh(), 30_000);
-    return () => {
-      stopped = true;
-      controller?.abort();
-      if (retryTimer) clearTimeout(retryTimer);
-      window.clearInterval(fallback);
-    };
+  const refreshBoardFromServer = useCallback(async () => {
+    if (!neon || !projectKey || pendingSavesRef.current > 0) return;
+    try {
+      const response = await fetch(`/api/board?project=${encodeURIComponent(projectKey)}`, {
+        headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      const result = await response.json();
+      const data = result.project;
+      if (!data || Number(data.revision) <= revisionRef.current || pendingSavesRef.current > 0) return;
+      const nextBoard = {
+        columns: data.data?.columns || [],
+        cards: data.data?.cards || [],
+        history: data.data?.history || [],
+        comments: data.data?.comments || [],
+      };
+      boardRef.current = nextBoard;
+      revisionRef.current = Number(data.revision);
+      itemRevisionsRef.current = data.itemRevisions || {};
+      setColumns(nextBoard.columns);
+      setCards(nextBoard.cards);
+      setHistory(nextBoard.history);
+      setComments(nextBoard.comments);
+      setReleaseVersion(`${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`);
+      setReleaseRevision(data.release_revision ?? 0);
+      setSyncMessage(`Board diperbarui · revision ${data.revision}`);
+      await Promise.all([loadBugReports(projectKey), loadDesignLinks(projectKey), loadNotifications()]);
+    } catch {
+      /* jaringan sementara tidak tersedia; percobaan berikutnya mencoba kembali */
+    }
   }, [projectKey, loadBugReports, loadDesignLinks, loadNotifications]);
+
+  const { peers: livePeers, connected: liveConnected } = useProjectLive({
+    projectKey,
+    activeView: 'board',
+    userName,
+    enabled: liveReady && Boolean(neon),
+    getToken: async () => (neon ? await neon.auth.getJWTToken(false) : null),
+    onBoardRevisionChanged: (rev) => {
+      if (rev > revisionRef.current) {
+        void refreshBoardFromServer();
+      }
+    },
+  });
+
+  const activeTeammates = livePeers.filter((peer) => peer.userId !== currentUserId);
+
+  useEffect(() => {
+    if (!liveReady || !projectKey) return;
+    const fallback = window.setInterval(() => void refreshBoardFromServer(), 30_000);
+    return () => window.clearInterval(fallback);
+  }, [liveReady, projectKey, refreshBoardFromServer]);
 
   // Search, Filter & Role Lens State
   const [searchQuery, setSearchQuery] = useState('');
@@ -652,6 +646,12 @@ export default function BoardPage() {
   const saveBoardPart = (patch: Partial<typeof boardRef.current>, changedCardIds: string[] = []) => {
     const baseItemRevisions = { ...itemRevisionsRef.current };
     const expectedRevision = revisionRef.current;
+    const previousSnapshot = {
+      columns: [...boardRef.current.columns],
+      cards: [...boardRef.current.cards],
+      history: [...boardRef.current.history],
+      comments: [...boardRef.current.comments],
+    };
     pendingSavesRef.current += 1;
     const next = { ...boardRef.current, ...patch };
     boardRef.current = next;
@@ -662,6 +662,7 @@ export default function BoardPage() {
     syncQueueRef.current = syncQueueRef.current.then(async () => {
       const { data: { session }, error } = await neonClient.auth.getSession();
       if (error || !session) {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
         setSyncMessage('Sesi habis. Masuk kembali untuk menyimpan perubahan.');
         return;
       }
@@ -676,7 +677,17 @@ export default function BoardPage() {
       const result = await response.json();
       if (!response.ok) {
         pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
-        setSyncMessage(result.error || 'Versi server berubah. Muat ulang website untuk memuat versi terbaru.');
+        const msg = result.error || 'Versi server berubah. Muat ulang website untuk memuat versi terbaru.';
+        boardRef.current = previousSnapshot;
+        setColumns(previousSnapshot.columns);
+        setCards(previousSnapshot.cards);
+        setHistory(previousSnapshot.history);
+        setComments(previousSnapshot.comments);
+        setActiveCardModal((open) =>
+          open ? previousSnapshot.cards.find((c) => c.id === open.id) || null : null
+        );
+        setSyncMessage(msg);
+        addToast('warning', response.status === 422 ? t.gateBlockedTitle : 'Sinkronisasi Ditolak', msg);
         return;
       }
       revisionRef.current = result.revision;
@@ -1238,6 +1249,73 @@ export default function BoardPage() {
     }
   };
 
+  const handleUpdateChecklistItemText = (cardId: string, itemId: string, text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const updatedCards = cards.map((c) =>
+      c.id === cardId
+        ? {
+            ...c,
+            checklist: c.checklist.map((item) => (item.id === itemId ? { ...item, text: clean } : item)),
+            updatedAt: getNowIso(),
+          }
+        : c
+    );
+    saveCards(updatedCards);
+    if (activeCardModal && activeCardModal.id === cardId) {
+      const refreshed = updatedCards.find((c) => c.id === cardId);
+      if (refreshed) setActiveCardModal(refreshed);
+    }
+  };
+
+  const handlePromoteChecklistItem = (sourceCard: KanbanCard, itemId: string, text: string) => {
+    const targetColId = columns[0]?.id || sourceCard.columnId || 'backlog';
+    const targetCol = columns.find((c) => c.id === targetColId);
+    if (targetCol && targetCol.wipLimit !== null) {
+      const currentCount = cards.filter((c) => c.columnId === targetColId).length;
+      if (currentCount >= targetCol.wipLimit) {
+        addToast(
+          'warning',
+          `Batas WIP Terlampaui di "${targetCol.name}"!`,
+          `Kolom tujuan penuh (${targetCol.wipLimit} kartu).`
+        );
+        return;
+      }
+    }
+    const newCard: KanbanCard = {
+      id: generateId('card'),
+      columnId: targetColId,
+      title: text,
+      description: `Dipromosikan dari sub-tugas "${sourceCard.title}"`,
+      epic: sourceCard.epic,
+      priority: sourceCard.priority,
+      assignee: sourceCard.assignee,
+      dueDate: sourceCard.dueDate || '',
+      checklist: [],
+      createdAt: getNowIso(),
+      updatedAt: getNowIso(),
+      visibility: sourceCard.visibility || 'internal',
+    };
+    const updatedCards = [
+      newCard,
+      ...cards.map((c) =>
+        c.id === sourceCard.id
+          ? {
+              ...c,
+              checklist: c.checklist.filter((item) => item.id !== itemId),
+              updatedAt: getNowIso(),
+            }
+          : c
+      ),
+    ];
+    saveCards(updatedCards);
+    if (activeCardModal && activeCardModal.id === sourceCard.id) {
+      const refreshed = updatedCards.find((c) => c.id === sourceCard.id);
+      if (refreshed) setActiveCardModal(refreshed);
+    }
+    addToast('success', t.checklistPromotedTitle, `"${text}" -> ${targetCol?.name || targetColId}`);
+  };
+
   // --- COMMENTS HANDLER ---
   const handleAddComment = async (cardId: string, text: string) => {
     if (!neon) return;
@@ -1304,18 +1382,16 @@ export default function BoardPage() {
     reader.readAsText(file);
   };
 
-  // Filtered Cards
+  // Filtered Cards (supports smart Jira/Linear operators: prio: bug: due: assignee: epic:)
   const filteredCards = useMemo(() => {
     const savedQuery = savedFilters.find((filter) => filter.id === activeSavedFilter)?.query || {};
-    const savedSearch = typeof savedQuery.search === 'string' ? savedQuery.search.toLowerCase() : '';
+    const savedSearch = typeof savedQuery.search === 'string' ? savedQuery.search : '';
     const savedPriority = typeof savedQuery.priority === 'string' ? savedQuery.priority : '';
     const savedStatus = typeof savedQuery.status === 'string' ? savedQuery.status : '';
     return cards.filter((card) => {
-      const matchesSearch =
-        card.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        card.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        card.epic.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesSavedSearch = !savedSearch || card.title.toLowerCase().includes(savedSearch) || card.description.toLowerCase().includes(savedSearch) || card.epic.toLowerCase().includes(savedSearch);
+      const bugCount = bugReports[card.id]?.length || 0;
+      const matchesSearch = matchesSmartBoardQuery(card, searchQuery, bugCount, todayIso || undefined);
+      const matchesSavedSearch = !savedSearch || matchesSmartBoardQuery(card, savedSearch, bugCount, todayIso || undefined);
 
       const matchesPriority =
         (selectedPriority === 'all' || card.priority === selectedPriority) && (!savedPriority || card.priority === savedPriority);
@@ -1323,11 +1399,11 @@ export default function BoardPage() {
       const matchesEpic = (selectedEpic === 'all' || card.epic === selectedEpic) && (!savedStatus || card.columnId === savedStatus);
 
       const matchesAssignee = selectedAssignee === 'all' || card.assignee?.name === selectedAssignee;
-      const matchesBug = !onlyWithBugs || (bugReports[card.id]?.length || 0) > 0;
+      const matchesBug = !onlyWithBugs || bugCount > 0;
 
       return matchesSearch && matchesSavedSearch && matchesPriority && matchesEpic && matchesAssignee && matchesBug;
     });
-  }, [cards, searchQuery, selectedPriority, selectedEpic, selectedAssignee, onlyWithBugs, bugReports, savedFilters, activeSavedFilter]);
+  }, [cards, searchQuery, selectedPriority, selectedEpic, selectedAssignee, onlyWithBugs, bugReports, savedFilters, activeSavedFilter, todayIso]);
 
   // Unique Epics & Assignees & Column Counts
   const epics = useMemo(() => {
@@ -1405,7 +1481,7 @@ export default function BoardPage() {
                 onChange={() => toggleCardSelection(card.id)}
                 aria-label={`Select ${card.title}`}
                 className={`h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 transition-opacity ${
-                  isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  isSelected ? 'opacity-100' : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
                 }`}
               />
             )}
@@ -1526,7 +1602,7 @@ export default function BoardPage() {
                   }
                 }}
                 title={t.moveNextTitle}
-                className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
+                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 p-1 text-slate-400 hover:text-indigo-600 transition-opacity"
               >
                 <MoveRight className="w-3.5 h-3.5" />
               </button>
@@ -1729,8 +1805,13 @@ export default function BoardPage() {
                     : 'v1.0.0'}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 hidden sm:block truncate">
-                {syncMessage || t.connectingBackend}
+              <p className="text-[11px] text-slate-500 hidden sm:flex items-center gap-2 truncate">
+                <span className="truncate">{syncMessage || t.connectingBackend}</span>
+                {liveConnected && (
+                  <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0">
+                    · Live{activeTeammates.length > 0 ? ` (${activeTeammates.length} ${t.liveOnlineLabel}: ${activeTeammates.slice(0, 3).map((p) => p.userName).join(', ')})` : ''}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -2321,6 +2402,8 @@ export default function BoardPage() {
         onToggleChecklistItem={handleToggleChecklist}
         onAddChecklistItem={handleAddChecklistItem}
         onDeleteChecklistItem={handleDeleteChecklistItem}
+        onUpdateChecklistItemText={handleUpdateChecklistItemText}
+        onPromoteChecklistItem={handlePromoteChecklistItem}
         onMoveCard={handleMoveCard}
         onSetVisibility={setCardVisibility}
         onUpdateCardDetails={handleUpdateCardDetails}

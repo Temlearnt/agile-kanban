@@ -26,12 +26,14 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
+  Users,
   Zap,
 } from 'lucide-react';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { KanbanCard, KanbanColumn } from '../../lib/types';
+import { useProjectLive } from '../../lib/use-project-live';
 import { computeContrastInfo, exportDesignTokens, validateSafeImageSource } from '../../lib/ux-helpers.mjs';
 
 type Row = Record<string, unknown>;
@@ -508,6 +510,8 @@ export default function ProjectToolsPage() {
   const [activeTab, setActiveTab] = useState<ToolTab>('workflows');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [userId, setUserId] = useState('');
+  const [userName, setUserName] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -666,11 +670,39 @@ export default function ProjectToolsPage() {
         setLoading(false);
         setError(t.errNeon);
       } else {
+        if (neon) {
+          void neon.auth.getSession().then(({ data: sessionData }) => {
+            if (sessionData.session?.user) {
+              setUserId(sessionData.session.user.id);
+              setUserName(sessionData.session.user.email?.split('@')[0] || sessionData.session.user.email || '');
+            }
+          });
+        }
         void refresh(key);
       }
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh, t.errNeon]);
+
+  const { peers: livePeers, connected: liveConnected } = useProjectLive({
+    projectKey: project,
+    activeView: 'project-tools',
+    activeTargetId: activeTab,
+    userName,
+    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    getToken: async () => {
+      try {
+        return (await authHeader()).Authorization.replace(/^Bearer\s+/i, '');
+      } catch {
+        return null;
+      }
+    },
+    onBoardRevisionChanged: () => {
+      if (project) void refresh(project);
+    },
+  });
+
+  const activeTeammates = livePeers.filter((peer) => peer.userId !== userId);
 
   const submit =
     (action: () => Promise<void>) => async (event: React.FormEvent) => {
@@ -829,6 +861,69 @@ export default function ProjectToolsPage() {
     } catch {
       setError('Clipboard tidak tersedia di browser ini.');
     }
+  };
+
+  const seedStarterTokens = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const starters = [
+        { key: 'color.brand.primary', category: 'color', value: '#635bff' },
+        { key: 'color.surface.canvas', category: 'color', value: '#f8f9fb' },
+        { key: 'color.ink.primary', category: 'color', value: '#0f172a' },
+        { key: 'color.status.success', category: 'color', value: '#10b981' },
+        { key: 'spacing.card.padding', category: 'spacing', value: '16px' },
+        { key: 'typography.heading.display', category: 'typography', value: '600 / 24px / -0.02em' },
+      ];
+      for (const tok of starters) {
+        await post({ kind: 'token', ...tok });
+      }
+      setNotice(lang === 'id' ? '6 starter design token berhasil ditambahkan.' : '6 starter design tokens added.');
+      await refresh(project);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errFail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const attachFrameToSelectedLink = async (linkId: string, file: File | undefined) => {
+    if (!file || !linkId) return;
+    if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+      setError('Format gambar mockup harus PNG, JPG, atau WEBP.');
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setError('Ukuran file mockup maksimal 1.5 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const encoded = typeof reader.result === 'string' ? reader.result : '';
+      if (!validateSafeImageSource(encoded)) {
+        setError('Gambar frame tidak valid.');
+        return;
+      }
+      setBusy(true);
+      setError('');
+      try {
+        const res = await fetch('/api/design-links', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+          body: JSON.stringify({ project, id: linkId, frameImageUrl: encoded }),
+        });
+        const out = await res.json();
+        if (!res.ok) throw new Error(out.error || t.errFail);
+        setNotice(lang === 'id' ? 'Mockup frame berhasil dipasang.' : 'Frame mockup attached.');
+        await refresh(project);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : t.errFail);
+      } finally {
+        setBusy(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const toggleAnnotationResolved = async (id: string, resolved: boolean) => {
@@ -1037,6 +1132,18 @@ export default function ProjectToolsPage() {
         project={project}
         lang={lang}
         onChangeLang={setLang}
+        rightExtra={
+          activeTeammates.length > 0 ? (
+            <span
+              title={activeTeammates.map((p) => `${p.userName || 'Rekan'} (${p.activeView})`).join(', ')}
+              className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <Users className="h-3 w-3" />
+              <span>{activeTeammates.length + 1} online</span>
+            </span>
+          ) : null
+        }
       />
 
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
@@ -2279,7 +2386,18 @@ export default function ProjectToolsPage() {
                       )}
                     </div>
                     {data.tokens.length === 0 ? (
-                      <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noTokens}</p>
+                      <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 p-6 text-center dark:border-slate-700">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">{t.noTokens}</p>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void seedStarterTokens()}
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                        >
+                          <Palette className="h-3.5 w-3.5" />
+                          <span>{lang === 'id' ? 'Muat Starter Design Tokens (6)' : 'Load Starter Design Tokens (6)'}</span>
+                        </button>
+                      </div>
                     ) : (
                       <div className="mt-4 grid gap-3 sm:grid-cols-2">
                         {data.tokens.map((token) => {
@@ -2367,14 +2485,41 @@ export default function ProjectToolsPage() {
                           {t.annotationHint}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setShowNewDesignLinkForm((v) => !v)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        <span>{showNewDesignLinkForm ? t.annotationHideLinkBtn : t.annotationNewLinkBtn}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {selectedLinkObj && (
+                          <>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                              <ImageIcon className="h-3.5 w-3.5 text-indigo-600" />
+                              <span>{activeImageSrc ? (lang === 'id' ? 'Ganti Mockup' : 'Replace Mockup') : (lang === 'id' ? 'Pasang Mockup' : 'Attach Mockup')}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                onChange={(e) => void attachFrameToSelectedLink(String(selectedLinkObj.id), e.target.files?.[0])}
+                              />
+                            </label>
+                            {selectedLinkObj.url ? (
+                              <a
+                                href={String(selectedLinkObj.url)}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>Figma</span>
+                              </a>
+                            ) : null}
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowNewDesignLinkForm((v) => !v)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{showNewDesignLinkForm ? t.annotationHideLinkBtn : t.annotationNewLinkBtn}</span>
+                        </button>
+                      </div>
                     </div>
 
                     {showNewDesignLinkForm && (

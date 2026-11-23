@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Check,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -27,6 +28,7 @@ import { WordDocumentEditor, type EmbeddedCardRef } from '../../components/WordD
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
 
 type DocumentRow = {
@@ -357,6 +359,33 @@ export default function ProjectContentPage() {
   const [commentBody, setCommentBody] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
   const [boardCards, setBoardCards] = useState<EmbeddedCardRef[]>([]);
+  const [userName, setUserName] = useState('');
+  const [userId, setUserId] = useState('');
+  const [savedBaseline, setSavedBaseline] = useState({
+    title: '',
+    status: 'draft',
+    content: '',
+    source: DEFAULT_RAPTOR_MERMAID,
+  });
+  const [pendingLocalDraft, setPendingLocalDraft] = useState<{
+    title: string;
+    content: string;
+    savedAt: string;
+  } | null>(null);
+  const [remoteUpdatePending, setRemoteUpdatePending] = useState(false);
+
+  const isDirty =
+    activeTab === 'document'
+      ? title !== savedBaseline.title ||
+        status !== savedBaseline.status ||
+        content !== savedBaseline.content
+      : activeTab === 'diagram'
+        ? title !== savedBaseline.title || source !== savedBaseline.source
+        : false;
+  const isDirtyRef = useRef(isDirty);
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
 
   const token = useCallback(async () => {
     if (!neon) throw new Error(t.errNeon);
@@ -452,12 +481,69 @@ export default function ProjectContentPage() {
       if (!key) {
         setError(t.errMissingKey);
         setLoading(false);
-      } else void load(key);
+      } else {
+        if (neon) {
+          void neon.auth.getSession().then(({ data }) => {
+            if (data.session?.user) {
+              setUserId(data.session.user.id);
+              setUserName(data.session.user.email?.split('@')[0] || data.session.user.email || '');
+            }
+          });
+        }
+        void load(key);
+      }
     }, 0);
     return () => window.clearTimeout(projectTimer);
   }, [load, t.errMissingKey]);
 
+  const { peers: livePeers, connected: liveConnected } = useProjectLive({
+    projectKey: project,
+    activeView: 'docs',
+    activeTargetId: selectedId,
+    userName,
+    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    getToken: async () => {
+      try {
+        return await token();
+      } catch {
+        return null;
+      }
+    },
+    onDocUpdated: () => {
+      if (!isDirtyRef.current) {
+        void load(project);
+      } else {
+        setRemoteUpdatePending(true);
+      }
+    },
+  });
+
+  const activeTeammates = livePeers.filter((peer) => peer.userId !== userId);
+
+  const draftStorageKey = useMemo(
+    () => (project ? `flowboard:docDraft:${project}:${selectedId || 'new'}` : ''),
+    [project, selectedId]
+  );
+
+  // Persist unsaved document drafts locally so accidental reload never loses work
+  useEffect(() => {
+    if (!draftStorageKey || activeTab !== 'document') return;
+    if (!isDirty) return;
+    const timer = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({ title, content, savedAt: new Date().toISOString() })
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [draftStorageKey, activeTab, isDirty, title, content]);
+
   const selectDocument = (document: DocumentRow) => {
+    const docContent = document.content || '';
     setActiveTab('document');
     setSelectedId(document.id);
     setTitle(document.title);
@@ -465,9 +551,37 @@ export default function ProjectContentPage() {
     setStatus(document.status);
     setVersion(Number(document.current_version));
     setVisibility(document.visibility);
-    setContent(document.content || '');
+    setContent(docContent);
+    setSavedBaseline({
+      title: document.title,
+      status: document.status,
+      content: docContent,
+      source: DEFAULT_RAPTOR_MERMAID,
+    });
+    setRemoteUpdatePending(false);
     setNotice('');
     setError('');
+    try {
+      const raw = project
+        ? window.localStorage.getItem(`flowboard:docDraft:${project}:${document.id}`)
+        : null;
+      if (raw) {
+        const parsed = JSON.parse(raw) as { title?: string; content?: string; savedAt?: string };
+        if (parsed && typeof parsed.content === 'string' && parsed.content !== docContent) {
+          setPendingLocalDraft({
+            title: parsed.title || document.title,
+            content: parsed.content,
+            savedAt: parsed.savedAt || '',
+          });
+        } else {
+          setPendingLocalDraft(null);
+        }
+      } else {
+        setPendingLocalDraft(null);
+      }
+    } catch {
+      setPendingLocalDraft(null);
+    }
     void loadDocMeta(project, document.id);
   };
 
@@ -479,6 +593,14 @@ export default function ProjectContentPage() {
     setVersion(Number(diagram.version));
     setVisibility(diagram.visibility);
     setSource(diagram.source);
+    setSavedBaseline({
+      title: diagram.title,
+      status: 'draft',
+      content: '',
+      source: diagram.source,
+    });
+    setPendingLocalDraft(null);
+    setRemoteUpdatePending(false);
     setVersions([]);
     setDocComments([]);
     setNotice('');
@@ -643,6 +765,14 @@ export default function ProjectContentPage() {
       if (!response.ok) throw new Error(result.error || t.errCreate);
       setSelectedId(result.document?.id || result.diagram?.id);
       setNotice(t.noticeDraft);
+      if (draftStorageKey) {
+        try {
+          window.localStorage.removeItem(draftStorageKey);
+        } catch {
+          // ignore
+        }
+      }
+      setPendingLocalDraft(null);
       await load(project);
       if (result.document) selectDocument(result.document);
       if (result.diagram) selectDiagram(result.diagram);
@@ -654,6 +784,7 @@ export default function ProjectContentPage() {
   };
 
   const save = async () => {
+    if (!selectedId || !title.trim() || saving) return;
     setError('');
     setNotice('');
     setSaving(true);
@@ -688,15 +819,68 @@ export default function ProjectContentPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || t.errSave);
       setNotice(t.noticeSaved);
-      await load(project);
-      if (result.document) selectDocument({ ...result.document, content });
-      if (result.diagram) selectDiagram(result.diagram);
+      setRemoteUpdatePending(false);
+      setPendingLocalDraft(null);
+      if (draftStorageKey) {
+        try {
+          window.localStorage.removeItem(draftStorageKey);
+        } catch {
+          // ignore
+        }
+      }
+      if (result.document) {
+        const nextVer = Number(result.document.current_version);
+        setVersion(nextVer);
+        setSavedBaseline({
+          title,
+          status,
+          content,
+          source: DEFAULT_RAPTOR_MERMAID,
+        });
+        setDocuments((prev) =>
+          prev.map((d) =>
+            d.id === result.document.id
+              ? { ...d, title, status, current_version: nextVer, content }
+              : d
+          )
+        );
+        void loadDocMeta(project, result.document.id);
+      }
+      if (result.diagram) {
+        const nextVer = Number(result.diagram.version);
+        setVersion(nextVer);
+        setSavedBaseline({
+          title,
+          status: 'draft',
+          content: '',
+          source,
+        });
+        setDiagrams((prev) =>
+          prev.map((d) =>
+            d.id === result.diagram.id ? { ...d, title, source, version: nextVer } : d
+          )
+        );
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t.errSave);
     } finally {
       setSaving(false);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        if (activeTab === 'git') return;
+        event.preventDefault();
+        if (title.trim() && !saving) {
+          void (selectedId ? save() : create());
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   return (
     <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
@@ -706,6 +890,18 @@ export default function ProjectContentPage() {
         projectName={projectName}
         lang={lang}
         onChangeLang={setLang}
+        rightExtra={
+          activeTeammates.length > 0 ? (
+            <span
+              title={activeTeammates.map((p) => `${p.userName || 'Rekan'} (${p.activeView})`).join(', ')}
+              className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <Users className="h-3 w-3" />
+              <span>{activeTeammates.length + 1} online</span>
+            </span>
+          ) : null
+        }
       />
 
       <section className="mx-auto max-w-[1380px] px-5 py-8 sm:px-8">
@@ -1031,6 +1227,66 @@ export default function ProjectContentPage() {
                 </div>
               )}
 
+              {pendingLocalDraft && activeTab === 'document' && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                  <span>
+                    {lang === 'id'
+                      ? 'Ditemukan draft lokal yang belum disimpan ke server.'
+                      : 'An unsaved local draft was found for this document.'}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTitle(pendingLocalDraft.title);
+                        setContent(pendingLocalDraft.content);
+                        setPendingLocalDraft(null);
+                      }}
+                      className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                    >
+                      {lang === 'id' ? 'Pulihkan Draft' : 'Restore Draft'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingLocalDraft(null);
+                        if (draftStorageKey) {
+                          try {
+                            window.localStorage.removeItem(draftStorageKey);
+                          } catch {
+                            // ignore
+                          }
+                        }
+                      }}
+                      className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-300"
+                    >
+                      {lang === 'id' ? 'Abaikan' : 'Dismiss'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {remoteUpdatePending && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
+                  <span>
+                    {lang === 'id'
+                      ? 'Rekan tim baru saja memperbarui dokumen proyek. Muat ulang untuk versi terbaru.'
+                      : 'A teammate updated project documents. Refresh to view the latest server version.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRemoteUpdatePending(false);
+                      void load(project);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>{lang === 'id' ? 'Muat Ulang' : 'Refresh'}</span>
+                  </button>
+                </div>
+              )}
+
               {activeTab === 'document' ? (
                 <WordDocumentEditor
                   title={title}
@@ -1041,6 +1297,7 @@ export default function ProjectContentPage() {
                   onChangeContent={setContent}
                   onInsertTemplate={() => setContent(docTypeNames[docType]?.starter || '')}
                   onConvertBlockToCard={(blockText) => void convertBlockToCard(blockText)}
+                  onSave={() => void (selectedId ? save() : create())}
                   cards={boardCards}
                   lang={lang}
                 />
@@ -1071,7 +1328,18 @@ export default function ProjectContentPage() {
                 </p>
               )}
 
-              <div className="mt-5 flex justify-end">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {isDirty
+                    ? lang === 'id'
+                      ? 'Perubahan belum disimpan (tekan Ctrl/Cmd+S untuk simpan cepat)'
+                      : 'Unsaved changes (press Ctrl/Cmd+S to save)'
+                    : selectedId
+                      ? lang === 'id'
+                        ? `Tersimpan · v${version}`
+                        : `Saved · v${version}`
+                      : ''}
+                </span>
                 <button
                   type="button"
                   disabled={saving || !title.trim()}

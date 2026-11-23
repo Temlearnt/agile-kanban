@@ -13,6 +13,7 @@ const CHECKS = [
   { migration: '011_enterprise_features.sql', table: 'flowboard_api_collections' },
   { migration: '012_production_upgrade.sql', table: 'flowboard_api_environments' },
   { migration: '013_ux_workflow_upgrade.sql', table: 'flowboard_automation_logs' },
+  { migration: '014_industry_polish.sql', table: 'flowboard_project_presence' },
 ];
 
 export async function GET(request: Request) {

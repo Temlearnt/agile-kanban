@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   FolderOpen,
   History,
   Layers,
@@ -278,6 +280,8 @@ export function QaApiTester({
   const [bodyFormat, setBodyFormat] = useState<'json' | 'graphql' | 'form'>('json');
   const [bodyText, setBodyText] = useState('{\n  "title": "QA Smoke Check",\n  "completed": true\n}');
   const [reqTab, setReqTab] = useState<'assertions' | 'headers' | 'params' | 'body'>('assertions');
+  const [kvEditMode, setKvEditMode] = useState<'kv' | 'json'>('kv');
+  const [curlCopied, setCurlCopied] = useState(false);
   const [respTab, setRespTab] = useState<'body' | 'headers'>('body');
 
   // History Filters
@@ -320,15 +324,15 @@ export function QaApiTester({
         return envs.find((e) => e.is_default)?.id || envs[0]?.id || '';
       });
       setCanManage(Boolean(data.permissions?.qaManage ?? true));
-      if (Array.isArray(data.runs) && data.runs.length > 0 && !latestRun) {
-        setLatestRun(data.runs[0]);
+      if (Array.isArray(data.runs) && data.runs.length > 0) {
+        setLatestRun((prev) => prev || data.runs[0]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error');
     } finally {
       setLoading(false);
     }
-  }, [project, token, latestRun]);
+  }, [project, token]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadData(), 0);
@@ -1122,6 +1126,39 @@ export function QaApiTester({
                 {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 <span>{t.saveBtn}</span>
               </button>
+              <button
+                type="button"
+                disabled={!url.trim()}
+                onClick={() => {
+                  try {
+                    const hdrs = parseJsonObj(headersJson, t.errJsonHeaders);
+                    const qParams = parseJsonObj(paramsJson, t.errJsonParams);
+                    const resolvedUrl = String(interpolateEnvVars(url, activeEnvVars));
+                    const fullUrl = Object.keys(qParams).length
+                      ? `${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}${new URLSearchParams(
+                          interpolateEnvVars(qParams, activeEnvVars) as Record<string, string>
+                        ).toString()}`
+                      : resolvedUrl;
+                    const parts = [`curl -X ${method} '${fullUrl.replace(/'/g, "'\\''")}'`];
+                    for (const [k, v] of Object.entries(interpolateEnvVars(hdrs, activeEnvVars) as Record<string, string>)) {
+                      parts.push(`  -H '${k}: ${String(v).replace(/'/g, "'\\''")}'`);
+                    }
+                    if (method !== 'GET' && method !== 'DELETE' && bodyText.trim()) {
+                      const resolvedBody = String(interpolateEnvVars(bodyText, activeEnvVars));
+                      parts.push(`  -d '${resolvedBody.replace(/'/g, "'\\''")}'`);
+                    }
+                    void navigator.clipboard.writeText(parts.join(' \\\n'));
+                    setCurlCopied(true);
+                    window.setTimeout(() => setCurlCopied(false), 1800);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Invalid JSON');
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {curlCopied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{curlCopied ? 'cURL Copied' : 'Copy cURL'}</span>
+              </button>
             </div>
 
             <p className="text-[11px] text-slate-500 dark:text-slate-400">{t.ssrfHint}</p>
@@ -1221,22 +1258,114 @@ export function QaApiTester({
                   </div>
                 )}
 
-                {reqTab === 'headers' && (
-                  <textarea
-                    rows={4}
-                    value={headersJson}
-                    onChange={(e) => setHeadersJson(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
-                )}
-                {reqTab === 'params' && (
-                  <textarea
-                    rows={4}
-                    value={paramsJson}
-                    onChange={(e) => setParamsJson(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
-                )}
+                {(reqTab === 'headers' || reqTab === 'params') && (() => {
+                  const rawJson = reqTab === 'headers' ? headersJson : paramsJson;
+                  const setRawJson = reqTab === 'headers' ? setHeadersJson : setParamsJson;
+                  let entries: Array<[string, string]> = [];
+                  let validObj = true;
+                  try {
+                    const parsed = JSON.parse(rawJson.trim() || '{}');
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                      entries = Object.entries(parsed).map(([k, v]) => [k, String(v ?? '')]);
+                    } else {
+                      validObj = false;
+                    }
+                  } catch {
+                    validObj = false;
+                  }
+                  const commitEntries = (nextEntries: Array<[string, string]>) => {
+                    const obj: Record<string, string> = {};
+                    for (const [k, v] of nextEntries) {
+                      if (k) obj[k] = v;
+                    }
+                    setRawJson(JSON.stringify(obj, null, 2));
+                  };
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          {reqTab === 'headers'
+                            ? lang === 'id' ? 'Daftar Header HTTP' : 'HTTP Request Headers'
+                            : lang === 'id' ? 'Parameter Query URL' : 'URL Query Parameters'}
+                        </span>
+                        <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+                          <button
+                            type="button"
+                            onClick={() => setKvEditMode('kv')}
+                            className={`rounded px-2 py-0.5 font-semibold ${
+                              kvEditMode === 'kv' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            Key-Value
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setKvEditMode('json')}
+                            className={`rounded px-2 py-0.5 font-semibold ${
+                              kvEditMode === 'json' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            JSON
+                          </button>
+                        </div>
+                      </div>
+                      {kvEditMode === 'kv' && validObj ? (
+                        <div className="space-y-1.5">
+                          {entries.map(([k, v], idx) => (
+                            <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                              <input
+                                value={k}
+                                placeholder="Key"
+                                onChange={(e) => {
+                                  const next = [...entries];
+                                  next[idx] = [e.target.value, v];
+                                  commitEntries(next);
+                                }}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <input
+                                value={v}
+                                placeholder="Value"
+                                onChange={(e) => {
+                                  const next = [...entries];
+                                  next[idx] = [k, e.target.value];
+                                  commitEntries(next);
+                                }}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => commitEntries(entries.filter((_, i) => i !== idx))}
+                                className="rounded-lg border border-slate-200 bg-white px-2 text-slate-400 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-900"
+                                aria-label="Remove row"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...entries, [`key_${entries.length + 1}`, ''] as [string, string]];
+                              commitEntries(next);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{lang === 'id' ? 'Tambah Baris' : 'Add Row'}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <textarea
+                          rows={4}
+                          value={rawJson}
+                          onChange={(e) => setRawJson(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white p-2.5 font-mono text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
                 {reqTab === 'body' && (
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">

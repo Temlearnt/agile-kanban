@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Fragment, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import Image from 'next/image';
 import {
   KanbanCard,
@@ -14,6 +14,7 @@ import {
   UserRole,
 } from '../lib/types';
 import { useLanguage, type Lang } from '../lib/i18n';
+import { validateSafeImageSource } from '../lib/ux-helpers.mjs';
 import { Modal } from './Modal';
 import {
   Calendar,
@@ -37,6 +38,11 @@ import {
   Copy,
   Check,
   FileText,
+  Play,
+  Pause,
+  Square,
+  Pencil,
+  KanbanSquare,
 } from 'lucide-react';
 
 interface CardDetailModalProps {
@@ -49,6 +55,8 @@ interface CardDetailModalProps {
   onToggleChecklistItem: (cardId: string, itemId: string) => void;
   onAddChecklistItem: (cardId: string, text: string) => void;
   onDeleteChecklistItem: (cardId: string, itemId: string) => void;
+  onUpdateChecklistItemText?: (cardId: string, itemId: string, text: string) => void;
+  onPromoteChecklistItem?: (card: KanbanCard, itemId: string, text: string) => void;
   onMoveCard: (cardId: string, targetColumnId: string) => void;
   onSetVisibility: (cardId: string, visibility: 'internal' | 'shared' | 'confidential') => void;
   onUpdateCardDetails?: (
@@ -224,6 +232,15 @@ const COPY: Record<
     copied: string;
     mentionHint: string;
     codeHint: string;
+    timerLabel: string;
+    timerStart: string;
+    timerPause: string;
+    timerApply: string;
+    editChecklistAria: string;
+    promoteChecklistTitle: string;
+    saveChecklistBtn: string;
+    cancelChecklistBtn: string;
+    previewToggle: string;
   }
 > = {
   id: {
@@ -371,6 +388,15 @@ const COPY: Record<
     copied: 'Tersalin!',
     mentionHint: 'Mention cepat:',
     codeHint: 'Gunakan ```kode``` atau @username di komentar',
+    timerLabel: 'Worklog Timer',
+    timerStart: 'Mulai',
+    timerPause: 'Jeda',
+    timerApply: 'Catat & Stop',
+    editChecklistAria: 'Ubah teks sub-tugas',
+    promoteChecklistTitle: 'Jadikan Kartu Kanban terpisah',
+    saveChecklistBtn: 'Simpan',
+    cancelChecklistBtn: 'Batal',
+    previewToggle: 'Pratinjau frame',
   },
   en: {
     currentColumn: 'Current column',
@@ -517,6 +543,15 @@ const COPY: Record<
     copied: 'Copied!',
     mentionHint: 'Quick mention:',
     codeHint: 'Supports ```code``` blocks and @username mentions',
+    timerLabel: 'Worklog Timer',
+    timerStart: 'Start',
+    timerPause: 'Pause',
+    timerApply: 'Log & Stop',
+    editChecklistAria: 'Edit subtask text',
+    promoteChecklistTitle: 'Promote to standalone Kanban card',
+    saveChecklistBtn: 'Save',
+    cancelChecklistBtn: 'Cancel',
+    previewToggle: 'Preview frame',
   },
 };
 
@@ -584,6 +619,8 @@ function CardDetailModalContent({
   onToggleChecklistItem,
   onAddChecklistItem,
   onDeleteChecklistItem,
+  onUpdateChecklistItemText,
+  onPromoteChecklistItem,
   onMoveCard,
   onSetVisibility,
   onUpdateCardDetails,
@@ -639,8 +676,29 @@ function CardDetailModalContent({
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
   const [copiedKey, setCopiedKey] = useState<'branch' | 'embed' | ''>('');
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [editingChecklistId, setEditingChecklistId] = useState<string | null>(null);
+  const [editingChecklistText, setEditingChecklistText] = useState('');
+  const [expandedDesignId, setExpandedDesignId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
 
   if (!card) return null;
+
+  const formattedTimer = [
+    Math.floor(timerSeconds / 3600),
+    Math.floor((timerSeconds % 3600) / 60),
+    timerSeconds % 60,
+  ]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
 
   const currentColumn = columns.find((c) => c.id === card.columnId);
   const cardComments = comments.filter((c) => c.cardId === card.id);
@@ -995,6 +1053,52 @@ function CardDetailModalContent({
                     </button>
                   )}
                 </div>
+                {canEdit && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        {copy.timerLabel}:
+                      </span>
+                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {formattedTimer}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTimerRunning((r) => !r)}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          timerRunning
+                            ? 'bg-amber-100 text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200'
+                            : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        }`}
+                      >
+                        {timerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                        <span>{timerRunning ? copy.timerPause : copy.timerStart}</span>
+                      </button>
+                      {(timerSeconds > 0 || timerRunning) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const addedHours = Math.max(0.1, Number((timerSeconds / 3600).toFixed(2)));
+                            const totalHours = Number(((Number(loggedHoursInput) || 0) + addedHours).toFixed(2));
+                            setTimerRunning(false);
+                            setTimerSeconds(0);
+                            setLoggedHoursInput(String(totalHours));
+                            onUpdateCardDetails(card.id, { loggedHours: totalHours });
+                            setPlanningSaved(true);
+                            window.setTimeout(() => setPlanningSaved(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <Square className="h-3 w-3" />
+                          <span>{copy.timerApply}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {Number(estHoursInput) > 0 && (
                   <div className="mt-2.5">
                     <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
@@ -1289,51 +1393,76 @@ function CardDetailModalContent({
                 </div>
               </div>
               <div className="space-y-2">
-                {designLinks.map((link) => (
-                  <div key={link.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
-                    <div className="min-w-0">
-                      <a href={link.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
-                        {link.title || link.url} <ExternalLink className="h-3 w-3" />
-                      </a>
-                      <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{link.provider} · v{link.version}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <select
-                        aria-label={`${copy.design.reviewAriaPrefix} ${link.title || link.url}`}
-                        disabled={!canEdit || linkSaving}
-                        value={link.review_status}
-                        onChange={(event) => {
-                          setLinkSaving(true);
-                          setLinkError('');
-                          void onUpdateDesignLink(link.id, event.target.value as DesignLink['review_status'])
-                            .catch((error: unknown) => setLinkError(error instanceof Error ? error.message : copy.design.updateErr))
-                            .finally(() => setLinkSaving(false));
-                        }}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900"
-                      >
-                        {(Object.keys(copy.design.review) as DesignLink['review_status'][]).map((status) => (
-                          <option key={status} value={status}>{copy.design.review[status]}</option>
-                        ))}
-                      </select>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          disabled={linkSaving}
-                          onClick={() => {
-                            setLinkSaving(true);
-                            void onDeleteDesignLink(link.id)
-                              .catch((error: unknown) => setLinkError(error instanceof Error ? error.message : copy.design.deleteErr))
-                              .finally(() => setLinkSaving(false));
-                          }}
-                          className="text-slate-400 hover:text-rose-600 disabled:opacity-50"
-                          aria-label={copy.design.deleteAria}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                {designLinks.map((link) => {
+                  const previewSrc = validateSafeImageSource(link.frame_image_url || link.thumbnail_url || '');
+                  const isExpanded = expandedDesignId === link.id;
+                  return (
+                    <div key={link.id} className="rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {previewSrc && (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedDesignId(isExpanded ? null : link.id)}
+                              title={copy.previewToggle}
+                              className="h-9 w-14 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={previewSrc} alt={link.title || link.url} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                            </button>
+                          )}
+                          <div className="min-w-0">
+                            <a href={link.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300">
+                              {link.title || link.url} <ExternalLink className="h-3 w-3" />
+                            </a>
+                            <p className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{link.provider} · v{link.version}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select
+                            aria-label={`${copy.design.reviewAriaPrefix} ${link.title || link.url}`}
+                            disabled={!canEdit || linkSaving}
+                            value={link.review_status}
+                            onChange={(event) => {
+                              setLinkSaving(true);
+                              setLinkError('');
+                              void onUpdateDesignLink(link.id, event.target.value as DesignLink['review_status'])
+                                .catch((error: unknown) => setLinkError(error instanceof Error ? error.message : copy.design.updateErr))
+                                .finally(() => setLinkSaving(false));
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900"
+                          >
+                            {(Object.keys(copy.design.review) as DesignLink['review_status'][]).map((status) => (
+                              <option key={status} value={status}>{copy.design.review[status]}</option>
+                            ))}
+                          </select>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              disabled={linkSaving}
+                              onClick={() => {
+                                setLinkSaving(true);
+                                void onDeleteDesignLink(link.id)
+                                  .catch((error: unknown) => setLinkError(error instanceof Error ? error.message : copy.design.deleteErr))
+                                  .finally(() => setLinkSaving(false));
+                              }}
+                              className="text-slate-400 hover:text-rose-600 disabled:opacity-50"
+                              aria-label={copy.design.deleteAria}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {previewSrc && isExpanded && (
+                        <div className="mt-2 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-950">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={previewSrc} alt={link.title || link.url} referrerPolicy="no-referrer" className="max-h-64 w-full object-contain" />
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {!designLinks.length && <p className="text-xs italic text-slate-500">{copy.design.empty}</p>}
               </div>
               {canEdit && (
@@ -1534,43 +1663,108 @@ function CardDetailModalContent({
 
               {/* List */}
               <div className="flex flex-col gap-2">
-                {card.checklist.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-800/40"
-                  >
-                    <label className="flex flex-1 cursor-pointer select-none items-center gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={item.completed}
-                        disabled={!canEdit}
-                        onChange={() => onToggleChecklistItem(card.id, item.id)}
-                        className="h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60 dark:border-slate-700"
-                      />
-                      <span
-                        className={`text-sm ${
-                          item.completed
-                            ? 'text-slate-400 line-through dark:text-slate-500'
-                            : 'text-slate-700 dark:text-slate-200'
-                        }`}
-                      >
-                        {item.text}
-                      </span>
-                    </label>
+                {card.checklist.map((item) => {
+                  const isEditingThis = editingChecklistId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      {isEditingThis ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (editingChecklistText.trim() && onUpdateChecklistItemText) {
+                              onUpdateChecklistItemText(card.id, item.id, editingChecklistText.trim());
+                            }
+                            setEditingChecklistId(null);
+                          }}
+                          className="flex flex-1 items-center gap-1.5"
+                        >
+                          <input
+                            autoFocus
+                            value={editingChecklistText}
+                            onChange={(e) => setEditingChecklistText(e.target.value)}
+                            className="flex-1 rounded border border-indigo-300 bg-white px-2 py-1 text-xs text-slate-900 focus:outline-none dark:border-indigo-600 dark:bg-slate-900 dark:text-white"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                          >
+                            {copy.saveChecklistBtn}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingChecklistId(null)}
+                            className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                          >
+                            {copy.cancelChecklistBtn}
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <label className="flex flex-1 cursor-pointer select-none items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={item.completed}
+                              disabled={!canEdit}
+                              onChange={() => onToggleChecklistItem(card.id, item.id)}
+                              className="h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60 dark:border-slate-700"
+                            />
+                            <span
+                              className={`text-sm ${
+                                item.completed
+                                  ? 'text-slate-400 line-through dark:text-slate-500'
+                                  : 'text-slate-700 dark:text-slate-200'
+                              }`}
+                            >
+                              {item.text}
+                            </span>
+                          </label>
 
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => onDeleteChecklistItem(card.id, item.id)}
-                        className="p-1 text-slate-400 transition-colors hover:text-rose-500"
-                        title={copy.deleteItemTitle}
-                        aria-label={copy.deleteItemAria}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                ))}
+                          {canEdit && (
+                            <div className="flex shrink-0 items-center gap-1">
+                              {onUpdateChecklistItemText && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingChecklistId(item.id);
+                                    setEditingChecklistText(item.text);
+                                  }}
+                                  className="p-1 text-slate-400 transition-colors hover:text-indigo-600"
+                                  title={copy.editChecklistAria}
+                                  aria-label={copy.editChecklistAria}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              {onPromoteChecklistItem && (
+                                <button
+                                  type="button"
+                                  onClick={() => onPromoteChecklistItem(card, item.id, item.text)}
+                                  className="p-1 text-slate-400 transition-colors hover:text-emerald-600"
+                                  title={copy.promoteChecklistTitle}
+                                  aria-label={copy.promoteChecklistTitle}
+                                >
+                                  <KanbanSquare className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onDeleteChecklistItem(card.id, item.id)}
+                                className="p-1 text-slate-400 transition-colors hover:text-rose-500"
+                                title={copy.deleteItemTitle}
+                                aria-label={copy.deleteItemAria}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
 
                 {card.checklist.length === 0 && (
                   <p className="py-2 text-xs italic text-slate-400">

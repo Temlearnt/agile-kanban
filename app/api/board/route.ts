@@ -6,6 +6,7 @@ import { filterBoardSnapshot } from '../../../lib/board-access';
 import { can } from '../../../lib/permissions';
 import { hasCardRevisionConflict, mergeChangedCards } from '../../../lib/board-merge.mjs';
 import { notifyItemEvent } from '../../../lib/notifications';
+import { evaluateWorkflowGateFailures } from '../../../lib/workflow-gates.mjs';
 
 type Snapshot = { schemaVersion?: number; columns: unknown[]; cards: unknown[]; history: unknown[]; comments: unknown[] };
 type Release = { major: number; minor: number; patch: number; revision: number };
@@ -254,6 +255,120 @@ export async function PUT(request: Request) {
       comments: [...normalizedSnapshot.comments.filter((entry) => writableIds.has(String((entry as { cardId?: unknown }).cardId || ''))), ...currentBoard.comments.filter((entry) => hiddenIds.has(String((entry as { cardId?: unknown }).cardId || '')))],
       history: [...normalizedSnapshot.history.filter((entry) => writableIds.has(String((entry as { cardId?: unknown }).cardId || ''))), ...currentBoard.history.filter((entry) => hiddenIds.has(String((entry as { cardId?: unknown }).cardId || '')))],
     };
+
+    // Enforce server-side workflow quality/design gates (require_qa_pass / require_design_approved)
+    const prevColByCardId = new Map(
+      currentBoard.cards.flatMap((card) => {
+        if (!card || typeof card !== 'object') return [];
+        const c = card as { id?: unknown; columnId?: unknown };
+        return typeof c.id === 'string' && typeof c.columnId === 'string' ? [[c.id, c.columnId] as const] : [];
+      })
+    );
+    const colNameById = new Map(
+      normalizedSnapshot.columns.flatMap((col) => {
+        if (!col || typeof col !== 'object') return [];
+        const column = col as { id?: unknown; name?: unknown };
+        return typeof column.id === 'string' && typeof column.name === 'string' ? [[column.id, column.name] as const] : [];
+      })
+    );
+    const movedCards = normalizedSnapshot.cards.flatMap((card) => {
+      if (!card || typeof card !== 'object') return [];
+      const c = card as { id?: unknown; columnId?: unknown; title?: unknown };
+      if (typeof c.id !== 'string' || typeof c.columnId !== 'string') return [];
+      const fromCol = prevColByCardId.get(c.id);
+      if (!fromCol || fromCol === c.columnId) return [];
+      return [
+        {
+          id: c.id,
+          title: typeof c.title === 'string' ? c.title : c.id,
+          fromColumnId: fromCol,
+          toColumnId: c.columnId,
+          targetColumnName: colNameById.get(c.columnId) || c.columnId,
+        },
+      ];
+    });
+
+    if (movedCards.length > 0) {
+      let workflowStates: Array<{
+        state_key?: string;
+        label?: string;
+        require_qa_pass?: boolean;
+        require_design_approved?: boolean;
+      }> = [];
+      try {
+        const stateRows = await sql`
+          SELECT state_key, label, require_qa_pass, require_design_approved
+          FROM flowboard_workflow_states
+          WHERE project_key = ${key}
+        `;
+        workflowStates = stateRows as typeof workflowStates;
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code !== '42P01' && code !== '42703') throw error;
+      }
+
+      if (workflowStates.some((s) => s.require_qa_pass || s.require_design_approved)) {
+        const movedIds = movedCards.map((c) => c.id);
+        const bugsByCardId: Record<string, Array<{ status?: unknown }>> = {};
+        const designsByCardId: Record<string, Array<{ review_status?: unknown }>> = {};
+
+        try {
+          const bugRows = await sql`
+            SELECT item.legacy_card_id AS card_id, bug.status
+            FROM flowboard_item_bugs bug
+            JOIN flowboard_items item ON item.id = bug.item_id
+            WHERE item.project_key = ${key}
+              AND item.legacy_card_id = ANY(${movedIds})
+              AND item.deleted_at IS NULL
+              AND bug.deleted_at IS NULL
+          `;
+          for (const row of bugRows) {
+            const cid = String(row.card_id || '');
+            if (cid) (bugsByCardId[cid] ||= []).push({ status: row.status });
+          }
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (code !== '42P01' && code !== '42703') throw error;
+        }
+
+        try {
+          const designRows = await sql`
+            SELECT item.legacy_card_id AS card_id, link.review_status
+            FROM flowboard_design_links link
+            JOIN flowboard_items item ON item.id = link.item_id
+            WHERE item.project_key = ${key}
+              AND item.legacy_card_id = ANY(${movedIds})
+              AND item.deleted_at IS NULL
+              AND link.deleted_at IS NULL
+          `;
+          for (const row of designRows) {
+            const cid = String(row.card_id || '');
+            if (cid) (designsByCardId[cid] ||= []).push({ review_status: row.review_status });
+          }
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (code !== '42P01' && code !== '42703') throw error;
+        }
+
+        const gateResult = evaluateWorkflowGateFailures({
+          workflowStates,
+          bugsByCardId,
+          designsByCardId,
+          movedCards,
+        });
+        if (gateResult.blocked) {
+          const first = gateResult.failures[0];
+          return json(
+            {
+              error: `Transisi ke "${first.columnLabel}" ditolak gate alur kerja (${first.cardTitle}): ${first.reason}`,
+              code: 'WORKFLOW_GATE_BLOCKED',
+              gateFailures: gateResult.failures,
+            },
+            422
+          );
+        }
+      }
+    }
   }
     if (revision === 0) {
     try {

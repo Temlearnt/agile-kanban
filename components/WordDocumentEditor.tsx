@@ -98,6 +98,8 @@ const COPY = {
     minUnit: 'mnt',
     docFooterHint: 'Dokumen disimpan aman sebagai versi terstruktur & dapat diunduh ke Microsoft Word (.doc).',
     convertBlock: 'Jadikan kartu Kanban',
+    slashTitle: 'Ubah tipe blok (atau lanjut ketik)',
+    slashHint: 'Ketik "/" di awal baris untuk ubah blok cepat',
   },
   en: {
     modeWord: 'Word Page (Visual)',
@@ -133,25 +135,22 @@ const COPY = {
     moveDown: 'Move down',
     deleteBlock: 'Delete block',
     emptyPage: 'Click a button below or "Insert Role Template" to start writing.',
-    placeholderLine: 'Type here… (Press Enter for a new paragraph)',
+    placeholderLine: 'Type here… or type "/" for blocks (Enter for new line)',
     wordsLabel: 'Words',
     charsLabel: 'Characters',
     readLabel: 'Read time',
     minUnit: 'min',
     docFooterHint: 'Documents save with version tracking and export cleanly to Microsoft Word (.doc).',
     convertBlock: 'Convert to Kanban task',
+    slashTitle: 'Switch block type',
+    slashHint: 'Type "/" on an empty line to insert blocks quickly',
   },
 } as const;
-
-let blockCounter = 1;
-function nextBlockId() {
-  blockCounter += 1;
-  return `blk_${blockCounter}`;
-}
 
 function markdownToBlocks(markdown: string): DocBlock[] {
   const lines = markdown.split(/\r?\n/);
   const blocks: DocBlock[] = [];
+  const nextBlockId = () => `blk_${blocks.length + 1}`;
   let i = 0;
 
   while (i < lines.length) {
@@ -236,7 +235,7 @@ function markdownToBlocks(markdown: string): DocBlock[] {
 
   return blocks.length > 0
     ? blocks
-    : [{ id: nextBlockId(), type: 'paragraph', text: '' }];
+    : [{ id: 'blk_1', type: 'paragraph', text: '' }];
 }
 
 function blocksToMarkdown(blocks: DocBlock[]): string {
@@ -404,6 +403,7 @@ export function WordDocumentEditor({
   onChangeContent,
   onInsertTemplate,
   onConvertBlockToCard,
+  onSave,
   cards = [],
   lang,
 }: {
@@ -415,17 +415,38 @@ export function WordDocumentEditor({
   onChangeContent: (next: string) => void;
   onInsertTemplate: () => void;
   onConvertBlockToCard?: (text: string) => void;
+  onSave?: () => void;
   cards?: EmbeddedCardRef[];
   lang: 'id' | 'en';
 }) {
   const t = COPY[lang];
   const [mode, setMode] = useState<'word' | 'markdown'>('word');
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [slashDismissedId, setSlashDismissedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const blocks = useMemo(() => markdownToBlocks(content), [content]);
   const activeBlock =
     blocks.find((b) => b.id === focusedBlockId) || blocks[0] || null;
+
+  const slashOptions = useMemo(
+    () =>
+      [
+        { type: 'paragraph' as const, label: t.optParagraph },
+        { type: 'h1' as const, label: t.optH1 },
+        { type: 'h2' as const, label: t.optH2 },
+        { type: 'h3' as const, label: t.optH3 },
+        { type: 'bullet' as const, label: t.optBullet },
+        { type: 'numbered' as const, label: t.optNumbered },
+        { type: 'checklist' as const, label: t.optChecklist },
+        { type: 'quote' as const, label: t.optQuote },
+        { type: 'table' as const, label: t.addTable },
+        { type: 'image' as const, label: t.addImage },
+        { type: 'divider' as const, label: t.addDivider },
+      ],
+    [t]
+  );
 
   const stats = useMemo(() => {
     const trimmed = content.trim();
@@ -444,9 +465,44 @@ export function WordDocumentEditor({
     commitBlocks(next);
   };
 
+  const applySlashBlockType = (blockId: string, nextType: BlockType) => {
+    const next = blocks.map((b) => {
+      if (b.id !== blockId) return b;
+      if (nextType === 'table') {
+        return {
+          ...b,
+          type: 'table' as const,
+          text: '',
+          rows: [
+            ['Item / Fitur', 'PIC / Peran', 'Status'],
+            ['Contoh 1', 'PM / BA', 'Draft'],
+            ['Contoh 2', 'QA', 'Review'],
+          ],
+        };
+      }
+      if (nextType === 'image') {
+        return { ...b, type: 'image' as const, text: 'Screenshot / Mockup', url: '' };
+      }
+      if (nextType === 'divider') {
+        return { ...b, type: 'divider' as const, text: '' };
+      }
+      return {
+        ...b,
+        type: nextType,
+        text: '',
+        ...(nextType === 'checklist' ? { checked: false } : {}),
+      };
+    });
+    commitBlocks(next);
+    setSlashDismissedId(null);
+    setSlashIndex(0);
+  };
+
   const addBlockAfter = (type: BlockType, afterId?: string) => {
+    const idx = afterId ? blocks.findIndex((b) => b.id === afterId) : blocks.length - 1;
+    const insertAt = idx >= 0 ? idx + 1 : blocks.length;
     const newBlock: DocBlock = {
-      id: nextBlockId(),
+      id: `blk_${insertAt + 1}`,
       type,
       text: type === 'image' ? 'Screenshot / Mockup' : '',
       ...(type === 'image' ? { url: '' } : {}),
@@ -461,10 +517,10 @@ export function WordDocumentEditor({
           }
         : {}),
     };
-    const idx = afterId ? blocks.findIndex((b) => b.id === afterId) : blocks.length - 1;
     const next = [...blocks];
-    next.splice(idx + 1, 0, newBlock);
+    next.splice(insertAt, 0, newBlock);
     commitBlocks(next);
+    setSlashDismissedId(null);
     setFocusedBlockId(newBlock.id);
   };
 
@@ -1044,9 +1100,9 @@ export function WordDocumentEditor({
                           <table className="w-full border-collapse text-xs">
                             <tbody>
                               {(block.rows || []).map((row, rIdx) => (
-                                <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-50 font-semibold' : ''}>
+                                <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-50 font-semibold dark:bg-slate-800/70' : ''}>
                                   {row.map((cell, cIdx) => (
-                                    <td key={cIdx} className="border border-slate-200 p-0">
+                                    <td key={cIdx} className="border border-slate-200 p-0 dark:border-slate-700">
                                       <input
                                         value={cell}
                                         onFocus={() => setFocusedBlockId(block.id)}
@@ -1060,7 +1116,7 @@ export function WordDocumentEditor({
                                           );
                                           updateBlock(block.id, { rows: nextRows });
                                         }}
-                                        className="w-full bg-transparent px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:bg-indigo-50/40"
+                                        className="w-full bg-transparent px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:bg-indigo-50/40 dark:text-slate-100 dark:focus:bg-indigo-950/30"
                                       />
                                     </td>
                                   ))}
@@ -1127,43 +1183,118 @@ export function WordDocumentEditor({
                           )}
 
                           {isFocused ? (
-                            <textarea
-                              autoFocus
-                              rows={
-                                block.text.length > 90
-                                  ? Math.min(6, Math.ceil(block.text.length / 75))
-                                  : 1
-                              }
-                              value={block.text}
-                              placeholder={t.placeholderLine}
-                              onChange={(e) => updateBlock(block.id, { text: e.target.value })}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && !e.shiftKey) {
-                                  e.preventDefault();
-                                  const nextType =
-                                    block.type === 'bullet' ||
-                                    block.type === 'numbered' ||
-                                    block.type === 'checklist'
-                                      ? block.type
-                                      : 'paragraph';
-                                  addBlockAfter(nextType, block.id);
-                                } else if (e.key === 'Backspace' && !block.text) {
-                                  e.preventDefault();
-                                  removeBlock(block.id);
+                            <div className="relative w-full">
+                              <textarea
+                                autoFocus
+                                rows={
+                                  block.text.length > 90
+                                    ? Math.min(6, Math.ceil(block.text.length / 75))
+                                    : 1
                                 }
-                              }}
-                              className={`w-full resize-none bg-transparent outline-none ${alignClass} ${
-                                block.type === 'h1'
-                                  ? 'font-display text-xl font-bold text-slate-900 dark:text-slate-100'
-                                  : block.type === 'h2'
-                                  ? 'font-display text-base font-bold text-slate-900 dark:text-slate-100'
-                                  : block.type === 'h3'
-                                  ? 'font-display text-sm font-semibold text-slate-800 dark:text-slate-200'
-                                  : block.type === 'quote'
-                                  ? 'italic text-sm text-slate-600 dark:text-slate-400'
-                                  : 'text-sm leading-relaxed text-slate-800 dark:text-slate-200'
-                              }`}
-                            />
+                                value={block.text}
+                                placeholder={t.placeholderLine}
+                                onChange={(e) => {
+                                  if (slashDismissedId === block.id) setSlashDismissedId(null);
+                                  updateBlock(block.id, { text: e.target.value });
+                                }}
+                                onKeyDown={(e) => {
+                                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+                                    e.preventDefault();
+                                    onSave?.();
+                                    return;
+                                  }
+                                  const slashOpen =
+                                    block.text.startsWith('/') &&
+                                    block.text.length <= 14 &&
+                                    slashDismissedId !== block.id;
+                                  const q = block.text.slice(1).trim().toLowerCase();
+                                  const filteredSlash = slashOptions.filter(
+                                    (opt) => !q || opt.label.toLowerCase().includes(q) || opt.type.includes(q)
+                                  );
+                                  if (slashOpen && filteredSlash.length > 0) {
+                                    if (e.key === 'ArrowDown') {
+                                      e.preventDefault();
+                                      setSlashIndex((i) => (i + 1) % filteredSlash.length);
+                                      return;
+                                    }
+                                    if (e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      setSlashIndex((i) => (i - 1 + filteredSlash.length) % filteredSlash.length);
+                                      return;
+                                    }
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      const picked = filteredSlash[slashIndex % filteredSlash.length];
+                                      if (picked) applySlashBlockType(block.id, picked.type);
+                                      return;
+                                    }
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setSlashDismissedId(block.id);
+                                      return;
+                                    }
+                                  }
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    const nextType =
+                                      block.type === 'bullet' ||
+                                      block.type === 'numbered' ||
+                                      block.type === 'checklist'
+                                        ? block.type
+                                        : 'paragraph';
+                                    addBlockAfter(nextType, block.id);
+                                  } else if (e.key === 'Backspace' && !block.text) {
+                                    e.preventDefault();
+                                    removeBlock(block.id);
+                                  }
+                                }}
+                                className={`w-full resize-none bg-transparent outline-none ${alignClass} ${
+                                  block.type === 'h1'
+                                    ? 'font-display text-xl font-bold text-slate-900 dark:text-slate-100'
+                                    : block.type === 'h2'
+                                    ? 'font-display text-base font-bold text-slate-900 dark:text-slate-100'
+                                    : block.type === 'h3'
+                                    ? 'font-display text-sm font-semibold text-slate-800 dark:text-slate-200'
+                                    : block.type === 'quote'
+                                    ? 'italic text-sm text-slate-600 dark:text-slate-400'
+                                    : 'text-sm leading-relaxed text-slate-800 dark:text-slate-200'
+                                }`}
+                              />
+                              {block.text.startsWith('/') &&
+                                block.text.length <= 14 &&
+                                slashDismissedId !== block.id && (() => {
+                                  const q = block.text.slice(1).trim().toLowerCase();
+                                  const filteredSlash = slashOptions.filter(
+                                    (opt) => !q || opt.label.toLowerCase().includes(q) || opt.type.includes(q)
+                                  );
+                                  if (filteredSlash.length === 0) return null;
+                                  return (
+                                    <div className="absolute left-0 top-full z-30 mt-1 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#111827]">
+                                      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                        {t.slashTitle}
+                                      </p>
+                                      {filteredSlash.map((opt, idx) => (
+                                        <button
+                                          key={opt.type}
+                                          type="button"
+                                          onMouseDown={(ev) => {
+                                            ev.preventDefault();
+                                            applySlashBlockType(block.id, opt.type);
+                                          }}
+                                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                                            idx === (slashIndex % filteredSlash.length)
+                                              ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                              : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'
+                                          }`}
+                                        >
+                                          <span>{opt.label}</span>
+                                          <span className="font-mono text-[10px] text-slate-400">/{opt.type}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  );
+                                })()}
+                            </div>
                           ) : (
                             <div
                               role="button"
@@ -1240,6 +1371,12 @@ export function WordDocumentEditor({
         <textarea
           value={content}
           onChange={(e) => onChangeContent(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault();
+              onSave?.();
+            }
+          }}
           rows={18}
           className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-3 font-mono text-xs leading-relaxed text-slate-900 outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           placeholder={t.placeholderLine}
@@ -1248,7 +1385,7 @@ export function WordDocumentEditor({
 
       {/* Word Status Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 print:hidden">
-        <span>{t.docFooterHint}</span>
+        <span>{t.docFooterHint} · {t.slashHint}</span>
         <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
           {t.wordsLabel}: {stats.words} · {t.charsLabel}: {stats.chars} · {t.readLabel}:{' '}
           {stats.mins} {t.minUnit}

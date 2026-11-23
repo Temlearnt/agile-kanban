@@ -23,6 +23,7 @@ import {
   Rocket,
   ShieldAlert,
   Terminal,
+  Users,
   UsersRound,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import { SprintCharts, type SprintSnapshotRow } from '../../components/SprintCha
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import { useProjectLive } from '../../lib/use-project-live';
 
 type Row = Record<string, unknown> & {
   id?: string;
@@ -473,6 +475,8 @@ export default function OperationsPage() {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [userId, setUserId] = useState('');
+  const [userName, setUserName] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [acceptedRisk, setAcceptedRisk] = useState(false);
@@ -600,10 +604,40 @@ export default function OperationsPage() {
       if (!key) {
         setError(t.errMissingProject);
         setLoading(false);
-      } else void refresh(key);
+      } else {
+        if (neon) {
+          void neon.auth.getSession().then(({ data: sessionData }) => {
+            if (sessionData.session?.user) {
+              setUserId(sessionData.session.user.id);
+              setUserName(sessionData.session.user.email?.split('@')[0] || sessionData.session.user.email || '');
+            }
+          });
+        }
+        void refresh(key);
+      }
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh, t.errMissingProject]);
+
+  const { peers: livePeers, connected: liveConnected } = useProjectLive({
+    projectKey: project,
+    activeView: 'operations',
+    activeTargetId: panel,
+    userName,
+    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    getToken: async () => {
+      try {
+        return await token();
+      } catch {
+        return null;
+      }
+    },
+    onBoardRevisionChanged: () => {
+      if (project) void refresh(project);
+    },
+  });
+
+  const activeTeammates = livePeers.filter((peer) => peer.userId !== userId);
 
   const updateForm = (key: keyof typeof form, value: string) =>
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -1049,6 +1083,18 @@ export default function OperationsPage() {
         project={project}
         lang={lang}
         onChangeLang={setLang}
+        rightExtra={
+          activeTeammates.length > 0 ? (
+            <span
+              title={activeTeammates.map((p) => `${p.userName || 'Rekan'} (${p.activeView})`).join(', ')}
+              className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <Users className="h-3 w-3" />
+              <span>{activeTeammates.length + 1} online</span>
+            </span>
+          ) : null
+        }
       />
 
       <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">

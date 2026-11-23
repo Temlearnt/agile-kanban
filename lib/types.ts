@@ -118,6 +118,7 @@ export interface DesignLink {
   provider: string;
   title: string;
   thumbnail_url: string | null;
+  frame_image_url?: string | null;
   review_status: 'pending' | 'approved' | 'changes_requested';
   version: number;
   created_at: string;
