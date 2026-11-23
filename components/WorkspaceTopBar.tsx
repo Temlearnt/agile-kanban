@@ -1,17 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  Bell,
+  ChevronDown,
   ClipboardCheck,
+  Database,
   FileSpreadsheet,
   FileText,
+  Filter,
+  GitBranch,
   GitMerge,
   Kanban,
+  Layers,
+  MapPin,
+  Network,
+  Palette,
+  Rocket,
   Search,
+  ShieldAlert,
   UsersRound,
+  Zap,
 } from 'lucide-react';
 import { FlowBoardIcon } from './Logo';
 import { LanguageToggle } from './LanguageToggle';
@@ -23,6 +35,7 @@ export type ProjectNavSection =
   | 'board'
   | 'operations'
   | 'content'
+  | 'diagrams'
   | 'tools'
   | 'members'
   | 'import';
@@ -32,30 +45,83 @@ type ProjectSummary = {
   name: string;
 };
 
+type SubMenuEntry = {
+  label: string;
+  desc?: string;
+  href: string;
+  Icon: typeof Kanban;
+};
+
 const LABELS = {
   id: {
     allProjects: 'Workspace',
-    board: 'Kanban',
-    operations: 'Operasi & QA',
+    board: 'Board',
+    operations: 'Ops & QA',
     content: 'Dokumen & Git',
-    tools: 'Desain & Otomasi',
+    diagrams: 'Diagram & Skema',
+    tools: 'Alur & Aturan',
     members: 'Anggota',
-    import: 'Impor',
-    backBoard: 'Ke Papan',
+    import: 'Impor CSV',
+    backBoard: 'Ke Board',
     switchProject: 'Ganti proyek aktif',
     cmdButton: 'Cari / Perintah',
+    subOps: [
+      { key: 'planning', label: 'Sprint & Backlog', desc: 'Sprint aktif & progres' },
+      { key: 'qa', label: 'QA & API Tester', desc: 'Test case, run & endpoint' },
+      { key: 'release', label: 'Rilis & Environment', desc: 'Versi & staging' },
+      { key: 'security', label: 'Security & Insiden', desc: 'Temuan & timeline' },
+    ],
+    subContent: [
+      { key: 'document', label: 'Dokumen Specs', desc: 'BRD, SRS, ADR & Runbook' },
+      { key: 'git', label: 'Git & Webhooks', desc: 'Repo, PR & aktivitas commit' },
+    ],
+    subDiagrams: [
+      { key: 'diagram', label: 'Diagram Alur & Arsitektur', desc: 'RAPTOR Visual, Mermaid & UML' },
+      { key: 'schema', label: 'Skema Database (ERD)', desc: 'Tabel, relasi & SQL DDL' },
+    ],
+    subTools: [
+      { key: 'workflows', label: 'Workflow & Pohon Fitur', desc: 'Tahapan, DoD & Feature Tree' },
+      { key: 'automations', label: 'Aturan Otomasi (Rules)', desc: 'Trigger → Action otomatis' },
+      { key: 'notifications', label: 'Notifikasi & ChatOps', desc: 'Telegram, Discord, Slack' },
+      { key: 'filters', label: 'Filter Board Tersimpan', desc: 'Filter no-code untuk Kanban' },
+      { key: 'tokens', label: 'Design System Tokens', desc: 'Warna, spasi & ekspor CSS' },
+      { key: 'annotations', label: 'Anotasi Mockup Frame', desc: 'Pin review UI/UX' },
+    ],
   },
   en: {
     allProjects: 'Workspace',
-    board: 'Kanban',
+    board: 'Board',
     operations: 'Ops & QA',
     content: 'Docs & Git',
-    tools: 'Design & Rules',
+    diagrams: 'Diagrams & DB',
+    tools: 'Workflows & Rules',
     members: 'Members',
-    import: 'Import',
+    import: 'Import CSV',
     backBoard: 'Board',
     switchProject: 'Switch active project',
     cmdButton: 'Search / Command',
+    subOps: [
+      { key: 'planning', label: 'Sprints & Backlog', desc: 'Active sprint & traceability' },
+      { key: 'qa', label: 'QA & API Tester', desc: 'Test cases, runs & endpoints' },
+      { key: 'release', label: 'Releases & Env', desc: 'Versions & pipelines' },
+      { key: 'security', label: 'Security & Incidents', desc: 'Findings & incident log' },
+    ],
+    subContent: [
+      { key: 'document', label: 'Documents & Specs', desc: 'BRD, SRS, ADR & Runbooks' },
+      { key: 'git', label: 'Git & Webhooks', desc: 'Repos, PRs & commit feed' },
+    ],
+    subDiagrams: [
+      { key: 'diagram', label: 'Flow & Arch Diagrams', desc: 'RAPTOR Canvas, Mermaid & UML' },
+      { key: 'schema', label: 'Database Schema (ERD)', desc: 'Tables, keys & SQL DDL' },
+    ],
+    subTools: [
+      { key: 'workflows', label: 'Workflows & Feature Tree', desc: 'Stages, DoD & Epic hierarchy' },
+      { key: 'automations', label: 'Automation Rules', desc: 'Trigger → Action rules' },
+      { key: 'notifications', label: 'ChatOps & Alerts', desc: 'Telegram, Discord, Slack' },
+      { key: 'filters', label: 'Saved Board Filters', desc: 'No-code board views' },
+      { key: 'tokens', label: 'Design System Tokens', desc: 'Colors, spacing & CSS vars' },
+      { key: 'annotations', label: 'Frame Annotations', desc: 'Visual UI/UX review pins' },
+    ],
   },
 } as const;
 
@@ -78,6 +144,26 @@ export function WorkspaceTopBar({
   const router = useRouter();
   const qs = project ? `?project=${encodeURIComponent(project)}` : '';
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [openMenu, setOpenMenu] = useState<ProjectNavSection | null>(null);
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [openMenu]);
 
   useEffect(() => {
     if (!project) return;
@@ -113,7 +199,8 @@ export function WorkspaceTopBar({
   const sectionPathMap: Record<ProjectNavSection, string> = {
     board: '/board',
     operations: '/operations',
-    content: '/project-content',
+    content: '/project-content?tab=document',
+    diagrams: '/project-content?tab=diagram',
     tools: '/project-tools',
     members: '/project-members',
     import: '/import',
@@ -124,33 +211,85 @@ export function WorkspaceTopBar({
     label: string;
     href: string;
     Icon: typeof Kanban;
+    submenu?: SubMenuEntry[];
   }> = [
     { key: 'board', label: t.board, href: `/board${qs}`, Icon: Kanban },
-    { key: 'operations', label: t.operations, href: `/operations${qs}`, Icon: ClipboardCheck },
-    { key: 'content', label: t.content, href: `/project-content${qs}`, Icon: FileText },
-    { key: 'tools', label: t.tools, href: `/project-tools${qs}`, Icon: GitMerge },
-    { key: 'members', label: t.members, href: `/project-members${qs}`, Icon: UsersRound },
-    { key: 'import', label: t.import, href: `/import${qs}`, Icon: FileSpreadsheet },
+    {
+      key: 'operations',
+      label: t.operations,
+      href: `/operations${qs}`,
+      Icon: ClipboardCheck,
+      submenu: [
+        { label: t.subOps[0].label, desc: t.subOps[0].desc, href: `/operations${qs}&tab=planning`, Icon: Layers },
+        { label: t.subOps[1].label, desc: t.subOps[1].desc, href: `/operations${qs}&tab=qa`, Icon: ClipboardCheck },
+        { label: t.subOps[2].label, desc: t.subOps[2].desc, href: `/operations${qs}&tab=release`, Icon: Rocket },
+        { label: t.subOps[3].label, desc: t.subOps[3].desc, href: `/operations${qs}&tab=security`, Icon: ShieldAlert },
+      ],
+    },
+    {
+      key: 'content',
+      label: t.content,
+      href: `/project-content${qs}&tab=document`,
+      Icon: FileText,
+      submenu: [
+        { label: t.subContent[0].label, desc: t.subContent[0].desc, href: `/project-content${qs}&tab=document`, Icon: FileText },
+        { label: t.subContent[1].label, desc: t.subContent[1].desc, href: `/project-content${qs}&tab=git`, Icon: GitBranch },
+      ],
+    },
+    {
+      key: 'diagrams',
+      label: t.diagrams,
+      href: `/project-content${qs}&tab=diagram`,
+      Icon: Network,
+      submenu: [
+        { label: t.subDiagrams[0].label, desc: t.subDiagrams[0].desc, href: `/project-content${qs}&tab=diagram`, Icon: Network },
+        { label: t.subDiagrams[1].label, desc: t.subDiagrams[1].desc, href: `/project-content${qs}&tab=schema`, Icon: Database },
+      ],
+    },
+    {
+      key: 'tools',
+      label: t.tools,
+      href: `/project-tools${qs}`,
+      Icon: GitMerge,
+      submenu: [
+        { label: t.subTools[0].label, desc: t.subTools[0].desc, href: `/project-tools${qs}&tab=workflows`, Icon: GitMerge },
+        { label: t.subTools[1].label, desc: t.subTools[1].desc, href: `/project-tools${qs}&tab=automations`, Icon: Zap },
+        { label: t.subTools[2].label, desc: t.subTools[2].desc, href: `/project-tools${qs}&tab=notifications`, Icon: Bell },
+        { label: t.subTools[3].label, desc: t.subTools[3].desc, href: `/project-tools${qs}&tab=filters`, Icon: Filter },
+        { label: t.subTools[4].label, desc: t.subTools[4].desc, href: `/project-tools${qs}&tab=tokens`, Icon: Palette },
+        { label: t.subTools[5].label, desc: t.subTools[5].desc, href: `/project-tools${qs}&tab=annotations`, Icon: MapPin },
+      ],
+    },
+    {
+      key: 'members',
+      label: t.members,
+      href: `/project-members${qs}`,
+      Icon: UsersRound,
+      submenu: [
+        { label: t.members, href: `/project-members${qs}`, Icon: UsersRound },
+        { label: t.import, href: `/import${qs}`, Icon: FileSpreadsheet },
+      ],
+    },
   ];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-6">
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6">
         {/* Left: Brand, Workspace Crumb & Project Switcher */}
-        <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2">
           <Link
             href="/dashboard"
             className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-slate-900 transition-colors hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
           >
-            <FlowBoardIcon size={28} />
-            <span className="font-display text-base font-semibold tracking-tight hidden sm:inline">
+            <FlowBoardIcon size={26} />
+            <span className="hidden font-display text-base font-semibold tracking-tight sm:inline">
               flowboard
             </span>
           </Link>
-          <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">/</span>
+          <span className="hidden text-slate-300 dark:text-slate-700 xl:inline">/</span>
           <Link
             href="/dashboard"
-            className="hidden text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200 sm:inline whitespace-nowrap"
+            className="hidden whitespace-nowrap text-xs font-medium text-slate-500 hover:text-slate-900 xl:inline dark:text-slate-400 dark:hover:text-slate-200"
           >
             {t.allProjects}
           </Link>
@@ -164,9 +303,11 @@ export function WorkspaceTopBar({
                   onChange={(e) => {
                     const nextKey = e.target.value;
                     if (!nextKey || nextKey === project) return;
-                    router.push(`${sectionPathMap[activeSection]}?project=${encodeURIComponent(nextKey)}`);
+                    const base = sectionPathMap[activeSection];
+                    const sep = base.includes('?') ? '&' : '?';
+                    router.push(`${base}${sep}project=${encodeURIComponent(nextKey)}`);
                   }}
-                  className="max-w-[165px] truncate rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1 font-mono text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="max-w-[155px] truncate rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1 font-mono text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   {projects.map((p) => (
                     <option key={p.project_key} value={p.project_key}>
@@ -175,7 +316,7 @@ export function WorkspaceTopBar({
                   ))}
                 </select>
               ) : (
-                <span className="hidden max-w-[160px] truncate font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 md:inline">
+                <span className="hidden max-w-[150px] truncate font-mono text-xs font-semibold text-slate-700 md:inline dark:text-slate-300">
                   {projectName || project}
                 </span>
               )}
@@ -183,35 +324,84 @@ export function WorkspaceTopBar({
           )}
         </div>
 
-        {/* Center: Unified Project Module Switcher */}
+        {/* Center: Unified Project Module Switcher with Contextual Submenus */}
         {project && (
           <nav
+            ref={navRef}
             aria-label="Project modules"
-            className="hidden items-center gap-1 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-800 dark:bg-slate-900/70 lg:flex"
+            className="hidden items-center gap-0.5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 lg:flex dark:border-slate-800 dark:bg-slate-900/80"
           >
-            {navItems.map(({ key, label, href, Icon }) => {
-              const isActive = activeSection === key;
+            {navItems.map(({ key, label, href, Icon, submenu }) => {
+              const isActive =
+                activeSection === key ||
+                (activeSection === 'import' && key === 'members');
+              const isOpen = openMenu === key;
               return (
-                <Link
-                  key={key}
-                  href={href}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                    isActive
-                      ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-800 dark:text-indigo-300'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{label}</span>
-                </Link>
+                <div key={key} className="relative flex items-center">
+                  <Link
+                    href={href}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setOpenMenu(null)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      submenu ? 'pr-1.5' : ''
+                    } ${
+                      isActive
+                        ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-800 dark:text-indigo-300'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{label}</span>
+                  </Link>
+                  {submenu && (
+                    <button
+                      type="button"
+                      aria-label={`${label} menu`}
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenMenu((cur) => (cur === key ? null : key))}
+                      className={`-ml-0.5 rounded-md p-1 text-slate-400 transition-colors hover:text-slate-700 dark:hover:text-slate-200 ${
+                        isOpen ? 'text-indigo-600 dark:text-indigo-400' : ''
+                      }`}
+                    >
+                      <ChevronDown className={`h-3 w-3 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                    </button>
+                  )}
+
+                  {submenu && isOpen && (
+                    <div className="absolute left-0 top-10 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#111827]">
+                      {submenu.map((entry) => {
+                        const EntryIcon = entry.Icon;
+                        return (
+                          <Link
+                            key={entry.href}
+                            href={entry.href}
+                            onClick={() => setOpenMenu(null)}
+                            className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/80"
+                          >
+                            <EntryIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                            <div className="min-w-0">
+                              <span className="block text-xs font-semibold text-slate-900 dark:text-slate-100">
+                                {entry.label}
+                              </span>
+                              {entry.desc && (
+                                <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                  {entry.desc}
+                                </span>
+                              )}
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </nav>
         )}
 
         {/* Right: Cmd+K, Presence, Utilities & Back Action */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {rightExtra}
           <button
             type="button"
@@ -220,7 +410,7 @@ export function WorkspaceTopBar({
             className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 md:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
           >
             <Search className="h-3.5 w-3.5 text-slate-400" />
-            <span className="hidden xl:inline">{t.cmdButton}</span>
+            <span className="hidden 2xl:inline">{t.cmdButton}</span>
             <kbd className="rounded border border-slate-200 bg-white px-1 py-0.2 font-mono text-[10px] text-slate-400 dark:border-slate-600 dark:bg-slate-900">
               ⌘K
             </kbd>
@@ -233,7 +423,7 @@ export function WorkspaceTopBar({
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.backBoard}</span>
+              <span className="hidden xl:inline">{t.backBoard}</span>
             </Link>
           )}
         </div>
@@ -242,7 +432,10 @@ export function WorkspaceTopBar({
       {/* Mobile horizontal switcher strip */}
       {project && (
         <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-1.5 dark:border-slate-800/80 lg:hidden">
-          {navItems.map(({ key, label, href, Icon }) => {
+          {[
+            ...navItems.map(({ key, label, href, Icon }) => ({ key, label, href, Icon })),
+            { key: 'schema' as const, label: lang === 'id' ? 'Skema DB' : 'DB Schema', href: `/project-content${qs}&tab=schema`, Icon: Database },
+          ].map(({ key, label, href, Icon }) => {
             const isActive = activeSection === key;
             return (
               <Link

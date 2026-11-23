@@ -6,12 +6,14 @@ import {
   Bell,
   ClipboardCheck,
   Command,
+  Database,
   FileSpreadsheet,
   FileText,
   GitBranch,
   Kanban,
   LayoutDashboard,
   Moon,
+  Network,
   Palette,
   Rocket,
   Search,
@@ -21,6 +23,7 @@ import {
   UsersRound,
   Workflow,
   X,
+  Zap,
 } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
 import { isNeonConfigured, neon } from '../lib/neon';
@@ -140,7 +143,10 @@ export function GlobalCommandPalette() {
           q: pk ? `/operations${q}&tab=qa` : '/dashboard',
           r: pk ? `/operations${q}&tab=release` : '/dashboard',
           d: pk ? `/project-content${q}&tab=document` : '/dashboard',
+          f: pk ? `/project-content${q}&tab=diagram` : '/dashboard',
+          e: pk ? `/project-content${q}&tab=schema` : '/dashboard',
           g: pk ? `/project-content${q}&tab=git` : '/dashboard',
+          a: pk ? `/project-tools${q}&tab=automations` : '/dashboard',
           t: pk ? `/project-tools${q}&tab=workflows` : '/dashboard',
           u: pk ? `/project-tools${q}&tab=tokens` : '/dashboard',
           m: pk ? `/project-members${q}` : '/dashboard',
@@ -256,11 +262,27 @@ export function GlobalCommandPalette() {
             },
             {
               id: 'docs',
-              label: lang === 'id' ? 'Dokumen & Diagram Proyek' : 'Project Docs & Diagrams',
+              label: lang === 'id' ? 'Dokumen Specs (BRD, SRS, ADR)' : 'Documents & Specs (BRD, SRS, ADR)',
               hint: 'G then D',
-              keywords: 'docs brd srs adr diagram mermaid',
+              keywords: 'docs brd srs adr runbook specs',
               Icon: FileText,
               run: () => go(`/project-content${qs}&tab=document`),
+            },
+            {
+              id: 'diagrams',
+              label: lang === 'id' ? 'Diagram Alur & Arsitektur (RAPTOR / Mermaid)' : 'Flow & Architecture Diagrams (RAPTOR / Mermaid)',
+              hint: 'G then F',
+              keywords: 'diagram flowchart raptor mermaid plantuml architecture',
+              Icon: Network,
+              run: () => go(`/project-content${qs}&tab=diagram`),
+            },
+            {
+              id: 'schema',
+              label: lang === 'id' ? 'Skema Database & ERD' : 'Database Schema & ERD',
+              hint: 'G then E',
+              keywords: 'db database schema erd sql tables relations',
+              Icon: Database,
+              run: () => go(`/project-content${qs}&tab=schema`),
             },
             {
               id: 'git',
@@ -271,20 +293,28 @@ export function GlobalCommandPalette() {
               run: () => go(`/project-content${qs}&tab=git`),
             },
             {
+              id: 'automations',
+              label: lang === 'id' ? 'Aturan Otomasi (Rules Trigger → Action)' : 'Automation Rules (Trigger → Action)',
+              hint: 'G then A',
+              keywords: 'automation rules trigger action',
+              Icon: Zap,
+              run: () => go(`/project-tools${qs}&tab=automations`),
+            },
+            {
+              id: 'workflows',
+              label: lang === 'id' ? 'Workflow Gates & Pohon Fitur' : 'Workflow Gates & Feature Tree',
+              hint: 'G then T',
+              keywords: 'workflow gates feature tree stages',
+              Icon: Workflow,
+              run: () => go(`/project-tools${qs}&tab=workflows`),
+            },
+            {
               id: 'design-tokens',
-              label: lang === 'id' ? 'Design System Tokens & Frame Mockup' : 'Design System Tokens & Mockups',
+              label: lang === 'id' ? 'Design System Tokens & Mockup' : 'Design System Tokens & Mockups',
               hint: 'G then U',
               keywords: 'design tokens figma ui ux mockup annotation',
               Icon: Palette,
               run: () => go(`/project-tools${qs}&tab=tokens`),
-            },
-            {
-              id: 'workflows',
-              label: lang === 'id' ? 'Workflow Gates & Otomasi' : 'Workflow Gates & Automations',
-              hint: 'G then T',
-              keywords: 'workflow gates automation rules',
-              Icon: Workflow,
-              run: () => go(`/project-tools${qs}&tab=workflows`),
             },
             {
               id: 'channels',
@@ -343,8 +373,8 @@ export function GlobalCommandPalette() {
           <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
           <span>
             {lang === 'id'
-              ? 'Chord G aktif: B Board · O Ops · Q QA · R Release · D Docs · U Design · M Anggota · H Home'
-              : 'G-chord: B Board · O Ops · Q QA · R Release · D Docs · U Design · M Members · H Home'}
+              ? 'Chord G: B Board · O Ops · Q QA · D Dok · F Diagram · E Skema DB · A Rules · M Anggota'
+              : 'G-chord: B Board · O Ops · Q QA · D Docs · F Diagram · E DB Schema · A Rules · M Members'}
           </span>
         </div>
       )}
@@ -508,7 +538,7 @@ export function GlobalCommandPalette() {
                 </span>
               </span>
               <span className="hidden sm:inline font-mono">
-                {lang === 'id' ? 'Tips: Tekan G lalu B/O/Q/R/D/U/M' : 'Tip: Press G then B/O/Q/R/D/U/M'}
+                {lang === 'id' ? 'Tips: Tekan G lalu B/O/Q/D/F/E/A/M' : 'Tip: Press G then B/O/Q/D/F/E/A/M'}
               </span>
             </div>
           </div>

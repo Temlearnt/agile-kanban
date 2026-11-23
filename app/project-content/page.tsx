@@ -4,32 +4,42 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Check,
+  ChevronDown,
   Copy,
+  Database,
   ExternalLink,
   FileText,
   GitBranch,
   History,
+  ListFilter,
   Loader2,
   MessageSquare,
+  PanelLeft,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
+  SlidersHorizontal,
   Trash2,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
+import { DbSchemaEditor, getDbSchemaPreset } from '../../components/DbSchemaEditor';
 import {
-  RAPTOR_PRESETS,
+  getRaptorPresets,
   RaptorFlowchartEditor,
   raptorNodesToMermaid,
 } from '../../components/RaptorFlowchartEditor';
 import { WordDocumentEditor, type EmbeddedCardRef } from '../../components/WordDocumentEditor';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
-import { useLanguage } from '../../lib/i18n';
+import { useLanguage, type Lang } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
+
+type ContentTab = 'document' | 'diagram' | 'schema' | 'git';
 
 type DocumentRow = {
   id: string;
@@ -39,6 +49,7 @@ type DocumentRow = {
   current_version: number;
   visibility: string;
   content: string;
+  updated_at?: string;
 };
 
 type DiagramRow = {
@@ -48,6 +59,7 @@ type DiagramRow = {
   source: string;
   version: number;
   visibility: string;
+  updated_at?: string;
 };
 
 type DocVersionRow = {
@@ -72,7 +84,6 @@ function computeLineDiff(oldText: string, newText: string) {
   const newLines = newText.split(/\r?\n/);
   const m = oldLines.length;
   const n = newLines.length;
-  // Fast fallback for very large files (> 400 lines)
   if (m * n > 160_000) {
     return [
       ...oldLines.map((line) => ({ kind: 'removed' as const, line })),
@@ -107,80 +118,143 @@ function computeLineDiff(oldText: string, newText: string) {
   return out;
 }
 
-const docTypeNames: Record<string, { label: string; role: string; starter: string }> = {
-  brd: {
-    label: 'BRD',
-    role: 'BA & PM',
-    starter:
-      '# Business Requirements Document\n\n## Latar Belakang & Tujuan\n- Menjelaskan masalah bisnis yang ingin diselesaikan.\n\n## Ruang Lingkup\n- [ ] Fitur utama\n- [ ] Kriteria keberhasilan\n',
-  },
-  srs: {
-    label: 'SRS',
-    role: 'Architect & Tech Lead',
-    starter:
-      '# Software Requirements Specification\n\n## Arsitektur Sistem\n- Komponen frontend, API, dan database.\n\n## Kebutuhan Non-Fungsional\n- Latensi target < 200ms\n- Otorisasi berbasis peran proyek\n',
-  },
-  user_story: {
-    label: 'User Story',
-    role: 'PM & BA',
-    starter:
-      '# User Story\n\nSebagai **peran pengguna**, saya ingin **melakukan aksi**, agar **mendapatkan manfaat**.\n\n## Acceptance Criteria\n- [ ] Skenario sukses berjalan\n- [ ] Pesan error tampil jelas saat validasi gagal\n',
-  },
-  test_plan: {
-    label: 'Test Plan',
-    role: 'QA Engineer',
-    starter:
-      '# QA Test Plan\n\n## Cakupan Pengujian\n- [ ] Functional & Regression\n- [ ] Security & Negative Cases\n\n## Kriteria Keluar (Exit Criteria)\n- Zero blocker & critical bugs\n',
-  },
-  adr: {
-    label: 'ADR',
-    role: 'Tech Lead',
-    starter:
-      '# Architecture Decision Record\n\n## Konteks\nAlasan teknis di balik keputusan ini.\n\n## Keputusan & Konsekuensi\nDampak ke maintainability, performa, dan keamanan.\n',
-  },
-  runbook: {
-    label: 'Runbook',
-    role: 'DevOps & SRE',
-    starter:
-      '# Operational Runbook\n\n## Prosedur Penanganan\n1. Periksa metrik & log error\n2. Jalankan langkah mitigasi aman\n3. Dokumentasikan post-mortem\n',
-  },
-};
+function getDocTypeNames(
+  lang: Lang
+): Record<string, { label: string; role: string; starter: string }> {
+  if (lang === 'en') {
+    return {
+      brd: {
+        label: 'BRD',
+        role: 'BA & PM',
+        starter:
+          '# Business Requirements Document\n\n## Background & Objective\n- Define the business problem and measurable outcomes.\n\n## Scope\n- [ ] Core deliverables\n- [ ] Success metrics\n',
+      },
+      srs: {
+        label: 'SRS',
+        role: 'Architect & Tech Lead',
+        starter:
+          '# Software Requirements Specification\n\n## System Architecture\n- Frontend, API, and relational schema boundaries.\n\n## Non-Functional Requirements\n- Target p95 latency < 200ms\n- Project-scoped RBAC authorization\n',
+      },
+      user_story: {
+        label: 'User Story',
+        role: 'PM & BA',
+        starter:
+          '# User Story\n\nAs a **user role**, I want **action**, so that **measurable value**.\n\n## Acceptance Criteria\n- [ ] Happy path completes cleanly\n- [ ] Clear validation error shown on invalid input\n',
+      },
+      test_plan: {
+        label: 'Test Plan',
+        role: 'QA Engineer',
+        starter:
+          '# QA Test Plan\n\n## Test Coverage\n- [ ] Functional & Regression\n- [ ] Security & Negative Cases\n\n## Exit Criteria\n- Zero open critical/blocker bugs\n',
+      },
+      adr: {
+        label: 'ADR',
+        role: 'Tech Lead',
+        starter:
+          '# Architecture Decision Record\n\n## Context\nTechnical drivers behind this architecture decision.\n\n## Decision & Consequences\nImpact on maintainability, performance, and security.\n',
+      },
+      runbook: {
+        label: 'Runbook',
+        role: 'DevOps & SRE',
+        starter:
+          '# Operational Runbook\n\n## Mitigation Procedure\n1. Inspect error metrics and structured logs\n2. Execute safe rollback or mitigation command\n3. Record timeline and post-mortem action items\n',
+      },
+    };
+  }
 
-const DEFAULT_RAPTOR_MERMAID = raptorNodesToMermaid(RAPTOR_PRESETS.feature);
+  return {
+    brd: {
+      label: 'BRD',
+      role: 'BA & PM',
+      starter:
+        '# Business Requirements Document\n\n## Latar Belakang & Tujuan\n- Menjelaskan masalah bisnis yang ingin diselesaikan.\n\n## Ruang Lingkup\n- [ ] Fitur utama\n- [ ] Kriteria keberhasilan\n',
+    },
+    srs: {
+      label: 'SRS',
+      role: 'Architect & Tech Lead',
+      starter:
+        '# Software Requirements Specification\n\n## Arsitektur Sistem\n- Komponen frontend, API, dan database.\n\n## Kebutuhan Non-Fungsional\n- Latensi target < 200ms\n- Otorisasi berbasis peran proyek\n',
+    },
+    user_story: {
+      label: 'User Story',
+      role: 'PM & BA',
+      starter:
+        '# User Story\n\nSebagai **peran pengguna**, saya ingin **melakukan aksi**, agar **mendapatkan manfaat**.\n\n## Acceptance Criteria\n- [ ] Skenario sukses berjalan\n- [ ] Pesan error tampil jelas saat validasi gagal\n',
+    },
+    test_plan: {
+      label: 'Test Plan',
+      role: 'QA Engineer',
+      starter:
+        '# QA Test Plan\n\n## Cakupan Pengujian\n- [ ] Functional & Regression\n- [ ] Security & Negative Cases\n\n## Kriteria Keluar (Exit Criteria)\n- Zero blocker & critical bugs\n',
+    },
+    adr: {
+      label: 'ADR',
+      role: 'Tech Lead',
+      starter:
+        '# Architecture Decision Record\n\n## Konteks\nAlasan teknis di balik keputusan ini.\n\n## Keputusan & Konsekuensi\nDampak ke maintainability, performa, dan keamanan.\n',
+    },
+    runbook: {
+      label: 'Runbook',
+      role: 'DevOps & SRE',
+      starter:
+        '# Operational Runbook\n\n## Prosedur Penanganan\n1. Periksa metrik & log error\n2. Jalankan langkah mitigasi aman\n3. Dokumentasikan post-mortem\n',
+    },
+  };
+}
+
+function getDefaultFlowSource(lang: Lang): string {
+  return raptorNodesToMermaid(getRaptorPresets(lang).feature, lang);
+}
+
+function formatRelativeTime(iso: string | undefined, lang: Lang): string {
+  if (!iso) return lang === 'id' ? 'baru saja' : 'just now';
+  const diffMs = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diffMs) || diffMs < 60_000) return lang === 'id' ? 'baru saja' : 'just now';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return lang === 'id' ? `${mins}m lalu` : `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return lang === 'id' ? `${hrs}j lalu` : `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return lang === 'id' ? `${days}h lalu` : `${days}d ago`;
+}
 
 const COPY = {
   id: {
     defaultProject: 'Proyek',
-    backBoard: 'Kembali ke papan',
-    subtitle:
-      'Dokumen terstruktur untuk PM, BA, dan QA, diagram alur visual, serta linimasa Git untuk developer.',
-    tabDocument: 'Dokumen · PM/BA/QA',
-    tabDiagram: 'Diagram · Visual/Arsitektur',
-    tabGit: 'Integrasi Git · Developer',
-    newDoc: 'Buat dokumen baru',
-    newDiagram: 'Buat diagram baru',
-    noDocs: 'Belum ada dokumen tersimpan.',
-    noDiagrams: 'Belum ada diagram tersimpan.',
-    titleLabel: 'Judul',
+    subtitle: 'Dokumen spesifikasi, diagram alur visual, skema DB (ERD), dan linimasa Git.',
+    tabDocument: 'Dokumen & Specs',
+    tabDiagram: 'Diagram Alur',
+    tabSchema: 'Skema DB (ERD)',
+    tabGit: 'Git & Webhook',
+    newDoc: 'Dokumen Baru',
+    newDiagram: 'Diagram Baru',
+    newSchema: 'Skema DB Baru',
+    noDocs: 'Belum ada dokumen yang cocok.',
+    noDiagrams: 'Belum ada diagram alur yang cocok.',
+    noSchemas: 'Belum ada skema DB (ERD) tersimpan.',
+    assetSearchPh: 'Cari judul aset…',
+    filterAll: 'Semua',
+    toggleAssets: 'Daftar Aset',
+    titlePlaceholderDoc: 'Judul dokumen (mis. BRD Checkout V2)…',
+    titlePlaceholderDiagram: 'Judul diagram alur (mis. Alur Validasi Pembayaran)…',
+    titlePlaceholderSchema: 'Judul skema DB (mis. Skema Core Billing)…',
+    propertiesBtn: 'Properti',
     templateLabel: 'Template & Peran',
-    insertStarter: 'Isi Kerangka Template',
-    formatLabel: 'Format diagram',
+    formatLabel: 'Format Sintaks',
+    schemaFormatLabel: 'Format: Mermaid erDiagram',
     statusLabel: 'Tahap Persetujuan',
     visibilityLabel: 'Visibilitas',
     visInternal: 'Internal tim',
     visShared: 'Dibagikan ke stakeholder',
     visConfidential: 'Confidential',
-    modeEdit: 'Mode Tulis',
-    modePreview: 'Pratinjau Rapi',
-    contentDocLabel: 'Isi dokumen (Markdown)',
-    contentDiagramLabel: 'Sumber diagram',
-    contentPlaceholder: 'Tulis konten di sini…',
-    starterDiagramLabel: 'Templat cepat:',
-    visualFlowTitle: 'Pratinjau Alur Visual (Untuk Non-Developer)',
-    previewLabel: 'Pratinjau teks sumber',
-    previewEmpty: 'Pratinjau muncul saat sumber diagram diisi.',
-    saveChanges: 'Simpan perubahan',
-    createDraft: 'Buat draft',
+    approvalLabels: {
+      draft: 'Draft',
+      review: 'Review',
+      approved: 'Disetujui',
+      archived: 'Arsip',
+    },
+    saveChanges: 'Simpan',
+    createDraft: 'Buat Draft',
     errNeon: 'Neon belum dikonfigurasi.',
     errSignin: 'Silakan masuk kembali.',
     errLoadDocs: 'Gagal memuat dokumen proyek.',
@@ -218,8 +292,8 @@ const COPY = {
     noticeGitConnect: 'Repositori berhasil dihubungkan.',
     errGitToggle: 'Pengaturan repositori gagal diubah.',
     errGitDisconnect: 'Repositori gagal diputuskan.',
-    btnHistoryDiff: 'Riwayat & Diff Versi',
-    btnDocComments: 'Catatan Review',
+    btnHistoryDiff: 'Riwayat & Diff',
+    btnDocComments: 'Review',
     diffModalTitle: 'Riwayat Versi & Perbandingan (Diff)',
     diffSelectVersion: 'Bandingkan dengan versi:',
     diffRestoreBtn: 'Pulihkan ke Editor',
@@ -233,42 +307,47 @@ const COPY = {
     commentResolve: 'Selesai',
     commentReopen: 'Buka Lagi',
     commentResolvedTag: 'Selesai ditinjau',
-    noticeCardCreated: (cardTitle: string) => `Kartu Kanban "${cardTitle}" berhasil dibuat dari blok dokumen.`,
+    noticeCardCreated: (cardTitle: string) =>
+      `Kartu Kanban "${cardTitle}" berhasil dibuat dari blok dokumen.`,
     errCardCreate: 'Gagal membuat kartu Kanban dari blok dokumen.',
     errCommentSave: 'Gagal menyimpan catatan review.',
   },
   en: {
     defaultProject: 'Project',
-    backBoard: 'Back to board',
-    subtitle:
-      'Structured specs for PM/BA/QA, visual flow diagrams, and Git event timelines for engineers.',
-    tabDocument: 'Documents · PM/BA/QA',
-    tabDiagram: 'Diagrams · Flow/Arch',
-    tabGit: 'Git Integration · Dev',
-    newDoc: 'New document',
-    newDiagram: 'New diagram',
-    noDocs: 'No documents yet.',
-    noDiagrams: 'No diagrams yet.',
-    titleLabel: 'Title',
+    subtitle: 'Structured specs, visual flowcharts, DB Schema (ERD), and Git activity timelines.',
+    tabDocument: 'Docs & Specs',
+    tabDiagram: 'Flow Diagrams',
+    tabSchema: 'DB Schema (ERD)',
+    tabGit: 'Git & Webhooks',
+    newDoc: 'New Document',
+    newDiagram: 'New Diagram',
+    newSchema: 'New DB Schema',
+    noDocs: 'No matching documents found.',
+    noDiagrams: 'No matching flow diagrams found.',
+    noSchemas: 'No database schemas saved yet.',
+    assetSearchPh: 'Search asset title…',
+    filterAll: 'All',
+    toggleAssets: 'Assets',
+    titlePlaceholderDoc: 'Document title (e.g. Checkout V2 BRD)…',
+    titlePlaceholderDiagram: 'Flow diagram title (e.g. Payment Verification Flow)…',
+    titlePlaceholderSchema: 'DB schema title (e.g. Core Billing ERD)…',
+    propertiesBtn: 'Properties',
     templateLabel: 'Template & Role',
-    insertStarter: 'Insert Starter Outline',
-    formatLabel: 'Diagram format',
+    formatLabel: 'Syntax Format',
+    schemaFormatLabel: 'Format: Mermaid erDiagram',
     statusLabel: 'Approval Stage',
     visibilityLabel: 'Visibility',
     visInternal: 'Team internal',
     visShared: 'Shared with stakeholders',
     visConfidential: 'Confidential',
-    modeEdit: 'Write',
-    modePreview: 'Clean Preview',
-    contentDocLabel: 'Document body (Markdown)',
-    contentDiagramLabel: 'Diagram source',
-    contentPlaceholder: 'Write content here…',
-    starterDiagramLabel: 'Quick starters:',
-    visualFlowTitle: 'Visual Flow Preview (Non-Developer Friendly)',
-    previewLabel: 'Raw source preview',
-    previewEmpty: 'Preview appears as soon as diagram source is entered.',
-    saveChanges: 'Save changes',
-    createDraft: 'Create draft',
+    approvalLabels: {
+      draft: 'Draft',
+      review: 'In Review',
+      approved: 'Approved',
+      archived: 'Archived',
+    },
+    saveChanges: 'Save',
+    createDraft: 'Create Draft',
     errNeon: 'Neon is not configured.',
     errSignin: 'Please sign in again.',
     errLoadDocs: 'Failed to load project documents.',
@@ -306,8 +385,8 @@ const COPY = {
     noticeGitConnect: 'Repository connected successfully.',
     errGitToggle: 'Failed to update repository setting.',
     errGitDisconnect: 'Failed to disconnect repository.',
-    btnHistoryDiff: 'Version History & Diff',
-    btnDocComments: 'Review Comments',
+    btnHistoryDiff: 'History & Diff',
+    btnDocComments: 'Review',
     diffModalTitle: 'Version History & Line Diff',
     diffSelectVersion: 'Compare against version:',
     diffRestoreBtn: 'Restore to Editor',
@@ -321,7 +400,8 @@ const COPY = {
     commentResolve: 'Resolve',
     commentReopen: 'Reopen',
     commentResolvedTag: 'Resolved',
-    noticeCardCreated: (cardTitle: string) => `Kanban card "${cardTitle}" created from document block.`,
+    noticeCardCreated: (cardTitle: string) =>
+      `Kanban card "${cardTitle}" created from document block.`,
     errCardCreate: 'Failed to create Kanban card from block.',
     errCommentSave: 'Failed to save review comment.',
   },
@@ -331,12 +411,13 @@ export default function ProjectContentPage() {
   const router = useRouter();
   const { lang, setLang } = useLanguage();
   const t = COPY[lang];
+  const docTypeNames = useMemo(() => getDocTypeNames(lang), [lang]);
 
   const [project, setProject] = useState('');
   const [projectName, setProjectName] = useState<string>(t.defaultProject);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [diagrams, setDiagrams] = useState<DiagramRow[]>([]);
-  const [activeTab, setActiveTab] = useState<'document' | 'diagram' | 'git'>('document');
+  const [activeTab, setActiveTab] = useState<ContentTab>('document');
   const [selectedId, setSelectedId] = useState('');
   const [title, setTitle] = useState('');
   const [docType, setDocType] = useState('user_story');
@@ -344,7 +425,7 @@ export default function ProjectContentPage() {
   const [version, setVersion] = useState(0);
   const [visibility, setVisibility] = useState('internal');
   const [diagramKind, setDiagramKind] = useState<'mermaid' | 'plantuml'>('mermaid');
-  const [source, setSource] = useState<string>(DEFAULT_RAPTOR_MERMAID);
+  const [source, setSource] = useState<string>(() => getDefaultFlowSource(lang));
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -361,12 +442,19 @@ export default function ProjectContentPage() {
   const [boardCards, setBoardCards] = useState<EmbeddedCardRef[]>([]);
   const [userName, setUserName] = useState('');
   const [userId, setUserId] = useState('');
-  const [savedBaseline, setSavedBaseline] = useState({
+
+  // Sidebar search, filter & compact popovers
+  const [assetSearch, setAssetSearch] = useState('');
+  const [assetFilter, setAssetFilter] = useState('all');
+  const [showAssetsMobile, setShowAssetsMobile] = useState(false);
+  const [showPropertiesPopover, setShowPropertiesPopover] = useState(false);
+
+  const [savedBaseline, setSavedBaseline] = useState(() => ({
     title: '',
     status: 'draft',
     content: '',
-    source: DEFAULT_RAPTOR_MERMAID,
-  });
+    source: getDefaultFlowSource(lang),
+  }));
   const [pendingLocalDraft, setPendingLocalDraft] = useState<{
     title: string;
     content: string;
@@ -379,13 +467,68 @@ export default function ProjectContentPage() {
       ? title !== savedBaseline.title ||
         status !== savedBaseline.status ||
         content !== savedBaseline.content
-      : activeTab === 'diagram'
+      : activeTab === 'diagram' || activeTab === 'schema'
         ? title !== savedBaseline.title || source !== savedBaseline.source
         : false;
   const isDirtyRef = useRef(isDirty);
   useEffect(() => {
     isDirtyRef.current = isDirty;
   }, [isDirty]);
+
+  const handleLangChange = (nextLang: Lang) => {
+    // Keep untouched built-in starter diagrams/schemas synced with selected language
+    if (!selectedId) {
+      if (activeTab === 'diagram' && source === getDefaultFlowSource(lang)) {
+        const nextSrc = getDefaultFlowSource(nextLang);
+        setSource(nextSrc);
+        setSavedBaseline((prev) => ({ ...prev, source: nextSrc }));
+      } else if (activeTab === 'schema' && source === getDbSchemaPreset('saas', lang)) {
+        const nextSchema = getDbSchemaPreset('saas', nextLang);
+        setSource(nextSchema);
+        setSavedBaseline((prev) => ({ ...prev, source: nextSchema }));
+      }
+    }
+    setLang(nextLang);
+  };
+
+  // Separate regular flow diagrams from database ER schemas without requiring backend changes
+  const flowDiagrams = useMemo(
+    () => diagrams.filter((d) => !d.source.trim().startsWith('erDiagram')),
+    [diagrams]
+  );
+  const schemaDiagrams = useMemo(
+    () => diagrams.filter((d) => d.source.trim().startsWith('erDiagram')),
+    [diagrams]
+  );
+
+  const filteredSidebarItems = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    if (activeTab === 'document') {
+      return documents.filter((d) => {
+        if (assetFilter !== 'all' && d.status !== assetFilter && d.type !== assetFilter) {
+          return false;
+        }
+        if (q && !d.title.toLowerCase().includes(q) && !d.type.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      });
+    }
+    if (activeTab === 'diagram') {
+      return flowDiagrams.filter((d) => {
+        if (assetFilter !== 'all' && d.kind !== assetFilter) return false;
+        if (q && !d.title.toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+    if (activeTab === 'schema') {
+      return schemaDiagrams.filter((d) => {
+        if (q && !d.title.toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+    return [];
+  }, [activeTab, assetFilter, assetSearch, documents, flowDiagrams, schemaDiagrams]);
 
   const token = useCallback(async () => {
     if (!neon) throw new Error(t.errNeon);
@@ -428,7 +571,7 @@ export default function ProjectContentPage() {
   const selectDocumentRef = useRef<((doc: DocumentRow) => void) | null>(null);
   const selectDiagramRef = useRef<((diag: DiagramRow) => void) | null>(null);
 
-  const syncUrlParams = useCallback((nextTab: 'document' | 'diagram' | 'git', docId?: string) => {
+  const syncUrlParams = useCallback((nextTab: ContentTab, docId?: string) => {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', nextTab);
@@ -487,13 +630,21 @@ export default function ProjectContentPage() {
           );
           const rawCards = Array.isArray(boardJson.project?.data?.cards) ? boardJson.project.data.cards : [];
           setBoardCards(
-            rawCards.map((c: { id: string; title: string; columnId: string; priority?: string; assignee?: { name?: string } }) => ({
-              id: c.id,
-              title: c.title,
-              columnName: colNames.get(c.columnId) || c.columnId,
-              priority: c.priority,
-              assigneeName: c.assignee?.name,
-            }))
+            rawCards.map(
+              (c: {
+                id: string;
+                title: string;
+                columnId: string;
+                priority?: string;
+                assignee?: { name?: string };
+              }) => ({
+                id: c.id,
+                title: c.title,
+                columnName: colNames.get(c.columnId) || c.columnId,
+                priority: c.priority,
+                assigneeName: c.assignee?.name,
+              })
+            )
           );
         }
       } catch (cause) {
@@ -513,8 +664,18 @@ export default function ProjectContentPage() {
     initialDocParamRef.current = docParam;
     const projectTimer = window.setTimeout(() => {
       setProject(key);
-      if (tabParam === 'document' || tabParam === 'diagram' || tabParam === 'git') {
+      if (
+        tabParam === 'document' ||
+        tabParam === 'diagram' ||
+        tabParam === 'schema' ||
+        tabParam === 'git'
+      ) {
         setActiveTab(tabParam);
+        if (tabParam === 'schema') {
+          const defaultEr = getDbSchemaPreset('saas', lang);
+          setSource(defaultEr);
+          setSavedBaseline((prev) => ({ ...prev, source: defaultEr }));
+        }
       }
       if (!key) {
         setError(t.errMissingKey);
@@ -532,7 +693,7 @@ export default function ProjectContentPage() {
       }
     }, 0);
     return () => window.clearTimeout(projectTimer);
-  }, [load, t.errMissingKey]);
+  }, [load, t.errMissingKey, lang]);
 
   const { peers: livePeers, connected: liveConnected } = useProjectLive({
     projectKey: project,
@@ -563,7 +724,6 @@ export default function ProjectContentPage() {
     [project, selectedId]
   );
 
-  // Persist unsaved document drafts locally so accidental reload never loses work
   useEffect(() => {
     if (!draftStorageKey || activeTab !== 'document') return;
     if (!isDirty) return;
@@ -595,8 +755,10 @@ export default function ProjectContentPage() {
       title: document.title,
       status: document.status,
       content: docContent,
-      source: DEFAULT_RAPTOR_MERMAID,
+      source: getDefaultFlowSource(lang),
     });
+    setShowPropertiesPopover(false);
+    setShowAssetsMobile(false);
     setRemoteUpdatePending(false);
     setNotice('');
     setError('');
@@ -625,9 +787,11 @@ export default function ProjectContentPage() {
   };
 
   const selectDiagram = (diagram: DiagramRow) => {
-    setActiveTab('diagram');
+    const isErSchema = diagram.source.trim().startsWith('erDiagram');
+    const targetTab: ContentTab = isErSchema ? 'schema' : 'diagram';
+    setActiveTab(targetTab);
     setSelectedId(diagram.id);
-    syncUrlParams('diagram', diagram.id);
+    syncUrlParams(targetTab, diagram.id);
     setTitle(diagram.title);
     setDiagramKind(diagram.kind);
     setVersion(Number(diagram.version));
@@ -639,6 +803,8 @@ export default function ProjectContentPage() {
       content: '',
       source: diagram.source,
     });
+    setShowPropertiesPopover(false);
+    setShowAssetsMobile(false);
     setPendingLocalDraft(null);
     setRemoteUpdatePending(false);
     setVersions([]);
@@ -651,6 +817,67 @@ export default function ProjectContentPage() {
     selectDocumentRef.current = selectDocument;
     selectDiagramRef.current = selectDiagram;
   });
+
+  const switchMainTab = (nextTab: ContentTab) => {
+    setActiveTab(nextTab);
+    setSelectedId('');
+    setTitle('');
+    setAssetFilter('all');
+    setAssetSearch('');
+    setShowPropertiesPopover(false);
+    setError('');
+    setNotice('');
+    if (nextTab === 'document') {
+      setContent('');
+      setStatus('draft');
+      setSavedBaseline({
+        title: '',
+        status: 'draft',
+        content: '',
+        source: getDefaultFlowSource(lang),
+      });
+    } else if (nextTab === 'diagram') {
+      const flowSrc = getDefaultFlowSource(lang);
+      setDiagramKind('mermaid');
+      setSource(flowSrc);
+      setSavedBaseline({ title: '', status: 'draft', content: '', source: flowSrc });
+    } else if (nextTab === 'schema') {
+      const erSrc = getDbSchemaPreset('saas', lang);
+      setDiagramKind('mermaid');
+      setSource(erSrc);
+      setSavedBaseline({ title: '', status: 'draft', content: '', source: erSrc });
+    }
+    syncUrlParams(nextTab);
+  };
+
+  const startNewAsset = () => {
+    setSelectedId('');
+    setTitle('');
+    setShowPropertiesPopover(false);
+    setShowAssetsMobile(false);
+    setNotice('');
+    setError('');
+    if (activeTab === 'document') {
+      setContent('');
+      setStatus('draft');
+      setSavedBaseline({
+        title: '',
+        status: 'draft',
+        content: '',
+        source: getDefaultFlowSource(lang),
+      });
+    } else if (activeTab === 'schema') {
+      const erSrc = getDbSchemaPreset('saas', lang);
+      setDiagramKind('mermaid');
+      setSource(erSrc);
+      setSavedBaseline({ title: '', status: 'draft', content: '', source: erSrc });
+    } else {
+      const flowSrc = getDefaultFlowSource(lang);
+      setDiagramKind('mermaid');
+      setSource(flowSrc);
+      setSavedBaseline({ title: '', status: 'draft', content: '', source: flowSrc });
+    }
+  };
 
   const diffRows = useMemo(() => {
     const target = versions.find((v) => v.version === compareVersion);
@@ -719,7 +946,8 @@ export default function ProjectContentPage() {
   };
 
   const convertBlockToCard = async (blockText: string) => {
-    const cleanTitle = blockText.replace(/^[-*#\d.\[\]x ]+/i, '').trim().slice(0, 140) || blockText.slice(0, 140);
+    const cleanTitle =
+      blockText.replace(/^[-*#\d.\[\]x ]+/i, '').trim().slice(0, 140) || blockText.slice(0, 140);
     if (!cleanTitle || !project) return;
     setError('');
     setNotice('');
@@ -793,8 +1021,8 @@ export default function ProjectContentPage() {
           : {
               project,
               kind: 'diagram',
-              title: title || 'New diagram',
-              diagramKind,
+              title: title || (activeTab === 'schema' ? 'New DB Schema' : 'New diagram'),
+              diagramKind: activeTab === 'schema' ? 'mermaid' : diagramKind,
               visibility,
               source,
             };
@@ -880,12 +1108,19 @@ export default function ProjectContentPage() {
           title,
           status,
           content,
-          source: DEFAULT_RAPTOR_MERMAID,
+          source: getDefaultFlowSource(lang),
         });
         setDocuments((prev) =>
           prev.map((d) =>
             d.id === result.document.id
-              ? { ...d, title, status, current_version: nextVer, content }
+              ? {
+                  ...d,
+                  title,
+                  status,
+                  current_version: nextVer,
+                  content,
+                  updated_at: result.document.updated_at || new Date().toISOString(),
+                }
               : d
           )
         );
@@ -902,7 +1137,15 @@ export default function ProjectContentPage() {
         });
         setDiagrams((prev) =>
           prev.map((d) =>
-            d.id === result.diagram.id ? { ...d, title, source, version: nextVer } : d
+            d.id === result.diagram.id
+              ? {
+                  ...d,
+                  title,
+                  source,
+                  version: nextVer,
+                  updated_at: result.diagram.updated_at || new Date().toISOString(),
+                }
+              : d
           )
         );
       }
@@ -927,21 +1170,27 @@ export default function ProjectContentPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const topbarSection = activeTab === 'diagram' || activeTab === 'schema' ? 'diagrams' : 'content';
+
   return (
     <main className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       <WorkspaceTopBar
-        activeSection="content"
+        activeSection={topbarSection}
         project={project}
         projectName={projectName}
         lang={lang}
-        onChangeLang={setLang}
+        onChangeLang={handleLangChange}
         rightExtra={
           activeTeammates.length > 0 ? (
             <span
               title={activeTeammates.map((p) => `${p.userName || 'Rekan'} (${p.activeView})`).join(', ')}
-              className="hidden items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300"
+              className="hidden items-center gap-1.5 font-mono text-[11px] font-semibold text-emerald-700 sm:inline-flex dark:text-emerald-300"
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  liveConnected ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
               <Users className="h-3 w-3" />
               <span>{activeTeammates.length + 1} online</span>
             </span>
@@ -949,98 +1198,135 @@ export default function ProjectContentPage() {
         }
       />
 
-      <section className="mx-auto max-w-[1380px] px-5 py-8 sm:px-8">
-        <h1 className="font-display text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-          {projectName}
-        </h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+      <section className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6">
+        {/* Compact Workspace Header + Module Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+          <div className="min-w-0">
+            <h1 className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
+              {projectName}
+            </h1>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+          </div>
 
-        <div className="mt-6 inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('document');
-              setSelectedId('');
-              setTitle('');
-              setContent('');
-              setStatus('draft');
-              syncUrlParams('document');
-            }}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'document'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5" />
-            <span>{t.tabDocument}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('diagram');
-              setSelectedId('');
-              setTitle('');
-              setDiagramKind('mermaid');
-              setSource(DEFAULT_RAPTOR_MERMAID);
-              syncUrlParams('diagram');
-            }}
-            className={`min-h-[36px] rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'diagram'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            {t.tabDiagram}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('git');
-              setError('');
-              setNotice('');
-              syncUrlParams('git');
-            }}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'git'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-            }`}
-          >
-            <GitBranch className="h-3.5 w-3.5" />
-            <span>{t.tabGit}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab !== 'git' && (
+              <button
+                type="button"
+                onClick={() => setShowAssetsMobile((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 lg:hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <PanelLeft className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>
+                  {t.toggleAssets} ({filteredSidebarItems.length})
+                </span>
+              </button>
+            )}
+
+            <nav
+              aria-label="Content workspace modules"
+              className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900"
+            >
+              {(
+                [
+                  ['document', t.tabDocument, FileText, documents.length],
+                  ['diagram', t.tabDiagram, Workflow, flowDiagrams.length],
+                  ['schema', t.tabSchema, Database, schemaDiagrams.length],
+                  ['git', t.tabGit, GitBranch, null],
+                ] as const
+              ).map(([tabId, label, Icon, count]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => switchMainTab(tabId)}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${
+                    activeTab === tabId
+                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>{label}</span>
+                  {count !== null && (
+                    <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+          </div>
         </div>
 
         {activeTab === 'git' ? (
           <GitTimeline project={project} token={token} lang={lang} />
         ) : (
-          <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
-            <aside className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
+          <div className="mt-4 grid gap-4 lg:grid-cols-[272px_1fr]">
+            {/* Asset Browser Sidebar with Search, Filter & Compact Metadata */}
+            <aside
+              className={`${
+                showAssetsMobile ? 'block' : 'hidden lg:block'
+              } rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#111827]`}
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedId('');
-                  setTitle('');
-                  setContent('');
-                  setSource(DEFAULT_RAPTOR_MERMAID);
-                  setDiagramKind('mermaid');
-                  setNotice('');
-                  setError('');
-                }}
-                className="flex min-h-[38px] w-full items-center justify-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+                onClick={startNewAsset}
+                className="flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
               >
                 <Plus className="h-4 w-4" />
-                <span>{activeTab === 'document' ? t.newDoc : t.newDiagram}</span>
+                <span>
+                  {activeTab === 'document'
+                    ? t.newDoc
+                    : activeTab === 'schema'
+                      ? t.newSchema
+                      : t.newDiagram}
+                </span>
               </button>
+
+              <div className="mt-2.5 flex items-center gap-1.5">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    value={assetSearch}
+                    onChange={(e) => setAssetSearch(e.target.value)}
+                    placeholder={t.assetSearchPh}
+                    className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] py-1.5 pl-7 pr-2 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                {activeTab !== 'schema' && (
+                  <div className="relative shrink-0">
+                    <ListFilter className="pointer-events-none absolute left-2 top-2 h-3 w-3 text-slate-400" />
+                    <select
+                      aria-label={t.filterAll}
+                      value={assetFilter}
+                      onChange={(e) => setAssetFilter(e.target.value)}
+                      className="rounded-lg border border-slate-200 bg-[#F8F9FB] py-1.5 pl-6 pr-2 text-[11px] font-medium text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <option value="all">{t.filterAll}</option>
+                      {activeTab === 'document' ? (
+                        <>
+                          <option value="draft">{t.approvalLabels.draft}</option>
+                          <option value="review">{t.approvalLabels.review}</option>
+                          <option value="approved">{t.approvalLabels.approved}</option>
+                          <option value="archived">{t.approvalLabels.archived}</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="mermaid">Mermaid</option>
+                          <option value="plantuml">PlantUML</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                )}
+              </div>
 
               {loading ? (
                 <div className="p-8 text-center">
                   <Loader2 className="mx-auto h-5 w-5 animate-spin text-indigo-600" />
                 </div>
               ) : (
-                <ul className="mt-3 space-y-1">
-                  {(activeTab === 'document' ? documents : diagrams).map((entry) => (
+                <ul className="mt-3 max-h-[calc(100vh-300px)] space-y-1 overflow-y-auto pr-0.5">
+                  {filteredSidebarItems.map((entry) => (
                     <li key={entry.id}>
                       <button
                         type="button"
@@ -1049,19 +1335,32 @@ export default function ProjectContentPage() {
                             ? selectDocument(entry as DocumentRow)
                             : selectDiagram(entry as DiagramRow)
                         }
-                        className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors ${
+                        className={`w-full rounded-lg px-3 py-2 text-left transition-colors ${
                           selectedId === entry.id
                             ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
                             : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60'
                         }`}
                       >
-                        <span className="block truncate text-xs font-semibold">
-                          {entry.title}
-                        </span>
-                        <span className="mt-1 block font-mono text-[11px] tabular-nums text-slate-400">
+                        <span className="block truncate text-xs font-semibold">{entry.title}</span>
+                        <span className="mt-0.5 block truncate font-mono text-[10px] tabular-nums text-slate-400">
                           {activeTab === 'document'
-                            ? `${docTypeNames[(entry as DocumentRow).type]?.label || (entry as DocumentRow).type} · ${(entry as DocumentRow).status} · v${(entry as DocumentRow).current_version}`
-                            : `${(entry as DiagramRow).kind} · v${(entry as DiagramRow).version}`}
+                            ? `${
+                                docTypeNames[(entry as DocumentRow).type]?.label ||
+                                (entry as DocumentRow).type
+                              } · ${
+                                t.approvalLabels[
+                                  (entry as DocumentRow).status as keyof typeof t.approvalLabels
+                                ] || (entry as DocumentRow).status
+                              } · v${(entry as DocumentRow).current_version} · ${formatRelativeTime(
+                                entry.updated_at,
+                                lang
+                              )}`
+                            : `${
+                                activeTab === 'schema' ? 'erDiagram' : (entry as DiagramRow).kind
+                              } · v${(entry as DiagramRow).version} · ${formatRelativeTime(
+                                entry.updated_at,
+                                lang
+                              )}`}
                         </span>
                       </button>
                     </li>
@@ -1069,36 +1368,44 @@ export default function ProjectContentPage() {
                 </ul>
               )}
 
-              {!loading &&
-                (activeTab === 'document'
-                  ? documents.length === 0
-                  : diagrams.length === 0) && (
-                  <p className="px-3 py-8 text-center text-xs text-slate-400">
-                    {activeTab === 'document' ? t.noDocs : t.noDiagrams}
-                  </p>
-                )}
+              {!loading && filteredSidebarItems.length === 0 && (
+                <p className="px-3 py-8 text-center text-xs text-slate-400">
+                  {activeTab === 'document'
+                    ? t.noDocs
+                    : activeTab === 'schema'
+                      ? t.noSchemas
+                      : t.noDiagrams}
+                </p>
+              )}
             </aside>
 
-            <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {t.titleLabel}
-                  <input
-                    value={title}
-                    onChange={(event) => setTitle(event.target.value)}
-                    maxLength={180}
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal outline-none focus:border-indigo-500 focus:ring-3 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  />
-                </label>
+            {/* Primary Spacious Editor Surface */}
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-[#111827]">
+              {/* Single-Row Asset Command Bar */}
+              <div className="relative flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 pb-3 dark:border-slate-800">
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={180}
+                  aria-label="Title"
+                  placeholder={
+                    activeTab === 'document'
+                      ? t.titlePlaceholderDoc
+                      : activeTab === 'schema'
+                        ? t.titlePlaceholderSchema
+                        : t.titlePlaceholderDiagram
+                  }
+                  className="min-w-[200px] flex-1 rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-3 py-1.5 text-sm font-semibold text-slate-900 outline-none focus:border-indigo-500 focus:bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:focus:bg-slate-950"
+                />
 
-                {activeTab === 'document' ? (
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {t.templateLabel}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeTab === 'document' && (
                     <select
                       disabled={Boolean(selectedId)}
+                      aria-label={t.templateLabel}
                       value={docType}
                       onChange={(event) => setDocType(event.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
                       {Object.entries(docTypeNames).map(([key, meta]) => (
                         <option key={key} value={key}>
@@ -1106,96 +1413,134 @@ export default function ProjectContentPage() {
                         </option>
                       ))}
                     </select>
-                  </label>
-                ) : (
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {t.formatLabel}
+                  )}
+
+                  {activeTab === 'diagram' && (
                     <select
                       disabled={Boolean(selectedId)}
+                      aria-label={t.formatLabel}
                       value={diagramKind}
                       onChange={(event) =>
                         setDiagramKind(event.target.value as 'mermaid' | 'plantuml')
                       }
-                      className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                     >
-                      <option value="mermaid">Mermaid</option>
-                      <option value="plantuml">PlantUML</option>
+                      <option value="mermaid">Mermaid (RAPTOR 2-Way)</option>
+                      <option value="plantuml">PlantUML (Code)</option>
                     </select>
-                  </label>
-                )}
-              </div>
+                  )}
 
-              {/* Document Approval Stepper & Visibility */}
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                {activeTab === 'document' && (
-                  <div>
-                    <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {t.statusLabel}
+                  {activeTab === 'schema' && (
+                    <span className="hidden sm:inline font-mono text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {t.schemaFormatLabel}
                     </span>
-                    <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-900">
-                      {(['draft', 'review', 'approved', 'archived'] as const).map((step) => (
-                        <button
-                          key={step}
-                          type="button"
-                          onClick={() => setStatus(step)}
-                          className={`rounded-md py-1.5 text-[11px] font-semibold capitalize transition-colors ${
-                            status === step
-                              ? 'bg-indigo-600 text-white'
-                              : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
-                          }`}
-                        >
-                          {step}
-                        </button>
-                      ))}
-                    </div>
+                  )}
+
+                  {/* Popover for Properties (Visibility + Approval Stage) */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowPropertiesPopover((v) => !v)}
+                      aria-expanded={showPropertiesPopover}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                      <span>{t.propertiesBtn}</span>
+                      <ChevronDown className="h-3 w-3 text-slate-400" />
+                    </button>
+
+                    {showPropertiesPopover && (
+                      <div className="absolute right-0 top-10 z-30 w-72 space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                        {activeTab === 'document' && (
+                          <div>
+                            <span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {t.statusLabel}
+                            </span>
+                            <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] p-1 dark:border-slate-700 dark:bg-slate-950">
+                              {(['draft', 'review', 'approved', 'archived'] as const).map((step) => (
+                                <button
+                                  key={step}
+                                  type="button"
+                                  onClick={() => setStatus(step)}
+                                  className={`rounded-md py-1 text-[11px] font-semibold transition-colors ${
+                                    status === step
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
+                                  }`}
+                                >
+                                  {t.approvalLabels[step]}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                          {t.visibilityLabel}
+                          <select
+                            disabled={Boolean(selectedId)}
+                            value={visibility}
+                            onChange={(event) => setVisibility(event.target.value)}
+                            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-normal dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                          >
+                            <option value="internal">{t.visInternal}</option>
+                            <option value="shared">{t.visShared}</option>
+                            <option value="confidential">{t.visConfidential}</option>
+                          </select>
+                        </label>
+                      </div>
+                    )}
                   </div>
-                )}
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {t.visibilityLabel}
-                  <select
-                    disabled={Boolean(selectedId)}
-                    value={visibility}
-                    onChange={(event) => setVisibility(event.target.value)}
-                    className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                  >
-                    <option value="internal">{t.visInternal}</option>
-                    <option value="shared">{t.visShared}</option>
-                    <option value="confidential">{t.visConfidential}</option>
-                  </select>
-                </label>
-              </div>
 
-              {activeTab === 'document' && selectedId && (
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  {activeTab === 'document' && selectedId && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowDiffModal(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        <History className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span className="hidden sm:inline">{t.btnHistoryDiff}</span>
+                        <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                          {versions.length}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowCommentsPanel((open) => !open)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                          showCommentsPanel
+                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <MessageSquare className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <span className="hidden sm:inline">{t.btnDocComments}</span>
+                        <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                          {docComments.filter((c) => !c.resolved_at).length}
+                        </span>
+                      </button>
+                    </>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => setShowDiffModal(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
+                    disabled={saving || !title.trim()}
+                    onClick={() => void (selectedId ? save() : create())}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-indigo-700 disabled:opacity-50"
                   >
-                    <History className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>
-                      {t.btnHistoryDiff} ({versions.length})
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowCommentsPanel((open) => !open)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                      showCommentsPanel
-                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                    }`}
-                  >
-                    <MessageSquare className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    <span>
-                      {t.btnDocComments} ({docComments.filter((c) => !c.resolved_at).length})
-                    </span>
+                    {saving ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>{selectedId ? t.saveChanges : t.createDraft}</span>
                   </button>
                 </div>
-              )}
+              </div>
 
               {activeTab === 'document' && selectedId && showCommentsPanel && (
-                <div className="mt-4 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-4 dark:border-indigo-900/60 dark:bg-slate-900">
+                <div className="mt-3 rounded-xl border border-indigo-200/80 bg-[#F8F9FB] p-3.5 dark:border-indigo-900/60 dark:bg-slate-900">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-display text-xs font-semibold text-slate-900 dark:text-white">
                       {t.commentsPanelTitle}
@@ -1209,13 +1554,16 @@ export default function ProjectContentPage() {
                     </button>
                   </div>
 
-                  <form onSubmit={(e) => void postDocComment(e)} className="mt-3 grid gap-2 sm:grid-cols-[200px_1fr_auto]">
+                  <form
+                    onSubmit={(e) => void postDocComment(e)}
+                    className="mt-2.5 grid gap-2 sm:grid-cols-[190px_1fr_auto]"
+                  >
                     <input
                       value={commentHint}
                       onChange={(e) => setCommentHint(e.target.value)}
                       maxLength={120}
                       placeholder={t.commentHintPh}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
                     <input
                       required
@@ -1223,36 +1571,38 @@ export default function ProjectContentPage() {
                       onChange={(e) => setCommentBody(e.target.value)}
                       maxLength={3000}
                       placeholder={t.commentBodyPh}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                     />
                     <button
                       type="submit"
                       disabled={commentBusy || !commentBody.trim()}
-                      className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
                       {t.commentPostBtn}
                     </button>
                   </form>
 
-                  <ul className="mt-3 max-h-56 space-y-2 overflow-y-auto">
+                  <ul className="mt-2.5 max-h-48 space-y-2 overflow-y-auto">
                     {docComments.map((c) => (
                       <li
                         key={c.id}
-                        className={`rounded-lg border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-[#111827] ${
+                        className={`rounded-lg border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-800 dark:bg-[#111827] ${
                           c.resolved_at ? 'opacity-65' : ''
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-slate-800 dark:text-slate-200">{c.author_email}</span>
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              {c.author_email}
+                            </span>
                             {c.block_hint && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                {c.block_hint}
+                              <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                                · {c.block_hint}
                               </span>
                             )}
                             {c.resolved_at && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                                {t.commentResolvedTag}
+                              <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                · {t.commentResolvedTag}
                               </span>
                             )}
                           </div>
@@ -1265,18 +1615,20 @@ export default function ProjectContentPage() {
                             {c.resolved_at ? t.commentReopen : t.commentResolve}
                           </button>
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">{c.body}</p>
+                        <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">
+                          {c.body}
+                        </p>
                       </li>
                     ))}
                     {docComments.length === 0 && (
-                      <li className="py-3 text-center text-xs text-slate-400">{t.commentsEmpty}</li>
+                      <li className="py-2 text-center text-xs text-slate-400">{t.commentsEmpty}</li>
                     )}
                   </ul>
                 </div>
               )}
 
               {pendingLocalDraft && activeTab === 'document' && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                   <span>
                     {lang === 'id'
                       ? 'Ditemukan draft lokal yang belum disimpan ke server.'
@@ -1315,11 +1667,11 @@ export default function ProjectContentPage() {
               )}
 
               {remoteUpdatePending && (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
                   <span>
                     {lang === 'id'
-                      ? 'Rekan tim baru saja memperbarui dokumen proyek. Muat ulang untuk versi terbaru.'
-                      : 'A teammate updated project documents. Refresh to view the latest server version.'}
+                      ? 'Rekan tim baru saja memperbarui aset proyek. Muat ulang untuk versi terbaru.'
+                      : 'A teammate updated project assets. Refresh to view the latest server version.'}
                   </span>
                   <button
                     type="button"
@@ -1349,11 +1701,19 @@ export default function ProjectContentPage() {
                   cards={boardCards}
                   lang={lang}
                 />
+              ) : activeTab === 'schema' ? (
+                <DbSchemaEditor
+                  source={source}
+                  onChangeSource={setSource}
+                  title={title}
+                  lang={lang}
+                />
               ) : (
                 <RaptorFlowchartEditor
                   source={source}
                   onChangeSource={setSource}
                   diagramKind={diagramKind}
+                  onSwitchToMermaid={() => setDiagramKind('mermaid')}
                   title={title}
                   lang={lang}
                 />
@@ -1362,7 +1722,7 @@ export default function ProjectContentPage() {
               {error && (
                 <p
                   role="alert"
-                  className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+                  className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                 >
                   {error}
                 </p>
@@ -1370,14 +1730,14 @@ export default function ProjectContentPage() {
               {notice && (
                 <p
                   role="status"
-                  className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"
+                  className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
                 >
                   {notice}
                 </p>
               )}
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <span>
                   {isDirty
                     ? lang === 'id'
                       ? 'Perubahan belum disimpan (tekan Ctrl/Cmd+S untuk simpan cepat)'
@@ -1386,21 +1746,16 @@ export default function ProjectContentPage() {
                       ? lang === 'id'
                         ? `Tersimpan · v${version}`
                         : `Saved · v${version}`
-                      : ''}
+                      : lang === 'id'
+                        ? 'Draft baru belum disimpan ke server'
+                        : 'New unsaved draft'}
                 </span>
-                <button
-                  type="button"
-                  disabled={saving || !title.trim()}
-                  onClick={() => void (selectedId ? save() : create())}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  <span>{selectedId ? t.saveChanges : t.createDraft}</span>
-                </button>
+                <span className="font-mono text-[10px]">
+                  {t.visibilityLabel}: {visibility}
+                  {activeTab === 'document'
+                    ? ` · ${t.approvalLabels[status as keyof typeof t.approvalLabels] || status}`
+                    : ''}
+                </span>
               </div>
             </section>
           </div>
@@ -1448,7 +1803,8 @@ export default function ProjectContentPage() {
                   >
                     {versions.map((v) => (
                       <option key={v.version} value={v.version}>
-                        v{v.version} · {new Date(v.created_at).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}
+                        v{v.version} ·{' '}
+                        {new Date(v.created_at).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US')}
                       </option>
                     ))}
                   </select>
@@ -1480,12 +1836,12 @@ export default function ProjectContentPage() {
                     {diffRows.map((row, idx) => (
                       <div
                         key={idx}
-                        className={`flex gap-3 px-3 py-1 whitespace-pre-wrap ${
+                        className={`flex gap-3 whitespace-pre-wrap px-3 py-1 ${
                           row.kind === 'added'
                             ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
                             : row.kind === 'removed'
-                            ? 'bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
-                            : 'bg-white text-slate-600 dark:bg-[#111827] dark:text-slate-300'
+                              ? 'bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
+                              : 'bg-white text-slate-600 dark:bg-[#111827] dark:text-slate-300'
                         }`}
                       >
                         <span className="w-4 shrink-0 select-none font-bold">
@@ -1557,10 +1913,10 @@ function GitTimeline({
     if (!project) return;
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/git?project=${encodeURIComponent(project)}`,
-        { headers: { Authorization: `Bearer ${await token()}` }, cache: 'no-store' }
-      );
+      const response = await fetch(`/api/git?project=${encodeURIComponent(project)}`, {
+        headers: { Authorization: `Bearer ${await token()}` },
+        cache: 'no-store',
+      });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || t.errGitLoad);
       setRepos(result.repos || []);
@@ -1666,12 +2022,14 @@ function GitTimeline({
   };
 
   return (
-    <div className="mt-5 grid gap-5 lg:grid-cols-[320px_1fr]">
-      <aside className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
+    <div className="mt-4 grid gap-4 lg:grid-cols-[320px_1fr]">
+      <aside className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#111827]">
         <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
           {t.gitReposTitle}
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.gitReposDesc}</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          {t.gitReposDesc}
+        </p>
 
         <div className="mt-4 rounded-lg border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
@@ -1737,7 +2095,10 @@ function GitTimeline({
 
         <ul className="mt-5 space-y-2.5">
           {repos.map((repo) => (
-            <li key={repo.id} className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
+            <li
+              key={repo.id}
+              className="rounded-xl border border-slate-200 p-3.5 dark:border-slate-800 dark:bg-slate-900/50"
+            >
               <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
                 {repo.full_name}
               </p>
@@ -1794,7 +2155,7 @@ function GitTimeline({
         </ul>
       </aside>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-[#111827]">
+      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -1844,7 +2205,7 @@ function GitTimeline({
           </p>
         )}
 
-        <ol className="mt-5 space-y-3">
+        <ol className="mt-4 space-y-3">
           {filteredEvents.map((event) => (
             <li
               key={event.id}
@@ -1871,9 +2232,7 @@ function GitTimeline({
                 <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
                   ·
                 </span>
-                <span className="truncate font-mono text-[11px]">
-                  {event.repo_full_name}
-                </span>
+                <span className="truncate font-mono text-[11px]">{event.repo_full_name}</span>
               </div>
 
               <p className="mt-1.5 text-sm font-semibold text-slate-900 dark:text-white">

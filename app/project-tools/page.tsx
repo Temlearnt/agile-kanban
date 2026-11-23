@@ -112,40 +112,70 @@ const empty: ToolsData = {
 
 const STAGE_COLORS = ['#64748B', '#635bff', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444'];
 
-const WORKFLOW_PRESETS = {
-  agile: [
-    { key: 'backlog', label: 'Backlog', color: '#64748B', wipLimit: '', definitionOfDone: 'Requirement & estimasi disepakati', requireQaPass: false, requireDesignApproved: false },
-    { key: 'in_progress', label: 'In Progress', color: '#635bff', wipLimit: '4', definitionOfDone: 'Kode selesai & unit test lulus', requireQaPass: false, requireDesignApproved: false },
-    { key: 'review', label: 'QA & Review', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'PR disetujui & skenario QA lulus', requireQaPass: true, requireDesignApproved: false },
-    { key: 'done', label: 'Done', color: '#10b981', wipLimit: '', definitionOfDone: 'Siap rilis atau sudah terverifikasi', requireQaPass: true, requireDesignApproved: true },
-  ],
-  qa: [
-    { key: 'reported', label: 'Bug Dilaporkan', color: '#ef4444', wipLimit: '', definitionOfDone: 'Langkah reproduksi & bukti lengkap' },
-    { key: 'triaged', label: 'Triase', color: '#f59e0b', wipLimit: '5', definitionOfDone: 'Severity & assignee ditentukan' },
-    { key: 'fixing', label: 'Perbaikan Dev', color: '#635bff', wipLimit: '3', definitionOfDone: 'Fix di-push ke branch terkait' },
-    { key: 'qa_verify', label: 'Verifikasi QA', color: '#0ea5e9', wipLimit: '3', definitionOfDone: 'Retest di staging berhasil' },
-    { key: 'closed', label: 'Selesai', color: '#10b981', wipLimit: '', definitionOfDone: 'Bug terkonfirmasi tertutup' },
-  ],
-  discovery: [
-    { key: 'idea', label: 'Usulan Fitur', color: '#64748B', wipLimit: '', definitionOfDone: 'Masalah pengguna teridentifikasi' },
-    { key: 'spec_ba', label: 'Spesifikasi BA', color: '#0ea5e9', wipLimit: '4', definitionOfDone: 'BRD & acceptance criteria jelas' },
-    { key: 'design', label: 'Desain UI/UX', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'Prototype disetujui stakeholder' },
-    { key: 'delivery', label: 'Eksekusi Dev', color: '#635bff', wipLimit: '4', definitionOfDone: 'Implementasi & pengujian lulus' },
-    { key: 'released', label: 'Rilis', color: '#10b981', wipLimit: '', definitionOfDone: 'Digunakan oleh pengguna' },
-  ],
-} as const;
+function getWorkflowPresets(lang: 'id' | 'en'): Record<'agile' | 'qa' | 'discovery', WorkflowStateDraft[]> {
+  if (lang === 'en') {
+    return {
+      agile: [
+        { key: 'backlog', label: 'Backlog', color: '#64748B', wipLimit: '', definitionOfDone: 'Requirements & estimation agreed', requireQaPass: false, requireDesignApproved: false },
+        { key: 'in_progress', label: 'In Progress', color: '#635bff', wipLimit: '4', definitionOfDone: 'Code complete & unit tests passing', requireQaPass: false, requireDesignApproved: false },
+        { key: 'review', label: 'QA & Review', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'PR approved & QA scenarios passing', requireQaPass: true, requireDesignApproved: false },
+        { key: 'done', label: 'Done', color: '#10b981', wipLimit: '', definitionOfDone: 'Ready for release or verified', requireQaPass: true, requireDesignApproved: true },
+      ],
+      qa: [
+        { key: 'reported', label: 'Bug Reported', color: '#ef4444', wipLimit: '', definitionOfDone: 'Reproduction steps & evidence complete' },
+        { key: 'triaged', label: 'Triaged', color: '#f59e0b', wipLimit: '5', definitionOfDone: 'Severity & assignee confirmed' },
+        { key: 'fixing', label: 'Dev Fix', color: '#635bff', wipLimit: '3', definitionOfDone: 'Fix pushed to linked branch' },
+        { key: 'qa_verify', label: 'QA Verification', color: '#0ea5e9', wipLimit: '3', definitionOfDone: 'Retest on staging passed' },
+        { key: 'closed', label: 'Closed', color: '#10b981', wipLimit: '', definitionOfDone: 'Bug confirmed resolved' },
+      ],
+      discovery: [
+        { key: 'idea', label: 'Feature Idea', color: '#64748B', wipLimit: '', definitionOfDone: 'User problem identified' },
+        { key: 'spec_ba', label: 'BA Specification', color: '#0ea5e9', wipLimit: '4', definitionOfDone: 'BRD & acceptance criteria clear' },
+        { key: 'design', label: 'UI/UX Design', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'Prototype approved by stakeholders' },
+        { key: 'delivery', label: 'Dev Execution', color: '#635bff', wipLimit: '4', definitionOfDone: 'Implementation & tests passing' },
+        { key: 'released', label: 'Released', color: '#10b981', wipLimit: '', definitionOfDone: 'Available to users' },
+      ],
+    };
+  }
+  return {
+    agile: [
+      { key: 'backlog', label: 'Backlog', color: '#64748B', wipLimit: '', definitionOfDone: 'Requirement & estimasi disepakati', requireQaPass: false, requireDesignApproved: false },
+      { key: 'in_progress', label: 'In Progress', color: '#635bff', wipLimit: '4', definitionOfDone: 'Kode selesai & unit test lulus', requireQaPass: false, requireDesignApproved: false },
+      { key: 'review', label: 'QA & Review', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'PR disetujui & skenario QA lulus', requireQaPass: true, requireDesignApproved: false },
+      { key: 'done', label: 'Done', color: '#10b981', wipLimit: '', definitionOfDone: 'Siap rilis atau sudah terverifikasi', requireQaPass: true, requireDesignApproved: true },
+    ],
+    qa: [
+      { key: 'reported', label: 'Bug Dilaporkan', color: '#ef4444', wipLimit: '', definitionOfDone: 'Langkah reproduksi & bukti lengkap' },
+      { key: 'triaged', label: 'Triase', color: '#f59e0b', wipLimit: '5', definitionOfDone: 'Severity & assignee ditentukan' },
+      { key: 'fixing', label: 'Perbaikan Dev', color: '#635bff', wipLimit: '3', definitionOfDone: 'Fix di-push ke branch terkait' },
+      { key: 'qa_verify', label: 'Verifikasi QA', color: '#0ea5e9', wipLimit: '3', definitionOfDone: 'Retest di staging berhasil' },
+      { key: 'closed', label: 'Selesai', color: '#10b981', wipLimit: '', definitionOfDone: 'Bug terkonfirmasi tertutup' },
+    ],
+    discovery: [
+      { key: 'idea', label: 'Usulan Fitur', color: '#64748B', wipLimit: '', definitionOfDone: 'Masalah pengguna teridentifikasi' },
+      { key: 'spec_ba', label: 'Spesifikasi BA', color: '#0ea5e9', wipLimit: '4', definitionOfDone: 'BRD & acceptance criteria jelas' },
+      { key: 'design', label: 'Desain UI/UX', color: '#f59e0b', wipLimit: '3', definitionOfDone: 'Prototype disetujui stakeholder' },
+      { key: 'delivery', label: 'Eksekusi Dev', color: '#635bff', wipLimit: '4', definitionOfDone: 'Implementasi & pengujian lulus' },
+      { key: 'released', label: 'Rilis', color: '#10b981', wipLimit: '', definitionOfDone: 'Digunakan oleh pengguna' },
+    ],
+  };
+}
 
 const COPY = {
   id: {
     back: 'Kembali ke papan',
-    title: 'Workflow, Pohon Fitur & Desain',
+    title: 'Alur Kerja, Otomasi & Sistem Desain',
     subtitle:
-      'Visualisasi alur kerja untuk non-developer, hierarki fitur ke task, filter board, dan token desain.',
+      'Atur tahapan alur kerja & aturan guardrail, otomasi pemicu→aksi, notifikasi ChatOps, filter board, dan sistem desain secara terpisah.',
     refresh: 'Muat ulang',
-    tabWorkflows: 'Alur Kerja & Pohon Fitur',
-    tabFilters: 'Filter Board Tersimpan',
-    tabTokens: 'Token Desain · UI/FE',
-    tabAnnotations: 'Anotasi Frame · Design',
+    groupRules: 'Aturan & Alur Kerja',
+    groupDesign: 'Sistem Desain',
+    tabWorkflows: 'Alur & Pohon Fitur',
+    tabFilters: 'Filter Tersimpan',
+    tabTokens: 'Design Tokens',
+    tabAnnotations: 'Anotasi Frame',
+    stagesUnit: 'tahapan',
+    taskUnit: 'task',
     flowchartTitle: 'Diagram Alur Kerja (Flowchart)',
     flowchartSubtitle:
       'Klik tahapan untuk melihat Definition of Done dan aturan perpindahan status. Memudahkan PM, BA, QA, dan Developer menyamakan persepsi.',
@@ -235,7 +265,7 @@ const COPY = {
     noticeWorkflow: 'Workflow visual berhasil dibuat.',
     noticeAnnotation: 'Anotasi desain tersimpan.',
     noticeResolved: 'Status anotasi diperbarui.',
-    tabAutomations: 'Otomasi Trigger→Action',
+    tabAutomations: 'Otomasi',
     autoTitle: 'Builder Otomasi Workflow Tanpa Kode',
     autoDesc:
       'Otomatisasi pemindahan kartu, notifikasi tim, atau penandaan prioritas saat Git PR/commit atau event QA terjadi.',
@@ -313,17 +343,41 @@ const COPY = {
       responsive: 'Responsif',
       interaction: 'Interaksi & State',
     },
+    errMockupFormat: 'Format gambar mockup harus PNG, JPG, atau WEBP.',
+    errMockupSize: 'Ukuran file mockup maksimal 1.5 MB.',
+    errMockupInvalid: 'Gambar frame tidak valid.',
+    errClipboard: 'Clipboard tidak tersedia di browser ini.',
+    logColRule: 'Aturan / Saluran',
+    logColTrigger: 'Pemicu',
+    logColStatus: 'Status',
+    logColDetail: 'Detail',
+    logColTime: 'Waktu',
+    filterPartStatus: 'Status',
+    filterPartPriority: 'Prioritas',
+    filterPartSearch: 'Kata kunci',
+    contrastPreview: 'Aa · Pratinjau Kontras',
+    annotationFrameTitleLabel: 'Judul Frame / Prototype',
+    annotationFrameUrlLabel: 'URL Figma / Framer / Zeplin',
+    annotationMockupReady: 'Mockup siap diunggah',
+    annotationCanvasHint: 'Klik area kanvas ini untuk menempatkan pin X & Y, atau unggah gambar mockup saat membuat design link.',
+    annotationSelectLinkOpt: '— Pilih Design Link —',
+    annotationSelectItemOpt: '— Pilih Item —',
+    annotationNotePh: 'mis. Jarak tombol CTA terlalu rapat 4px di viewport 375px',
   },
   en: {
     back: 'Back to board',
-    title: 'Workflows, Feature Tree & Design',
+    title: 'Workflows, Rules & Design System',
     subtitle:
-      'Visual workflow stages for non-developers, Epic-to-Task hierarchy tree, board filters, and design tokens.',
+      'Configure workflow rules & guardrails, trigger→action automations, ChatOps alerts, saved filters, and design tokens in two clear workspaces.',
     refresh: 'Refresh',
-    tabWorkflows: 'Workflows & Feature Tree',
-    tabFilters: 'Saved Board Filters',
-    tabTokens: 'Design Tokens · UI/FE',
-    tabAnnotations: 'Frame Annotations · Design',
+    groupRules: 'Rules & Workflows',
+    groupDesign: 'Design System',
+    tabWorkflows: 'Workflows & Tree',
+    tabFilters: 'Saved Filters',
+    tabTokens: 'Design Tokens',
+    tabAnnotations: 'Frame Annotations',
+    stagesUnit: 'stages',
+    taskUnit: 'tasks',
     flowchartTitle: 'Visual Workflow Flowchart',
     flowchartSubtitle:
       'Click any stage to inspect its Definition of Done and transition rules — keeping PMs, BAs, QA, and engineers aligned.',
@@ -413,7 +467,7 @@ const COPY = {
     noticeWorkflow: 'Visual workflow saved.',
     noticeAnnotation: 'Design annotation saved.',
     noticeResolved: 'Annotation status updated.',
-    tabAutomations: 'Automations · Trigger→Action',
+    tabAutomations: 'Automations',
     autoTitle: 'No-Code Workflow Automation Builder',
     autoDesc:
       'Automatically move cards, notify team members, or escalate priority when Git PRs/commits or QA events fire.',
@@ -491,6 +545,26 @@ const COPY = {
       responsive: 'Responsive',
       interaction: 'Interaction & States',
     },
+    errMockupFormat: 'Mockup image format must be PNG, JPG, or WEBP.',
+    errMockupSize: 'Maximum mockup file size is 1.5 MB.',
+    errMockupInvalid: 'Invalid frame image.',
+    errClipboard: 'Clipboard is unavailable in this browser.',
+    logColRule: 'Rule / Channel',
+    logColTrigger: 'Trigger',
+    logColStatus: 'Status',
+    logColDetail: 'Detail',
+    logColTime: 'Time',
+    filterPartStatus: 'Status',
+    filterPartPriority: 'Priority',
+    filterPartSearch: 'Keyword',
+    contrastPreview: 'Aa · Contrast Preview',
+    annotationFrameTitleLabel: 'Frame / Prototype Title',
+    annotationFrameUrlLabel: 'Figma / Framer / Zeplin URL',
+    annotationMockupReady: 'Mockup ready to upload',
+    annotationCanvasHint: 'Click this canvas area to place X & Y coordinates, or upload a mockup screenshot when creating a design link.',
+    annotationSelectLinkOpt: '— Select Design Link —',
+    annotationSelectItemOpt: '— Select Item —',
+    annotationNotePh: 'e.g. CTA button spacing too tight (4px) at 375px viewport',
   },
 } as const;
 
@@ -530,7 +604,7 @@ export default function ProjectToolsPage() {
   const [workflowName, setWorkflowName] = useState('');
   const [workflowItemType, setWorkflowItemType] = useState('task');
   const [workflowIsDefault, setWorkflowIsDefault] = useState(false);
-  const [stages, setStages] = useState<WorkflowStateDraft[]>([...WORKFLOW_PRESETS.agile]);
+  const [stages, setStages] = useState<WorkflowStateDraft[]>(() => [...getWorkflowPresets(lang).agile]);
 
   // Feature tree state
   const [treeSearch, setTreeSearch] = useState('');
@@ -856,11 +930,11 @@ export default function ProjectToolsPage() {
   const handleFrameFileUpload = (file: File | undefined) => {
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
-      setError('Format gambar mockup harus PNG, JPG, atau WEBP.');
+      setError(t.errMockupFormat);
       return;
     }
     if (file.size > 1_500_000) {
-      setError('Ukuran file mockup maksimal 1.5 MB.');
+      setError(t.errMockupSize);
       return;
     }
     const reader = new FileReader();
@@ -870,7 +944,7 @@ export default function ProjectToolsPage() {
         setNewLinkFrameImage(encoded);
         setError('');
       } else {
-        setError('Gambar frame tidak valid.');
+        setError(t.errMockupInvalid);
       }
     };
     reader.readAsDataURL(file);
@@ -882,7 +956,7 @@ export default function ProjectToolsPage() {
       await navigator.clipboard.writeText(output);
       setNotice(t.tokenCopied);
     } catch {
-      setError('Clipboard tidak tersedia di browser ini.');
+      setError(t.errClipboard);
     }
   };
 
@@ -914,18 +988,18 @@ export default function ProjectToolsPage() {
   const attachFrameToSelectedLink = async (linkId: string, file: File | undefined) => {
     if (!file || !linkId) return;
     if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
-      setError('Format gambar mockup harus PNG, JPG, atau WEBP.');
+      setError(t.errMockupFormat);
       return;
     }
     if (file.size > 1_500_000) {
-      setError('Ukuran file mockup maksimal 1.5 MB.');
+      setError(t.errMockupSize);
       return;
     }
     const reader = new FileReader();
     reader.onload = async () => {
       const encoded = typeof reader.result === 'string' ? reader.result : '';
       if (!validateSafeImageSource(encoded)) {
-        setError('Gambar frame tidak valid.');
+        setError(t.errMockupInvalid);
         return;
       }
       setBusy(true);
@@ -1189,37 +1263,68 @@ export default function ProjectToolsPage() {
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <nav className="mt-6 flex flex-wrap gap-2" aria-label="Project tools tabs">
-          {(
-            [
-              ['workflows', t.tabWorkflows, GitMerge],
-              ['automations', t.tabAutomations, Zap],
-              ['notifications', t.tabNotifications, Bell],
-              ['filters', t.tabFilters, Filter],
-              ...(data.permissions.design
-                ? ([
-                    ['tokens', t.tabTokens, Palette],
-                    ['annotations', t.tabAnnotations, MapPin],
-                  ] as const)
-                : []),
-            ] as Array<[ToolTab, string, typeof GitMerge]>
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => changeTab(id)}
-              aria-current={activeTab === id ? 'page' : undefined}
-              className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors ${
-                activeTab === id
-                  ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-white'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{label}</span>
-            </button>
-          ))}
+        {/* Grouped Navigation Tabs */}
+        <nav
+          className="mt-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 lg:flex-row lg:items-center lg:justify-between dark:border-slate-800 dark:bg-[#111827]"
+          aria-label="Workflows, rules, and design system navigation"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+              {t.groupRules}:
+            </span>
+            {(
+              [
+                ['workflows', t.tabWorkflows, GitMerge],
+                ['automations', t.tabAutomations, Zap],
+                ['notifications', t.tabNotifications, Bell],
+                ['filters', t.tabFilters, Filter],
+              ] as Array<[ToolTab, string, typeof GitMerge]>
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => changeTab(id)}
+                aria-current={activeTab === id ? 'page' : undefined}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeTab === id
+                    ? 'bg-indigo-600 text-white'
+                    : 'border border-slate-200 bg-[#F8F9FB] text-slate-600 hover:border-indigo-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {data.permissions.design && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200 pt-2.5 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0 dark:border-slate-800">
+              <span className="mr-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                {t.groupDesign}:
+              </span>
+              {(
+                [
+                  ['tokens', t.tabTokens, Palette],
+                  ['annotations', t.tabAnnotations, MapPin],
+                ] as Array<[ToolTab, string, typeof GitMerge]>
+              ).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => changeTab(id)}
+                  aria-current={activeTab === id ? 'page' : undefined}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                    activeTab === id
+                      ? 'bg-indigo-600 text-white'
+                      : 'border border-slate-200 bg-[#F8F9FB] text-slate-600 hover:border-indigo-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </nav>
 
         {error && (
@@ -1282,21 +1387,21 @@ export default function ProjectToolsPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => setStages([...WORKFLOW_PRESETS.agile])}
+                          onClick={() => setStages([...getWorkflowPresets(lang).agile])}
                           className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetAgile}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setStages([...WORKFLOW_PRESETS.qa])}
+                          onClick={() => setStages([...getWorkflowPresets(lang).qa])}
                           className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetQa}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setStages([...WORKFLOW_PRESETS.discovery])}
+                          onClick={() => setStages([...getWorkflowPresets(lang).discovery])}
                           className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {t.presetDiscovery}
@@ -1544,7 +1649,7 @@ export default function ProjectToolsPage() {
                                 <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                   {workflow.item_type}
                                   {workflow.is_default ? ' · default' : ''} · {flowStates.length}{' '}
-                                  stages
+                                  {t.stagesUnit}
                                 </p>
                               </div>
                             </div>
@@ -1745,7 +1850,7 @@ export default function ProjectToolsPage() {
                                   {epic}
                                 </span>
                                 <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                                  · {cards.length} task
+                                  · {cards.length} {t.taskUnit}
                                 </span>
                               </div>
                               <div className="flex items-center gap-3">
@@ -2012,11 +2117,11 @@ export default function ProjectToolsPage() {
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-slate-200 font-mono text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                          <th className="py-2 pr-3">Rule / Channel</th>
-                          <th className="py-2 pr-3">Trigger</th>
-                          <th className="py-2 pr-3">Status</th>
-                          <th className="py-2 pr-3">Detail</th>
-                          <th className="py-2 text-right">Time</th>
+                          <th className="py-2 pr-3">{t.logColRule}</th>
+                          <th className="py-2 pr-3">{t.logColTrigger}</th>
+                          <th className="py-2 pr-3">{t.logColStatus}</th>
+                          <th className="py-2 pr-3">{t.logColDetail}</th>
+                          <th className="py-2 text-right">{t.logColTime}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -2308,9 +2413,9 @@ export default function ProjectToolsPage() {
                       {data.filters.map((filter) => {
                         const q = (filter.query || {}) as Record<string, string>;
                         const parts = [
-                          q.status ? `Status: ${q.status}` : '',
-                          q.priority ? `Prioritas: ${q.priority}` : '',
-                          q.search ? `Kata kunci: "${q.search}"` : '',
+                          q.status ? `${t.filterPartStatus}: ${q.status}` : '',
+                          q.priority ? `${t.filterPartPriority}: ${q.priority}` : '',
+                          q.search ? `${t.filterPartSearch}: "${q.search}"` : '',
                         ].filter(Boolean);
                         return (
                           <li
@@ -2396,7 +2501,7 @@ export default function ProjectToolsPage() {
                           className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-xs dark:border-slate-700"
                           style={{ backgroundColor: liveContrast.hex, color: liveContrast.textColor }}
                         >
-                          <span className="font-semibold">Aa · Preview Kontras</span>
+                          <span className="font-semibold">{t.contrastPreview}</span>
                           <span className="font-mono text-[11px] tabular-nums">
                             {liveContrast.contrastRatio}:1 · {liveContrast.wcagAa ? 'WCAG AA' : 'Low Contrast'}
                           </span>
@@ -2599,7 +2704,7 @@ export default function ProjectToolsPage() {
                             </select>
                           </label>
                           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Judul Frame / Prototype
+                            {t.annotationFrameTitleLabel}
                             <input
                               required
                               value={newLinkTitle}
@@ -2610,7 +2715,7 @@ export default function ProjectToolsPage() {
                           </label>
                         </div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          URL Figma / Framer / Zeplin
+                          {t.annotationFrameUrlLabel}
                           <input
                             required
                             type="url"
@@ -2633,7 +2738,7 @@ export default function ProjectToolsPage() {
                             />
                             {newLinkFrameImage && (
                               <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                Mockup siap diunggah
+                                {t.annotationMockupReady}
                               </span>
                             )}
                           </div>
@@ -2687,7 +2792,7 @@ export default function ProjectToolsPage() {
                               : t.annotationNoLinks}
                           </p>
                           <p className="mt-1 text-[11px] text-slate-400">
-                            Klik area kanvas ini untuk menempatkan pin X & Y, atau unggah gambar mockup saat membuat design link.
+                            {t.annotationCanvasHint}
                           </p>
                         </div>
                       )}
@@ -2747,7 +2852,7 @@ export default function ProjectToolsPage() {
                             }}
                             className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           >
-                            <option value="">-- Pilih Design Link --</option>
+                            <option value="">{t.annotationSelectLinkOpt}</option>
                             {data.designLinks.map((link) => (
                               <option key={String(link.id)} value={String(link.id)}>
                                 {String(link.title || link.url)} ({String(link.item_key || '')})
@@ -2763,7 +2868,7 @@ export default function ProjectToolsPage() {
                             onChange={(e) => setAnnotationItem(e.target.value)}
                             className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           >
-                            <option value="">-- Pilih Item --</option>
+                            <option value="">{t.annotationSelectItemOpt}</option>
                             {data.items.map((item) => (
                               <option key={String(item.id)} value={String(item.id)}>
                                 {String(item.item_key)} · {String(item.title)}
@@ -2792,7 +2897,7 @@ export default function ProjectToolsPage() {
                           required
                           value={annotationBody}
                           onChange={(e) => setAnnotationBody(e.target.value)}
-                          placeholder="mis. Jarak tombol CTA terlalu rapat 4px di viewport 375px"
+                          placeholder={t.annotationNotePh}
                           className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                         />
                       </label>

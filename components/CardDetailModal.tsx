@@ -2,6 +2,7 @@
 
 import React, { Fragment, useEffect, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   KanbanCard,
   KanbanColumn,
@@ -81,6 +82,7 @@ interface CardDetailModalProps {
   onDeleteAttachment?: (attachmentId: string) => Promise<void>;
   mentionCandidates?: string[];
   initialTab?: 'detail' | 'comments' | 'history';
+  projectKey?: string;
 }
 
 const emptyBugDraft: CardBugDraft = {
@@ -243,6 +245,7 @@ const COPY: Record<
     saveChecklistBtn: string;
     cancelChecklistBtn: string;
     previewToggle: string;
+    openInOpsBtn: string;
   }
 > = {
   id: {
@@ -400,6 +403,7 @@ const COPY: Record<
     saveChecklistBtn: 'Simpan',
     cancelChecklistBtn: 'Batal',
     previewToggle: 'Pratinjau frame',
+    openInOpsBtn: 'Buka di Ops & QA (Sprint / Test Case)',
   },
   en: {
     currentColumn: 'Current column',
@@ -556,6 +560,7 @@ const COPY: Record<
     saveChecklistBtn: 'Save',
     cancelChecklistBtn: 'Cancel',
     previewToggle: 'Preview frame',
+    openInOpsBtn: 'Open in Ops & QA (Sprints / Test Cases)',
   },
 };
 
@@ -646,6 +651,7 @@ function CardDetailModalContent({
   onDeleteAttachment,
   mentionCandidates = [],
   initialTab = 'detail',
+  projectKey,
 }: CardDetailModalProps) {
   const { lang } = useLanguage();
   const copy = COPY[lang];
@@ -969,6 +975,15 @@ function CardDetailModalContent({
                     : `[[CARD:${card.id.slice(0, 8)}…]]`}
                 </span>
               </button>
+              {projectKey && (
+                <Link
+                  href={`/operations?project=${encodeURIComponent(projectKey)}&tab=qa`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 whitespace-nowrap transition-colors hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-300 dark:hover:bg-indigo-950"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{copy.openInOpsBtn}</span>
+                </Link>
+              )}
             </div>
 
             <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-3 text-xs dark:border-slate-800">

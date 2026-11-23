@@ -60,6 +60,9 @@ import {
   ChevronUp,
   ChevronDown,
   SlidersHorizontal,
+  Workflow,
+  Database,
+  FlaskConical,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -74,10 +77,12 @@ const BOARD_COPY = {
     releasePrefix: 'rilis',
     navBoard: 'Papan Kanban',
     navHistory: 'Histori perpindahan',
-    navOps: 'Sprint, QA & rilis',
-    navTools: 'Workflow & desain',
+    navOps: 'Operasi & QA',
+    navTools: 'Alur & Aturan',
     navImport: 'Impor CSV',
     navDocs: 'Dokumen & Git',
+    navDiagrams: 'Diagram Alur',
+    navSchema: 'Skema DB (ERD)',
     navMembers: 'Anggota Proyek',
     navSettings: 'Pengaturan',
     switchProjectLabel: 'Ganti proyek aktif',
@@ -197,6 +202,21 @@ const BOARD_COPY = {
     gateBlockedTitle: 'Perpindahan Ditolak Workflow Gate',
     checklistPromotedTitle: 'Sub-tugas dijadikan Kartu',
     liveOnlineLabel: 'online',
+    opsSprintLabel: 'Sprint',
+    opsNoSprint: 'Belum ada sprint aktif',
+    opsQaLabel: 'QA',
+    opsQaPass: 'lulus',
+    opsQaFail: 'gagal',
+    opsQaBlocked: 'terblokir',
+    opsOpenBugsLabel: 'Bug kritis/tinggi',
+    opsIncidentsLabel: 'Insiden terbuka',
+    opsOpenBtn: 'Buka Ops & QA →',
+    cardQaPass: 'QA Lulus',
+    cardQaFail: 'QA Gagal',
+    cardQaBlocked: 'QA Terblokir',
+    cardQaLinked: 'QA Terkait',
+    bugActiveSuffix: 'aktif',
+    bugVerifiedSuffix: 'terverifikasi',
   },
   en: {
     defaultUser: 'User',
@@ -207,10 +227,12 @@ const BOARD_COPY = {
     releasePrefix: 'release',
     navBoard: 'Kanban Board',
     navHistory: 'Activity history',
-    navOps: 'Sprints, QA & releases',
-    navTools: 'Workflows & design',
+    navOps: 'Ops & QA',
+    navTools: 'Workflows & Rules',
     navImport: 'Import CSV',
     navDocs: 'Docs & Git',
+    navDiagrams: 'Flow Diagrams',
+    navSchema: 'DB Schema (ERD)',
     navMembers: 'Project Members',
     navSettings: 'Settings',
     switchProjectLabel: 'Switch active project',
@@ -330,6 +352,21 @@ const BOARD_COPY = {
     gateBlockedTitle: 'Transition Blocked by Workflow Gate',
     checklistPromotedTitle: 'Subtask Promoted to Card',
     liveOnlineLabel: 'online',
+    opsSprintLabel: 'Sprint',
+    opsNoSprint: 'No active sprint',
+    opsQaLabel: 'QA',
+    opsQaPass: 'pass',
+    opsQaFail: 'fail',
+    opsQaBlocked: 'blocked',
+    opsOpenBugsLabel: 'Critical/high bugs',
+    opsIncidentsLabel: 'Open incidents',
+    opsOpenBtn: 'Open Ops & QA →',
+    cardQaPass: 'QA Pass',
+    cardQaFail: 'QA Fail',
+    cardQaBlocked: 'QA Blocked',
+    cardQaLinked: 'QA Linked',
+    bugActiveSuffix: 'active',
+    bugVerifiedSuffix: 'verified',
   },
 } as const;
 
@@ -402,6 +439,16 @@ export default function BoardPage() {
   const [showKpiStrip, setShowKpiStrip] = useState(true);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [projectSwitchNonce, setProjectSwitchNonce] = useState(0);
+  const [opsSummary, setOpsSummary] = useState<{
+    sprints: Array<{ id: string; name: string; status: string; items?: Array<{ id: string; key?: string; title?: string }> }>;
+    testRuns: Array<{ id: string; run_key: string; passed: number; failed: number; blocked: number; total: number }>;
+    testCases: Array<{ id: string; item_key?: string; case_key?: string | null; requirement_ref?: string | null; title?: string }>;
+    testResults: Array<{ test_case_item_id: string; result: string; executed_at: string }>;
+    projectItems: Array<{ id: string; item_key: string; legacy_card_id: string | null }>;
+    traceability: Array<{ link_type: string; source_key: string; target_key: string }>;
+    incidents: Array<{ item_key: string; status: string }>;
+    openCriticalBugs: number;
+  } | null>(null);
   const deepLinkOpenedRef = useRef('');
 
   const boardRef = useRef({ columns, cards, history, comments });
@@ -550,6 +597,23 @@ export default function BoardPage() {
               setMentionCandidates([...new Set(handles)]);
             }
           }).catch(() => undefined),
+          fetch(`/api/operations?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
+            .then(async (res) => {
+              if (res.ok) {
+                const body = await res.json();
+                setOpsSummary({
+                  sprints: Array.isArray(body.sprints) ? body.sprints : [],
+                  testRuns: Array.isArray(body.testRuns) ? body.testRuns : [],
+                  testCases: Array.isArray(body.testCases) ? body.testCases : [],
+                  testResults: Array.isArray(body.testResults) ? body.testResults : [],
+                  projectItems: Array.isArray(body.projectItems) ? body.projectItems : [],
+                  traceability: Array.isArray(body.traceability) ? body.traceability : [],
+                  incidents: Array.isArray(body.incidents) ? body.incidents : [],
+                  openCriticalBugs: Number(body.openCriticalBugs || 0),
+                });
+              }
+            })
+            .catch(() => undefined),
         ]);
         setSyncMessage(`Tersinkron · revision ${data.revision}`);
         setTodayIso(new Date().toISOString().slice(0, 10));
@@ -1650,6 +1714,88 @@ export default function BoardPage() {
     return map;
   }, [gitEvents, cards]);
 
+  const opsCardSignals = useMemo(() => {
+    const activeSprint =
+      opsSummary?.sprints.find((s) => s.status === 'active') || opsSummary?.sprints[0] || null;
+    const latestRun = opsSummary?.testRuns[0] || null;
+    const openIncidentsCount = (opsSummary?.incidents || []).filter(
+      (inc) => inc.status !== 'resolved' && inc.status !== 'closed'
+    ).length;
+
+    const itemByLegacyCard = new Map<string, { id: string; item_key: string }>();
+    const legacyByItemId = new Map<string, string>();
+    for (const pi of opsSummary?.projectItems || []) {
+      if (pi.legacy_card_id) {
+        itemByLegacyCard.set(pi.legacy_card_id, { id: pi.id, item_key: pi.item_key });
+        legacyByItemId.set(pi.id, pi.legacy_card_id);
+      }
+    }
+
+    const activeSprintCardIds = new Set<string>();
+    for (const spItem of activeSprint?.items || []) {
+      const legacyId = legacyByItemId.get(spItem.id);
+      if (legacyId) activeSprintCardIds.add(legacyId);
+      if (spItem.key) activeSprintCardIds.add(spItem.key);
+    }
+
+    const latestResultByTestCase = new Map<string, string>();
+    for (const r of opsSummary?.testResults || []) {
+      if (!latestResultByTestCase.has(r.test_case_item_id)) {
+        latestResultByTestCase.set(r.test_case_item_id, r.result);
+      }
+    }
+
+    const qaByCardId: Record<string, { total: number; passed: number; failed: number; blocked: number }> = {};
+    if (opsSummary && opsSummary.testCases.length > 0 && cards.length > 0) {
+      for (const card of cards) {
+        const linkedItem = itemByLegacyCard.get(card.id);
+        const cardTitleLower = card.title.trim().toLowerCase();
+        const cardIdLower = card.id.toLowerCase();
+        const itemKeyLower = linkedItem?.item_key?.toLowerCase() || '';
+
+        const linkedTestKeys = new Set<string>();
+        if (linkedItem?.item_key) {
+          for (const tr of opsSummary.traceability) {
+            if (tr.source_key === linkedItem.item_key) linkedTestKeys.add(tr.target_key);
+            if (tr.target_key === linkedItem.item_key) linkedTestKeys.add(tr.source_key);
+          }
+        }
+
+        const matchedCases = opsSummary.testCases.filter((tc) => {
+          if (tc.item_key && linkedTestKeys.has(tc.item_key)) return true;
+          const ref = (tc.requirement_ref || '').toLowerCase();
+          if (!ref) return false;
+          if (ref.includes(cardIdLower)) return true;
+          if (itemKeyLower && ref.includes(itemKeyLower)) return true;
+          if (cardTitleLower.length >= 6 && ref.includes(cardTitleLower)) return true;
+          return false;
+        });
+
+        if (matchedCases.length > 0) {
+          let passed = 0;
+          let failed = 0;
+          let blocked = 0;
+          for (const tc of matchedCases) {
+            const res = latestResultByTestCase.get(tc.id);
+            if (res === 'passed') passed += 1;
+            else if (res === 'failed') failed += 1;
+            else if (res === 'blocked') blocked += 1;
+          }
+          qaByCardId[card.id] = { total: matchedCases.length, passed, failed, blocked };
+        }
+      }
+    }
+
+    return {
+      activeSprint,
+      latestRun,
+      openIncidentsCount,
+      openCriticalBugs: opsSummary?.openCriticalBugs || 0,
+      activeSprintCardIds,
+      qaByCardId,
+    };
+  }, [opsSummary, cards]);
+
   useEffect(() => {
     keyboardCtxRef.current = {
       filteredCards,
@@ -1702,8 +1848,12 @@ export default function BoardPage() {
     const cardDesignLinks = designLinks[card.id] || [];
     const hasChangesRequested = cardDesignLinks.some((d) => d.review_status === 'changes_requested');
     const hasApprovedDesign = cardDesignLinks.some((d) => d.review_status === 'approved');
-    const openCardBugs = (bugReports[card.id] || []).filter((b) => b.status === 'open' || b.status === 'reopened').length;
+    const allCardBugs = bugReports[card.id] || [];
+    const openCardBugs = allCardBugs.filter((b) => b.status !== 'verified').length;
+    const verifiedCardBugs = allCardBugs.length - openCardBugs;
     const prBadge = prByCardId[card.id];
+    const cardQa = opsCardSignals.qaByCardId[card.id];
+    const inActiveSprint = opsCardSignals.activeSprintCardIds.has(card.id);
 
     return (
       <div
@@ -1763,12 +1913,55 @@ export default function BoardPage() {
         <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
           {card.title}
         </h3>
-        {(bugReports[card.id]?.length || prBadge) ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {bugReports[card.id]?.length ? (
-              <span className="inline-flex w-fit items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-                <AlertTriangle className="h-3 w-3" /> {bugReports[card.id].length} {t.bugSingular}
+        {(allCardBugs.length > 0 || prBadge || cardQa || inActiveSprint) ? (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            {allCardBugs.length > 0 ? (
+              <span
+                className={`inline-flex w-fit items-center gap-1 text-[11px] font-semibold ${
+                  openCardBugs > 0
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }`}
+              >
+                <AlertTriangle className="h-3 w-3" />
+                {openCardBugs > 0
+                  ? `${openCardBugs} ${t.bugActiveSuffix}`
+                  : `${verifiedCardBugs} ${t.bugVerifiedSuffix}`}
               </span>
+            ) : null}
+            {cardQa ? (
+              <Link
+                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=qa`}
+                onClick={(e) => e.stopPropagation()}
+                className={`inline-flex w-fit items-center gap-1 font-mono text-[10px] font-semibold hover:underline ${
+                  cardQa.failed > 0
+                    ? 'text-rose-700 dark:text-rose-400'
+                    : cardQa.blocked > 0
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : cardQa.passed === cardQa.total
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-indigo-600 dark:text-indigo-400'
+                }`}
+              >
+                <FlaskConical className="h-3 w-3" />
+                {cardQa.failed > 0
+                  ? `${t.cardQaFail} (${cardQa.failed})`
+                  : cardQa.blocked > 0
+                  ? `${t.cardQaBlocked} (${cardQa.blocked})`
+                  : cardQa.passed > 0
+                  ? `${t.cardQaPass} ${cardQa.passed}/${cardQa.total}`
+                  : `${t.cardQaLinked} (${cardQa.total})`}
+              </Link>
+            ) : null}
+            {inActiveSprint ? (
+              <Link
+                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=sprints`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex w-fit items-center gap-1 font-mono text-[10px] font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+              >
+                <Layers className="h-3 w-3" />
+                {opsCardSignals.activeSprint?.name || t.opsSprintLabel}
+              </Link>
             ) : null}
             {prBadge ? (
               <span
@@ -2020,11 +2213,27 @@ export default function BoardPage() {
             </Link>
 
             <Link
-              href={`/project-content?project=${encodeURIComponent(projectKey)}`}
+              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=document`}
               className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <FileText className="w-4 h-4 text-slate-400" />
               <span>{t.navDocs}</span>
+            </Link>
+
+            <Link
+              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=diagram`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Workflow className="w-4 h-4 text-slate-400" />
+              <span>{t.navDiagrams}</span>
+            </Link>
+
+            <Link
+              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=schema`}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Database className="w-4 h-4 text-slate-400" />
+              <span>{t.navSchema}</span>
             </Link>
 
             {(userRole === 'admin' || userRole === 'superadmin') && (
@@ -2420,6 +2629,67 @@ export default function BoardPage() {
             <span className="hidden 2xl:inline text-xs text-slate-400">{roleLens === 'tech' ? t.techHint : syncMessage || t.savedHint}</span>
           </div>
         </div>
+
+        {/* Ops & QA Status Bridge Strip */}
+        {opsSummary && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/75 px-4 py-1.5 text-[11px] sm:px-6 dark:border-slate-800 dark:bg-slate-900/60 shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-300">
+              <Link
+                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=sprints`}
+                className="inline-flex items-center gap-1.5 font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
+              >
+                <Layers className="h-3.5 w-3.5 text-indigo-500" />
+                <span>
+                  {t.opsSprintLabel}:{' '}
+                  <strong className="font-semibold text-slate-900 dark:text-white">
+                    {opsCardSignals.activeSprint?.name || t.opsNoSprint}
+                  </strong>
+                </span>
+              </Link>
+              <span className="text-slate-300 dark:text-slate-700">·</span>
+              <Link
+                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=qa`}
+                className="inline-flex items-center gap-1.5 font-mono tabular-nums hover:text-indigo-600 dark:hover:text-indigo-400"
+              >
+                <FlaskConical className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                {opsCardSignals.latestRun ? (
+                  <span>
+                    {t.opsQaLabel} {opsCardSignals.latestRun.run_key}: {opsCardSignals.latestRun.passed} {t.opsQaPass}
+                    {opsCardSignals.latestRun.failed > 0 ? ` · ${opsCardSignals.latestRun.failed} ${t.opsQaFail}` : ''}
+                    {opsCardSignals.latestRun.blocked > 0 ? ` · ${opsCardSignals.latestRun.blocked} ${t.opsQaBlocked}` : ''}
+                  </span>
+                ) : (
+                  <span>{t.opsQaLabel}: 0</span>
+                )}
+              </Link>
+              {(opsCardSignals.openCriticalBugs > 0 || opsCardSignals.openIncidentsCount > 0) && (
+                <>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <Link
+                    href={`/operations?project=${encodeURIComponent(projectKey)}&tab=devops`}
+                    className="inline-flex items-center gap-1.5 font-semibold text-rose-700 hover:underline dark:text-rose-400"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">
+                      {[
+                        opsCardSignals.openCriticalBugs > 0 ? `${opsCardSignals.openCriticalBugs} ${t.opsOpenBugsLabel}` : '',
+                        opsCardSignals.openIncidentsCount > 0 ? `${opsCardSignals.openIncidentsCount} ${t.opsIncidentsLabel}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </Link>
+                </>
+              )}
+            </div>
+            <Link
+              href={`/operations?project=${encodeURIComponent(projectKey)}`}
+              className="font-semibold text-indigo-600 hover:underline whitespace-nowrap dark:text-indigo-400"
+            >
+              {t.opsOpenBtn}
+            </Link>
+          </div>
+        )}
 
         {/* Sticky Bulk Selection Bar */}
         {selectedCardIds.length > 0 && userRole !== 'viewer' && (
@@ -2820,6 +3090,7 @@ export default function BoardPage() {
             : undefined
         }
         mentionCandidates={mentionCandidates}
+        projectKey={projectKey}
       />
 
       {/* 2. New Card Modal */}
