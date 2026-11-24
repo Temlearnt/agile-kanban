@@ -132,6 +132,9 @@ export function WorkspaceTopBar({
   lang,
   onChangeLang,
   rightExtra,
+  onSwitchProject,
+  projectsOverride,
+  fullWidth = false,
 }: {
   project: string;
   projectName?: string;
@@ -139,11 +142,15 @@ export function WorkspaceTopBar({
   lang: Lang;
   onChangeLang: (next: Lang) => void;
   rightExtra?: React.ReactNode;
+  onSwitchProject?: (nextProjectKey: string) => void;
+  projectsOverride?: ProjectSummary[];
+  fullWidth?: boolean;
 }) {
   const t = LABELS[lang];
   const router = useRouter();
   const qs = project ? `?project=${encodeURIComponent(project)}` : '';
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [fetchedProjects, setFetchedProjects] = useState<ProjectSummary[]>([]);
+  const projects = projectsOverride && projectsOverride.length > 0 ? projectsOverride : fetchedProjects;
   const [openMenu, setOpenMenu] = useState<ProjectNavSection | null>(null);
   const navRef = useRef<HTMLElement>(null);
 
@@ -172,6 +179,7 @@ export function WorkspaceTopBar({
     } catch {
       /* ignore */
     }
+    if (projectsOverride && projectsOverride.length > 0) return;
     if (!isNeonConfigured || !neon) return;
     let cancelled = false;
     void (async () => {
@@ -185,7 +193,7 @@ export function WorkspaceTopBar({
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { projects?: ProjectSummary[] };
         if (!cancelled && Array.isArray(data.projects)) {
-          setProjects(data.projects);
+          setFetchedProjects(data.projects);
         }
       } catch {
         /* ignore switcher load failure */
@@ -194,7 +202,7 @@ export function WorkspaceTopBar({
     return () => {
       cancelled = true;
     };
-  }, [project]);
+  }, [project, projectsOverride]);
 
   const sectionPathMap: Record<ProjectNavSection, string> = {
     board: '/board',
@@ -274,7 +282,7 @@ export function WorkspaceTopBar({
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden">
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-2 px-4 sm:px-6">
+      <div className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${fullWidth ? 'max-w-full' : 'max-w-[1440px]'}`}>
         {/* Left: Brand, Workspace Crumb & Project Switcher */}
         <div className="flex min-w-0 items-center gap-2">
           <Link
@@ -303,6 +311,10 @@ export function WorkspaceTopBar({
                   onChange={(e) => {
                     const nextKey = e.target.value;
                     if (!nextKey || nextKey === project) return;
+                    if (onSwitchProject) {
+                      onSwitchProject(nextKey);
+                      return;
+                    }
                     const base = sectionPathMap[activeSection];
                     const sep = base.includes('?') ? '&' : '?';
                     router.push(`${base}${sep}project=${encodeURIComponent(nextKey)}`);

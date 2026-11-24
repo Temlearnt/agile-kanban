@@ -486,6 +486,11 @@ export default function OperationsPage() {
   const [rowActualNotes, setRowActualNotes] = useState<Record<string, string>>({});
   const [showReportModal, setShowReportModal] = useState(false);
   const [showDevopsQuickstart, setShowDevopsQuickstart] = useState(false);
+  const [openForms, setOpenForms] = useState<Record<string, boolean>>({});
+  const toggleFormPanel = (key: string, currentDefault: boolean) =>
+    setOpenForms((prev) => ({ ...prev, [key]: !(prev[key] ?? currentDefault) }));
+  const isFormPanelOpen = (key: string, defaultOpen = false) =>
+    openForms[key] ?? defaultOpen;
   const [copiedSnippetKey, setCopiedSnippetKey] = useState('');
   const [bugModal, setBugModal] = useState<{
     open: boolean;
@@ -604,12 +609,17 @@ export default function OperationsPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const key = params.get('project') || '';
-    const tabParam = params.get('tab') as Panel | null;
+    const rawTab = params.get('tab');
+    const tabAliases: Record<string, Panel> = {
+      sprints: 'planning',
+      devops: 'release',
+    };
+    const resolvedTab = rawTab ? tabAliases[rawTab] || (rawTab as Panel) : null;
     const validTabs: Panel[] = ['planning', 'qa', 'release', 'security', 'signoff'];
     const timer = window.setTimeout(() => {
       setProject(key);
-      if (tabParam && validTabs.includes(tabParam)) {
-        setPanel(tabParam);
+      if (resolvedTab && validTabs.includes(resolvedTab)) {
+        setPanel(resolvedTab);
       }
       if (!key) {
         setError(t.errMissingProject);
@@ -1394,7 +1404,39 @@ export default function OperationsPage() {
                   )
                 )}
 
+                {data.permissions.sprintManage && (
+                  <div className="lg:col-span-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleFormPanel('createSprint', data.sprints.length === 0)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        isFormPanelOpen('createSprint', data.sprints.length === 0)
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{t.createSprint}</span>
+                    </button>
+                    {data.sprints.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('addSprintItem', false)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('addSprintItem', false)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.addSprintItem}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {data.permissions.sprintManage &&
+                  isFormPanelOpen('createSprint', data.sprints.length === 0) &&
                   card(
                     t.createSprint,
                     <form onSubmit={createSprint} className="mt-4 space-y-3">
@@ -1416,6 +1458,7 @@ export default function OperationsPage() {
 
                 {data.permissions.sprintManage &&
                   data.sprints.length > 0 &&
+                  isFormPanelOpen('addSprintItem', false) &&
                   card(
                     t.addSprintItem,
                     <form onSubmit={addSprintItem} className="mt-4 space-y-3">
@@ -1443,7 +1486,7 @@ export default function OperationsPage() {
                             onChange={(event) => updateForm('sprintItemKey', event.target.value)}
                             className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           >
-                            <option value="">-- Pilih item --</option>
+                            <option value="">-- {lang === 'id' ? 'Pilih item' : 'Select item'} --</option>
                             {data.projectItems.map((item) => (
                               <option key={item.id} value={item.item_key}>
                                 {item.item_key} · {item.title} ({item.status})
@@ -1964,7 +2007,55 @@ export default function OperationsPage() {
                   )
                 )}
 
+                {(data.permissions.qaExecute || data.permissions.qaManage) && (
+                  <div className="lg:col-span-2 flex flex-wrap items-center gap-2">
+                    {data.permissions.qaExecute && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('startRun', data.testRuns.length === 0)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('startRun', data.testRuns.length === 0)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.startRun}</span>
+                      </button>
+                    )}
+                    {data.permissions.qaManage && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('createPlan', data.testPlans.length === 0)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('createPlan', data.testPlans.length === 0)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.createPlan}</span>
+                      </button>
+                    )}
+                    {data.permissions.qaExecute && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('recordResult', false)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('recordResult', false)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.recordResult}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {data.permissions.qaExecute &&
+                  isFormPanelOpen('startRun', data.testRuns.length === 0) &&
                   card(
                     t.startRun,
                     <form onSubmit={startTestRun} className="mt-4 space-y-3">
@@ -1991,6 +2082,7 @@ export default function OperationsPage() {
                   )}
 
                 {data.permissions.qaExecute &&
+                  isFormPanelOpen('recordResult', false) &&
                   card(
                     t.recordResult,
                     <form onSubmit={saveTestResult} className="mt-4 space-y-3">
@@ -2052,6 +2144,7 @@ export default function OperationsPage() {
                   )}
 
                 {data.permissions.qaManage &&
+                  isFormPanelOpen('createPlan', data.testPlans.length === 0) &&
                   card(
                     t.createPlan,
                     <form onSubmit={createTestPlan} className="mt-4 space-y-3">
@@ -2194,7 +2287,51 @@ export default function OperationsPage() {
                   )
                 )}
 
+                {data.permissions.releaseManage && (
+                  <div className="lg:col-span-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleFormPanel('planRelease', data.releases.length === 0)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        isFormPanelOpen('planRelease', data.releases.length === 0)
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{t.planRelease}</span>
+                    </button>
+                    {data.releases.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('addReleaseItem', false)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('addReleaseItem', false)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.addReleaseItem}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleFormPanel('addEnv', data.environments.length === 0)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        isFormPanelOpen('addEnv', data.environments.length === 0)
+                          ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                      }`}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{t.addEnvBtn}</span>
+                    </button>
+                  </div>
+                )}
+
                 {data.permissions.releaseManage &&
+                  isFormPanelOpen('planRelease', data.releases.length === 0) &&
                   card(
                     t.planRelease,
                     <form onSubmit={createRelease} className="mt-4 space-y-3">
@@ -2216,6 +2353,7 @@ export default function OperationsPage() {
 
                 {data.permissions.releaseManage &&
                   data.releases.length > 0 &&
+                  isFormPanelOpen('addReleaseItem', false) &&
                   card(
                     t.addReleaseItem,
                     <form onSubmit={addReleaseItem} className="mt-4 space-y-3">
@@ -2243,7 +2381,7 @@ export default function OperationsPage() {
                             onChange={(event) => updateForm('releaseItemKey', event.target.value)}
                             className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                           >
-                            <option value="">-- Pilih item --</option>
+                            <option value="">-- {lang === 'id' ? 'Pilih item' : 'Select item'} --</option>
                             {data.projectItems.map((item) => (
                               <option key={item.id} value={item.item_key}>
                                 {item.item_key} · {item.title} ({item.status})
@@ -2263,41 +2401,43 @@ export default function OperationsPage() {
                     </form>
                   )}
 
-                {data.permissions.releaseManage &&
+                {(data.environments.length > 0 || (data.permissions.releaseManage && isFormPanelOpen('addEnv', data.environments.length === 0))) &&
                   card(
                     t.envCard,
                     <>
-                      <form onSubmit={createEnvironment} className="mt-4 space-y-3">
-                        {field(
-                          t.envName,
-                          form.environmentName,
-                          (v) => updateForm('environmentName', v),
-                          { required: true }
-                        )}
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {t.envKind}
-                          <select
-                            value={form.environmentKind}
-                            onChange={(event) =>
-                              updateForm('environmentKind', event.target.value)
-                            }
-                            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                          >
-                            <option value="development">Development</option>
-                            <option value="staging">Staging</option>
-                            <option value="production">Production</option>
-                            <option value="custom">Custom</option>
-                          </select>
-                        </label>
-                        {field(t.envUrl, form.environmentUrl, (v) =>
-                          updateForm('environmentUrl', v)
-                        )}
-                        {field(t.pipelineUrl, form.pipelineUrl, (v) =>
-                          updateForm('pipelineUrl', v)
-                        )}
-                        {submitButton(t.addEnvBtn)}
-                      </form>
-                      <ul className="mt-4 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+                      {data.permissions.releaseManage && isFormPanelOpen('addEnv', data.environments.length === 0) && (
+                        <form onSubmit={createEnvironment} className="mt-4 space-y-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+                          {field(
+                            t.envName,
+                            form.environmentName,
+                            (v) => updateForm('environmentName', v),
+                            { required: true }
+                          )}
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            {t.envKind}
+                            <select
+                              value={form.environmentKind}
+                              onChange={(event) =>
+                                updateForm('environmentKind', event.target.value)
+                              }
+                              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                            >
+                              <option value="development">Development</option>
+                              <option value="staging">Staging</option>
+                              <option value="production">Production</option>
+                              <option value="custom">Custom</option>
+                            </select>
+                          </label>
+                          {field(t.envUrl, form.environmentUrl, (v) =>
+                            updateForm('environmentUrl', v)
+                          )}
+                          {field(t.pipelineUrl, form.pipelineUrl, (v) =>
+                            updateForm('pipelineUrl', v)
+                          )}
+                          {submitButton(t.addEnvBtn)}
+                        </form>
+                      )}
+                      <ul className="mt-3 space-y-2">
                         {data.environments.map((env) => (
                           <li
                             key={String(env.id)}
@@ -2401,6 +2541,53 @@ export default function OperationsPage() {
 
             {panel === 'security' && (
               <>
+                {(data.permissions.securityManage || data.permissions.incidentManage) && (
+                  <div className="lg:col-span-2 flex flex-wrap items-center gap-2">
+                    {data.permissions.securityManage && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('createFinding', data.findings.length === 0)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('createFinding', data.findings.length === 0)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.createFinding}</span>
+                      </button>
+                    )}
+                    {data.permissions.incidentManage && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('createIncident', data.incidents.length === 0)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('createIncident', data.incidents.length === 0)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.createIncident}</span>
+                      </button>
+                    )}
+                    {data.permissions.incidentManage && data.incidents.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleFormPanel('updateIncident', false)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isFormPanelOpen('updateIncident', false)
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                        }`}
+                      >
+                        <Activity className="h-3.5 w-3.5" />
+                        <span>{t.updateIncident}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {card(
                   t.findingsList,
                   data.findings.length ? (
@@ -2460,6 +2647,7 @@ export default function OperationsPage() {
                 )}
 
                 {data.permissions.securityManage &&
+                  isFormPanelOpen('createFinding', data.findings.length === 0) &&
                   card(
                     t.createFinding,
                     <form onSubmit={createFinding} className="mt-4 space-y-3">
@@ -2557,6 +2745,7 @@ export default function OperationsPage() {
                   )}
 
                 {data.permissions.incidentManage &&
+                  isFormPanelOpen('createIncident', data.incidents.length === 0) &&
                   card(
                     t.createIncident,
                     <form onSubmit={createIncident} className="mt-4 space-y-3">
@@ -2574,6 +2763,7 @@ export default function OperationsPage() {
                   )}
 
                 {data.permissions.incidentManage &&
+                  isFormPanelOpen('updateIncident', false) &&
                   card(
                     t.updateIncident,
                     <form onSubmit={updateIncident} className="mt-4 space-y-3">

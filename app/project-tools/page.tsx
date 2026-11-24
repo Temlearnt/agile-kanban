@@ -653,6 +653,12 @@ export default function ProjectToolsPage() {
   const [channelTarget, setChannelTarget] = useState('');
   const [channelEventFilter, setChannelEventFilter] = useState('all');
 
+  // Collapsible form drawers so primary lists/studios stay spacious
+  const [openToolForms, setOpenToolForms] = useState<Record<string, boolean>>({});
+  const isToolFormOpen = (key: string, defaultOpen = false) => openToolForms[key] ?? defaultOpen;
+  const toggleToolForm = (key: string, defaultOpen = false) =>
+    setOpenToolForms((prev) => ({ ...prev, [key]: !(prev[key] ?? defaultOpen) }));
+
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error(t.errAuth);
     const { data: sessionData } = await neon.auth.getSession();
@@ -1950,15 +1956,31 @@ export default function ProjectToolsPage() {
               </>
             )}
 
-            {activeTab === 'automations' && (
+            {activeTab === 'automations' && (() => {
+              const autoFormOpen = isToolFormOpen('automations', automations.length === 0);
+              return (
               <>
-              <div className="grid gap-5 lg:grid-cols-2">
+              <div className={`grid gap-5 ${autoFormOpen ? 'lg:grid-cols-2' : ''}`}>
+                {autoFormOpen && (
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    <Zap className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>{t.autoTitle}</span>
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.autoDesc}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        <Zap className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>{t.autoTitle}</span>
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.autoDesc}</p>
+                    </div>
+                    {automations.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('automations', false)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                      >
+                        {lang === 'id' ? 'Tutup' : 'Close'}
+                      </button>
+                    )}
+                  </div>
                   {autoMigrationRequired && (
                     <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
                       {t.autoMigrationNote}
@@ -2028,11 +2050,24 @@ export default function ProjectToolsPage() {
                     {autoCanManage && !autoMigrationRequired && button(t.autoSaveBtn)}
                   </form>
                 </section>
+                )}
 
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.autoRulesList} ({automations.length})
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.autoRulesList} ({automations.length})
+                    </h2>
+                    {autoCanManage && !autoMigrationRequired && !autoFormOpen && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('automations', false)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.autoSaveBtn}</span>
+                      </button>
+                    )}
+                  </div>
                   {automations.length === 0 ? (
                     <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       {t.autoNoRules}
@@ -2162,16 +2197,34 @@ export default function ProjectToolsPage() {
                 )}
               </section>
               </>
-            )}
+              );
+            })()}
 
-            {activeTab === 'notifications' && (
-              <div className="grid gap-5 lg:grid-cols-2">
+            {activeTab === 'notifications' && (() => {
+              const notifFormOpen = isToolFormOpen('notifications', channels.length === 0);
+              return (
+              <div className="space-y-5">
+              <div className={`grid gap-5 ${notifFormOpen ? 'lg:grid-cols-2' : ''}`}>
+                {notifFormOpen && (
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    <Bell className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>{t.notifTitle}</span>
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.notifDesc}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        <Bell className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <span>{t.notifTitle}</span>
+                      </h2>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.notifDesc}</p>
+                    </div>
+                    {channels.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('notifications', false)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                      >
+                        {lang === 'id' ? 'Tutup' : 'Close'}
+                      </button>
+                    )}
+                  </div>
 
                   <form onSubmit={saveChannel} className="mt-4 space-y-3">
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -2247,26 +2300,25 @@ export default function ProjectToolsPage() {
                     )}
                     {canManageChannels && button(t.notifSave)}
                   </form>
-
-                  <div className="mt-5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
-                    <p className="font-semibold text-slate-800 dark:text-slate-100">
-                      {lang === 'id' ? 'Two-Way ChatOps Bot (Telegram & Discord)' : 'Two-Way ChatOps Bot (Telegram & Discord)'}
-                    </p>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                      {lang === 'id'
-                        ? 'Hubungkan Telegram/Discord bot webhook ke endpoint berikut agar developer dapat mengetik /list, /task, /status, /comment, atau /incident langsung dari chat:'
-                        : 'Point Telegram/Discord webhooks here so engineers can run /list, /task, /status, /comment, or /incident directly from chat:'}
-                    </p>
-                    <code className="mt-2 block overflow-x-auto rounded-lg bg-slate-900 px-3 py-2 font-mono text-[11px] text-indigo-200">
-                      POST /api/chatops/webhook?project={project || 'PROJECT'} (Header: X-FlowBoard-ChatOps-Secret)
-                    </code>
-                  </div>
                 </section>
+                )}
 
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.notifList} ({channels.length})
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.notifList} ({channels.length})
+                    </h2>
+                    {canManageChannels && !notifFormOpen && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('notifications', false)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.notifSave}</span>
+                      </button>
+                    )}
+                  </div>
                   {channels.length === 0 ? (
                     <p className="mt-4 rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       {t.notifEmpty}
@@ -2331,15 +2383,47 @@ export default function ProjectToolsPage() {
                   )}
                 </section>
               </div>
-            )}
 
-            {activeTab === 'filters' && (
-              <div className="grid gap-5 lg:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-[#111827]">
+                <p className="font-semibold text-slate-800 dark:text-slate-100">
+                  {lang === 'id' ? 'Two-Way ChatOps Bot (Telegram & Discord)' : 'Two-Way ChatOps Bot (Telegram & Discord)'}
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {lang === 'id'
+                    ? 'Hubungkan Telegram/Discord bot webhook ke endpoint berikut agar developer dapat mengetik /list, /task, /status, /comment, atau /incident langsung dari chat:'
+                    : 'Point Telegram/Discord webhooks here so engineers can run /list, /task, /status, /comment, or /incident directly from chat:'}
+                </p>
+                <code className="mt-2 block overflow-x-auto rounded-lg bg-slate-900 px-3 py-2 font-mono text-[11px] text-indigo-200">
+                  POST /api/chatops/webhook?project={project || 'PROJECT'} (Header: X-FlowBoard-ChatOps-Secret)
+                </code>
+              </div>
+              </div>
+              );
+            })()}
+
+            {activeTab === 'filters' && (() => {
+              const filterFormOpen = isToolFormOpen('filters', data.filters.length === 0);
+              return (
+              <div className={`grid gap-5 ${filterFormOpen ? 'lg:grid-cols-2' : ''}`}>
+                {filterFormOpen && (
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.filterCard}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.filterHint}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        {t.filterCard}
+                      </h2>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.filterHint}</p>
+                    </div>
+                    {data.filters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('filters', false)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                      >
+                        {lang === 'id' ? 'Tutup' : 'Close'}
+                      </button>
+                    )}
+                  </div>
                   <form onSubmit={saveFilter} className="mt-4 space-y-3">
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {t.filterName}
@@ -2401,11 +2485,24 @@ export default function ProjectToolsPage() {
                     {button(t.saveFilter)}
                   </form>
                 </section>
+                )}
 
                 <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                  <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                    {t.savedFiltersTitle}
-                  </h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                      {t.savedFiltersTitle} ({data.filters.length})
+                    </h2>
+                    {!filterFormOpen && (
+                      <button
+                        type="button"
+                        onClick={() => toggleToolForm('filters', false)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t.saveFilter}</span>
+                      </button>
+                    )}
+                  </div>
                   {data.filters.length === 0 ? (
                     <p className="mt-4 text-xs text-slate-500 dark:text-slate-400">{t.noFilters}</p>
                   ) : (
@@ -2440,16 +2537,30 @@ export default function ProjectToolsPage() {
                   )}
                 </section>
               </div>
-            )}
+              );
+            })()}
 
             {activeTab === 'tokens' && data.permissions.design && (() => {
               const liveContrast = tokenCategory === 'color' ? computeContrastInfo(tokenValue) : null;
+              const tokenFormOpen = isToolFormOpen('tokens', data.tokens.length === 0);
               return (
-                <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
+                <div className={`grid gap-5 ${tokenFormOpen ? 'lg:grid-cols-[400px_1fr]' : ''}`}>
+                  {tokenFormOpen && (
                   <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
-                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                      {t.tokensCard}
-                    </h2>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                        {t.tokensCard}
+                      </h2>
+                      {data.tokens.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleToolForm('tokens', false)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          {lang === 'id' ? 'Tutup' : 'Close'}
+                        </button>
+                      )}
+                    </div>
                     <form onSubmit={saveToken} className="mt-4 space-y-3">
                       <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {t.tokenKey}
@@ -2510,14 +2621,26 @@ export default function ProjectToolsPage() {
                       {button(t.saveToken)}
                     </form>
                   </section>
+                  )}
 
                   <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-[#111827]">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
                         {t.tokenStudioTitle} ({data.tokens.length})
                       </h2>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!tokenFormOpen && (
+                          <button
+                            type="button"
+                            onClick={() => toggleToolForm('tokens', false)}
+                            className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{t.saveToken}</span>
+                          </button>
+                        )}
                       {data.tokens.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <>
                           <button
                             type="button"
                             onClick={() => void copyTokenExport('css')}
@@ -2542,8 +2665,9 @@ export default function ProjectToolsPage() {
                             <Copy className="h-3 w-3" />
                             <span>{t.tokenCopyJson}</span>
                           </button>
-                        </div>
+                        </>
                       )}
+                      </div>
                     </div>
                     {data.tokens.length === 0 ? (
                       <div className="mt-4 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 p-6 text-center dark:border-slate-700">

@@ -3,10 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LanguageToggle } from '../../components/LanguageToggle';
-import { ThemeToggle } from '../../components/ThemeToggle';
-import { Logo } from '../../components/Logo';
 import { LoadingScreen } from '../../components/LoadingScreen';
+import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
 import {
   KanbanCard,
@@ -31,38 +29,29 @@ import { NewCardModal } from '../../components/NewCardModal';
 import { SettingsModal } from '../../components/SettingsModal';
 import { HistoryDrawer } from '../../components/HistoryDrawer';
 import {
-  Kanban,
   Clock,
   Settings,
   Plus,
   Search,
-  LogOut,
   Calendar,
   CheckSquare,
   AlertTriangle,
   MoveRight,
-  Menu,
   X,
   Layers,
   CircleDashed,
   CircleCheck,
   BarChart3,
-  UsersRound,
   Bell,
-  FileUp,
   Keyboard,
   Palette,
   ShieldAlert,
   Trash2,
-  Zap,
-  FileText,
   GitPullRequest,
-  ChevronUp,
-  ChevronDown,
   SlidersHorizontal,
-  Workflow,
-  Database,
   FlaskConical,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -217,6 +206,12 @@ const BOARD_COPY = {
     cardQaLinked: 'QA Terkait',
     bugActiveSuffix: 'aktif',
     bugVerifiedSuffix: 'terverifikasi',
+    filterDisplayBtn: 'Filter & Tampilan',
+    showKpiSwitch: 'Tampilkan Strip KPI',
+    calTodayBtn: 'Bulan Ini',
+    calUnscheduled: 'Belum Dijadwalkan',
+    calDays: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
+    timelineToday: 'Hari Ini',
   },
   en: {
     defaultUser: 'User',
@@ -367,6 +362,12 @@ const BOARD_COPY = {
     cardQaLinked: 'QA Linked',
     bugActiveSuffix: 'active',
     bugVerifiedSuffix: 'verified',
+    filterDisplayBtn: 'View & Filters',
+    showKpiSwitch: 'Show KPI Summary Strip',
+    calTodayBtn: 'Today',
+    calUnscheduled: 'Unscheduled Items',
+    calDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    timelineToday: 'Today',
   },
 } as const;
 
@@ -380,10 +381,7 @@ export default function BoardPage() {
   const [userName, setUserName] = useState<string>(t.defaultUser);
   const [projectName, setProjectName] = useState<string>(t.defaultProject);
   const [projectKey, setProjectKey] = useState('default');
-  const [releaseVersion, setReleaseVersion] = useState('1.0.0');
-  const [releaseRevision, setReleaseRevision] = useState(0);
 
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isAppLoading, setIsAppLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState(35);
 
@@ -397,24 +395,13 @@ export default function BoardPage() {
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [commandQuery, setCommandQuery] = useState('');
-  const [commandSearchResults, setCommandSearchResults] = useState<
-    Array<{
-      kind: string;
-      id: string;
-      key?: string;
-      title: string;
-      subtitle: string;
-      href: string;
-    }>
-  >([]);
-  const [commandSearching, setCommandSearching] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
   const [objectStorageEnabled, setObjectStorageEnabled] = useState(false);
   const [mentionCandidates, setMentionCandidates] = useState<string[]>([]);
   const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
+  const [calendarMonthDate, setCalendarMonthDate] = useState('');
   const [savedFilters, setSavedFilters] = useState<SavedBoardFilter[]>([]);
   const [activeSavedFilter, setActiveSavedFilter] = useState('');
   const [todayIso, setTodayIso] = useState('');
@@ -436,8 +423,7 @@ export default function BoardPage() {
   >([]);
   const [focusedCardId, setFocusedCardId] = useState<string | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'detail' | 'comments' | 'history'>('detail');
-  const [showKpiStrip, setShowKpiStrip] = useState(true);
-  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showKpiStrip, setShowKpiStrip] = useState(false);
   const [projectSwitchNonce, setProjectSwitchNonce] = useState(0);
   const [opsSummary, setOpsSummary] = useState<{
     sprints: Array<{ id: string; name: string; status: string; items?: Array<{ id: string; key?: string; title?: string }> }>;
@@ -450,6 +436,8 @@ export default function BoardPage() {
     openCriticalBugs: number;
   } | null>(null);
   const deepLinkOpenedRef = useRef('');
+  const filterMenuRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLDivElement>(null);
 
   const boardRef = useRef({ columns, cards, history, comments });
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -459,7 +447,21 @@ export default function BoardPage() {
   const itemRevisionsRef = useRef<Record<string, number>>({});
   const pendingSavesRef = useRef(0);
   const syncQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const [syncMessage, setSyncMessage] = useState('');
+
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const addToast = useCallback((type: 'success' | 'warning' | 'error' | 'info', title: string, message?: string) => {
+    const newToast: ToastMessage = {
+      id: generateId('toast'),
+      type,
+      title,
+      message,
+    };
+    setToasts((prev) => [...prev, newToast]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== newToast.id));
+    }, 4500);
+  }, []);
 
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -519,7 +521,6 @@ export default function BoardPage() {
     const loadBoard = async () => {
       setLoadingProgress(55);
       if (!isNeonConfigured || !neon) {
-        setSyncMessage('Neon belum dikonfigurasi.');
         setLoadingProgress(100); setIsAppLoading(false); return;
       }
       const { data: { session }, error: authError } = await neon.auth.getSession();
@@ -539,9 +540,8 @@ export default function BoardPage() {
       if (cancelled) return;
       const result = await response.json();
       if (!response.ok) {
-        setSyncMessage(result.error || 'Gagal memuat proyek.');
+        addToast('error', 'Gagal Memuat Proyek', result.error || 'Gagal memuat proyek.');
       } else if (!result.project) {
-        setSyncMessage('Proyek tidak ditemukan di akun ini.');
         router.replace('/dashboard'); return;
       } else {
         const data = result.project;
@@ -552,9 +552,6 @@ export default function BoardPage() {
           comments: Array.isArray(data.data?.comments) ? data.data.comments : [],
         };
         setProjectName(data.name || 'Proyek');
-        const initialReleaseVersion = `${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`;
-        setReleaseVersion(initialReleaseVersion);
-        setReleaseRevision(data.release_revision ?? 0);
         setUserRole(data.role || 'viewer');
         boardRef.current = nextBoard;
         revisionRef.current = data.revision;
@@ -615,61 +612,42 @@ export default function BoardPage() {
             })
             .catch(() => undefined),
         ]);
-        setSyncMessage(`Tersinkron · revision ${data.revision}`);
-        setTodayIso(new Date().toISOString().slice(0, 10));
+        const nowIso = new Date().toISOString();
+        setTodayIso(nowIso.slice(0, 10));
+        setCalendarMonthDate((prev) => prev || nowIso.slice(0, 7));
         setLiveReady(true);
       }
       setLoadingProgress(100); setIsAppLoading(false);
     };
     void loadBoard().catch((error: unknown) => {
       if (cancelled) return;
-      setSyncMessage(error instanceof Error ? error.message : 'Gagal memuat proyek.');
+      addToast('error', 'Gagal Memuat Proyek', error instanceof Error ? error.message : 'Gagal memuat proyek.');
       setLoadingProgress(100); setIsAppLoading(false);
     });
     return () => { cancelled = true; };
-  }, [router, loadBugReports, loadDesignLinks, loadNotifications, projectSwitchNonce]);
+  }, [router, loadBugReports, loadDesignLinks, loadNotifications, projectSwitchNonce, addToast]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('flowboard.showKpiStrip');
-    if (saved === '0') {
-      const timer = window.setTimeout(() => setShowKpiStrip(false), 0);
+    if (saved === '1') {
+      const timer = window.setTimeout(() => setShowKpiStrip(true), 0);
       return () => window.clearTimeout(timer);
     }
   }, []);
 
   useEffect(() => {
-    if (!isCommandPaletteOpen) return;
-    const q = commandQuery.trim();
-    if (q.length < 2 || !neon) {
-      const clearTimer = window.setTimeout(() => {
-        setCommandSearchResults([]);
-        setCommandSearching(false);
-      }, 0);
-      return () => window.clearTimeout(clearTimer);
-    }
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      setCommandSearching(true);
-      try {
-        const res = await fetch(
-          `/api/search?q=${encodeURIComponent(q)}&project=${encodeURIComponent(projectKeyRef.current)}`,
-          { headers: { Authorization: await authHeader() }, cache: 'no-store' }
-        );
-        if (res.ok && !cancelled) {
-          const json = await res.json();
-          setCommandSearchResults(Array.isArray(json.results) ? json.results : []);
-        }
-      } catch {
-        // ignore transient search errors
-      } finally {
-        if (!cancelled) setCommandSearching(false);
+    if (!isFilterMenuOpen && !isNotificationsOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (isFilterMenuOpen && filterMenuRef.current && !filterMenuRef.current.contains(e.target as Node)) {
+        setIsFilterMenuOpen(false);
       }
-    }, 220);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+      if (isNotificationsOpen && notificationsRef.current && !notificationsRef.current.contains(e.target as Node)) {
+        setIsNotificationsOpen(false);
+      }
     };
-  }, [commandQuery, isCommandPaletteOpen, authHeader]);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => window.removeEventListener('mousedown', onMouseDown);
+  }, [isFilterMenuOpen, isNotificationsOpen]);
 
   const refreshBoardFromServer = useCallback(async () => {
     if (!neon || !projectKey || pendingSavesRef.current > 0) return;
@@ -695,9 +673,6 @@ export default function BoardPage() {
       setCards(nextBoard.cards);
       setHistory(nextBoard.history);
       setComments(nextBoard.comments);
-      setReleaseVersion(`${data.release_major ?? 1}.${data.release_minor ?? 0}.${data.release_patch ?? 0}`);
-      setReleaseRevision(data.release_revision ?? 0);
-      setSyncMessage(`Board diperbarui · revision ${data.revision}`);
       await Promise.all([loadBugReports(projectKey), loadDesignLinks(projectKey), loadNotifications()]);
     } catch {
       /* jaringan sementara tidak tersedia; percobaan berikutnya mencoba kembali */
@@ -770,15 +745,10 @@ export default function BoardPage() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setIsCommandPaletteOpen((open) => !open);
-        setCommandQuery('');
-        return;
-      }
       if (event.key === 'Escape') {
-        setIsCommandPaletteOpen(false);
         setIsShortcutsModalOpen(false);
+        setIsFilterMenuOpen(false);
+        setIsNotificationsOpen(false);
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -851,12 +821,10 @@ export default function BoardPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Toast System
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
-
   // Drag and drop tracking
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
+  const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
 
   // Persist a full snapshot so the CLI can pull and push the same board.
   const saveBoardPart = (patch: Partial<typeof boardRef.current>, changedCardIds: string[] = []) => {
@@ -871,15 +839,15 @@ export default function BoardPage() {
     pendingSavesRef.current += 1;
     const next = { ...boardRef.current, ...patch };
     boardRef.current = next;
-    const neonClient = neon;
+      const neonClient = neon;
       if (!neonClient || !userIdRef.current) return;
-      if (userRole === 'viewer') { setSyncMessage('Mode Viewer: perubahan tidak dapat disimpan.'); return; }
+      if (userRole === 'viewer') return;
 
     syncQueueRef.current = syncQueueRef.current.then(async () => {
       const { data: { session }, error } = await neonClient.auth.getSession();
       if (error || !session) {
         pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
-        setSyncMessage('Sesi habis. Masuk kembali untuk menyimpan perubahan.');
+        addToast('warning', 'Sesi Berakhir', 'Masuk kembali untuk menyimpan perubahan.');
         return;
       }
       const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
@@ -902,7 +870,6 @@ export default function BoardPage() {
         setActiveCardModal((open) =>
           open ? previousSnapshot.cards.find((c) => c.id === open.id) || null : null
         );
-        setSyncMessage(msg);
         addToast('warning', response.status === 422 ? t.gateBlockedTitle : 'Sinkronisasi Ditolak', msg);
         return;
       }
@@ -914,16 +881,13 @@ export default function BoardPage() {
         boardRef.current = latest;
         setColumns(latest.columns); setCards(latest.cards); setHistory(latest.history); setComments(latest.comments);
       }
-      if (result.release) {
+      if (result.release && result.releasesCreated > 0) {
         const version = `${result.release.major}.${result.release.minor}.${result.release.patch}`;
-        setReleaseVersion(version);
-        setReleaseRevision(result.release.revision);
-        if (result.releasesCreated > 0) addToast('success', 'Task dipindahkan ke Selesai', `Versi rilis tercatat v${version} · revisi ${result.release.revision}. Deployment tidak dijalankan.`);
+        addToast('success', 'Task dipindahkan ke Selesai', `Versi rilis tercatat v${version} · revisi ${result.release.revision}. Deployment tidak dijalankan.`);
       }
-      setSyncMessage(`Tersinkron · revision ${result.revision}`);
     }).catch((error: unknown) => {
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
-      setSyncMessage(error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
+      addToast('error', 'Sinkronisasi Gagal', error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
     });
   };
 
@@ -941,7 +905,21 @@ export default function BoardPage() {
 
   const handleUpdateCardDetails = (
     cardId: string,
-    patch: Partial<Pick<KanbanCard, 'startDate' | 'dueDate' | 'estimatedHours' | 'loggedHours' | 'blockedBy'>>
+    patch: Partial<
+      Pick<
+        KanbanCard,
+        | 'title'
+        | 'description'
+        | 'priority'
+        | 'epic'
+        | 'assignee'
+        | 'startDate'
+        | 'dueDate'
+        | 'estimatedHours'
+        | 'loggedHours'
+        | 'blockedBy'
+      >
+    >
   ) => {
     const updated = cards.map((c) =>
       c.id === cardId ? { ...c, ...patch, updatedAt: getNowIso() } : c
@@ -951,6 +929,21 @@ export default function BoardPage() {
       const next = updated.find((c) => c.id === cardId);
       if (next) setActiveCardModal(next);
     }
+  };
+
+  const handleShiftCardSchedule = (targetCard: KanbanCard, deltaDays: number) => {
+    const baseDue = targetCard.dueDate || todayIso || new Date().toISOString().slice(0, 10);
+    const nextDue = new Date(`${baseDue}T00:00:00Z`);
+    nextDue.setUTCDate(nextDue.getUTCDate() + deltaDays);
+    const patch: { dueDate: string; startDate?: string } = {
+      dueDate: nextDue.toISOString().slice(0, 10),
+    };
+    if (targetCard.startDate) {
+      const nextStart = new Date(`${targetCard.startDate}T00:00:00Z`);
+      nextStart.setUTCDate(nextStart.getUTCDate() + deltaDays);
+      patch.startDate = nextStart.toISOString().slice(0, 10);
+    }
+    handleUpdateCardDetails(targetCard.id, patch);
   };
 
   const loadAttachmentsForCard = useCallback(async (cardId: string) => {
@@ -974,15 +967,62 @@ export default function BoardPage() {
     }
   }, [authHeader]);
 
+  const itemKeyByCardId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const pi of opsSummary?.projectItems || []) {
+      if (pi.legacy_card_id) map[pi.legacy_card_id] = pi.item_key;
+      map[pi.id] = pi.item_key;
+    }
+    return map;
+  }, [opsSummary]);
+
+  useEffect(() => {
+    const onBoardAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: string; value?: string }>).detail;
+      if (!detail) return;
+      if (detail.action === 'new-card' && userRole !== 'viewer') {
+        setTargetColumnForNewCard(columns[0]?.id || 'backlog');
+        setIsNewCardModalOpen(true);
+      } else if (detail.action === 'history') {
+        setIsHistoryDrawerOpen(true);
+      } else if (detail.action === 'filter' && typeof detail.value === 'string') {
+        setSearchQuery(detail.value);
+      }
+    };
+    const onOpenCardByKey = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id?: string; key?: string }>).detail;
+      if (!detail) return;
+      const found = cards.find(
+        (c) =>
+          (detail.id && c.id === detail.id) ||
+          (detail.key && itemKeyByCardId[c.id]?.toLowerCase() === detail.key.toLowerCase())
+      );
+      if (found) {
+        setFocusedCardId(found.id);
+        setModalInitialTab('detail');
+        setActiveCardModal(found);
+        void loadAttachmentsForCard(found.id);
+      }
+    };
+    window.addEventListener('flowboard:board-action', onBoardAction);
+    window.addEventListener('flowboard:open-board-card', onOpenCardByKey);
+    return () => {
+      window.removeEventListener('flowboard:board-action', onBoardAction);
+      window.removeEventListener('flowboard:open-board-card', onOpenCardByKey);
+    };
+  }, [cards, columns, itemKeyByCardId, loadAttachmentsForCard, userRole]);
+
   useEffect(() => {
     if (isAppLoading || cards.length === 0) return;
     const itemParam = new URLSearchParams(window.location.search).get('item')?.trim() || '';
     if (!itemParam || deepLinkOpenedRef.current === itemParam) return;
+    const itemLower = itemParam.toLowerCase();
     const matchedCard = cards.find(
       (c) =>
         c.id === itemParam ||
-        c.id.toLowerCase() === itemParam.toLowerCase() ||
-        c.title.toLowerCase() === itemParam.toLowerCase()
+        c.id.toLowerCase() === itemLower ||
+        itemKeyByCardId[c.id]?.toLowerCase() === itemLower ||
+        c.title.toLowerCase() === itemLower
     );
     if (!matchedCard) return;
     deepLinkOpenedRef.current = itemParam;
@@ -993,7 +1033,7 @@ export default function BoardPage() {
       void loadAttachmentsForCard(matchedCard.id);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [isAppLoading, cards, loadAttachmentsForCard]);
+  }, [isAppLoading, cards, itemKeyByCardId, loadAttachmentsForCard]);
 
   const uploadAttachment = async (cardId: string, file: File) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -1139,34 +1179,29 @@ export default function BoardPage() {
     saveBoardPart({ columns: newCols });
   };
 
-  const addToast = (type: 'success' | 'warning' | 'error' | 'info', title: string, message?: string) => {
-    const newToast: ToastMessage = {
-      id: generateId('toast'),
-      type,
-      title,
-      message,
-    };
-    setToasts((prev) => [...prev, newToast]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== newToast.id));
-    }, 4500);
-  };
-
   const handleDismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // Logout
-  const handleLogout = async () => {
-    if (neon && isNeonConfigured) await neon.auth.signOut();
-    router.push('/login');
-  };
-
-  // --- MOVE CARD LOGIC WITH WIP LIMIT VALIDATION ---
-  const handleMoveCard = (cardId: string, targetColId: string) => {
-
+  // --- MOVE & REORDER CARD LOGIC WITH WIP LIMIT VALIDATION ---
+  const handleMoveCard = (cardId: string, targetColId: string, insertBeforeCardId?: string) => {
     const card = cards.find((c) => c.id === cardId);
-    if (!card || card.columnId === targetColId) return;
+    if (!card) return;
+
+    // Intra-column drag reorder
+    if (card.columnId === targetColId) {
+      if (!insertBeforeCardId || insertBeforeCardId === cardId) return;
+      const without = cards.filter((c) => c.id !== cardId);
+      const targetIdx = without.findIndex((c) => c.id === insertBeforeCardId);
+      if (targetIdx < 0) return;
+      const reordered = [
+        ...without.slice(0, targetIdx),
+        { ...card, updatedAt: getNowIso() },
+        ...without.slice(targetIdx),
+      ];
+      saveCards(reordered);
+      return;
+    }
 
     const sourceCol = columns.find((c) => c.id === card.columnId);
     const targetCol = columns.find((c) => c.id === targetColId);
@@ -1186,26 +1221,24 @@ export default function BoardPage() {
       }
     }
 
-    // Perform Move
-    const updatedCards = cards.map((c) => {
-      if (c.id === cardId) {
-        return {
-          ...c,
-          columnId: targetColId,
-          updatedAt: getNowIso(),
-        };
-      }
-      return c;
-    });
+    const movedCard = { ...card, columnId: targetColId, updatedAt: getNowIso() };
+    let updatedCards: KanbanCard[];
+    if (insertBeforeCardId && insertBeforeCardId !== cardId) {
+      const without = cards.filter((c) => c.id !== cardId);
+      const targetIdx = without.findIndex((c) => c.id === insertBeforeCardId);
+      updatedCards =
+        targetIdx >= 0
+          ? [...without.slice(0, targetIdx), movedCard, ...without.slice(targetIdx)]
+          : without.concat(movedCard);
+    } else {
+      updatedCards = cards.map((c) => (c.id === cardId ? movedCard : c));
+    }
 
     saveCards(updatedCards);
 
     // Update active modal card if open
     if (activeCardModal && activeCardModal.id === cardId) {
-      setActiveCardModal({
-        ...activeCardModal,
-        columnId: targetColId,
-      });
+      setActiveCardModal(movedCard);
     }
 
     // Record History
@@ -1253,7 +1286,6 @@ export default function BoardPage() {
 
   const handleDragOver = (e: React.DragEvent, columnId: string) => {
     e.preventDefault();
-
     setDragOverColumnId(columnId);
   };
 
@@ -1261,12 +1293,14 @@ export default function BoardPage() {
     setDragOverColumnId(null);
   };
 
-  const handleDrop = (e: React.DragEvent, targetColumnId: string) => {
+  const handleDrop = (e: React.DragEvent, targetColumnId: string, insertBeforeCardId?: string) => {
     e.preventDefault();
+    e.stopPropagation();
     setDragOverColumnId(null);
+    setDragOverCardId(null);
     const cardId = e.dataTransfer.getData('text/plain') || draggedCardId;
     if (cardId) {
-      handleMoveCard(cardId, targetColumnId);
+      handleMoveCard(cardId, targetColumnId, insertBeforeCardId);
     }
     setDraggedCardId(null);
   };
@@ -1564,7 +1598,7 @@ export default function BoardPage() {
       setComments((current) => [...current, saved]);
       boardRef.current.comments = [...boardRef.current.comments, saved];
       addToast('success', 'Komentar Terkirim', 'Komentar Anda telah ditambahkan.');
-    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Komentar gagal dikirim.'); }
+    } catch (error) { addToast('error', 'Komentar Gagal', error instanceof Error ? error.message : 'Komentar gagal dikirim.'); }
   };
 
   // --- SETTINGS WIP LIMIT HANDLER ---
@@ -1619,44 +1653,98 @@ export default function BoardPage() {
     reader.readAsText(file);
   };
 
-  // Filtered Cards (supports smart Jira/Linear operators: prio: bug: due: assignee: epic:)
+  // Filtered Cards (supports smart Jira/Linear operators + itemKey matching)
   const filteredCards = useMemo(() => {
     const savedQuery = savedFilters.find((filter) => filter.id === activeSavedFilter)?.query || {};
     const savedSearch = typeof savedQuery.search === 'string' ? savedQuery.search : '';
     const savedPriority = typeof savedQuery.priority === 'string' ? savedQuery.priority : '';
     const savedStatus = typeof savedQuery.status === 'string' ? savedQuery.status : '';
+    const trimmedQ = searchQuery.trim().toLowerCase();
     return cards.filter((card) => {
       const bugCount = bugReports[card.id]?.length || 0;
-      const matchesSearch = matchesSmartBoardQuery(card, searchQuery, bugCount, todayIso || undefined);
-      const matchesSavedSearch = !savedSearch || matchesSmartBoardQuery(card, savedSearch, bugCount, todayIso || undefined);
+      const cardItemKey = itemKeyByCardId[card.id]?.toLowerCase() || '';
+      const matchesKey = Boolean(trimmedQ && cardItemKey && cardItemKey.includes(trimmedQ));
+      const matchesSearch =
+        matchesKey || matchesSmartBoardQuery(card, searchQuery, bugCount, todayIso || undefined);
+      const matchesSavedSearch =
+        !savedSearch || matchesSmartBoardQuery(card, savedSearch, bugCount, todayIso || undefined);
 
       const matchesPriority =
-        (selectedPriority === 'all' || card.priority === selectedPriority) && (!savedPriority || card.priority === savedPriority);
+        (selectedPriority === 'all' || card.priority === selectedPriority) &&
+        (!savedPriority || card.priority === savedPriority);
 
-      const matchesEpic = (selectedEpic === 'all' || card.epic === selectedEpic) && (!savedStatus || card.columnId === savedStatus);
+      const matchesEpic =
+        (selectedEpic === 'all' || card.epic === selectedEpic) &&
+        (!savedStatus || card.columnId === savedStatus);
 
-      const matchesAssignee = selectedAssignee === 'all' || card.assignee?.name === selectedAssignee;
+      const matchesAssignee =
+        selectedAssignee === 'all' || card.assignee?.name === selectedAssignee;
       const matchesBug = !onlyWithBugs || bugCount > 0;
 
-      return matchesSearch && matchesSavedSearch && matchesPriority && matchesEpic && matchesAssignee && matchesBug;
+      return (
+        matchesSearch &&
+        matchesSavedSearch &&
+        matchesPriority &&
+        matchesEpic &&
+        matchesAssignee &&
+        matchesBug
+      );
     });
-  }, [cards, searchQuery, selectedPriority, selectedEpic, selectedAssignee, onlyWithBugs, bugReports, savedFilters, activeSavedFilter, todayIso]);
+  }, [
+    cards,
+    searchQuery,
+    selectedPriority,
+    selectedEpic,
+    selectedAssignee,
+    onlyWithBugs,
+    bugReports,
+    savedFilters,
+    activeSavedFilter,
+    todayIso,
+    itemKeyByCardId,
+  ]);
 
-  // Unique Epics & Assignees & Column Counts
+  // Unique Epics, Assignees, Dependency Options & Column Counts
   const epics = useMemo(() => {
     return Array.from(new Set(cards.map((c) => c.epic).filter(Boolean)));
   }, [cards]);
   const assignees = useMemo(() => {
-    return Array.from(new Set(cards.map((c) => c.assignee?.name).filter((n): n is string => Boolean(n))));
+    return Array.from(
+      new Set(cards.map((c) => c.assignee?.name).filter((n): n is string => Boolean(n)))
+    );
   }, [cards]);
+  const assigneeOptions = useMemo(() => {
+    return Array.from(new Set([...assignees, ...mentionCandidates, userName].filter(Boolean)));
+  }, [assignees, mentionCandidates, userName]);
+  const dependencyOptions = useMemo(() => {
+    return cards.map((c) => ({
+      key: itemKeyByCardId[c.id] || c.id.slice(0, 8),
+      title: c.title,
+      cardId: c.id,
+    }));
+  }, [cards, itemKeyByCardId]);
   const columnCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const card of cards) counts[card.columnId] = (counts[card.columnId] || 0) + 1;
     return counts;
   }, [cards]);
-  const hasActiveFilters = Boolean(searchQuery || selectedPriority !== 'all' || selectedEpic !== 'all' || selectedAssignee !== 'all' || onlyWithBugs || activeSavedFilter);
-  const doneCount = cards.filter((card) => /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
-  const inProgressCount = cards.filter((card) => /progress|dikerjakan|berjalan/i.test(columns.find((column) => column.id === card.columnId)?.name || '')).length;
+  const activeFilterCount =
+    (selectedPriority !== 'all' ? 1 : 0) +
+    (selectedEpic !== 'all' ? 1 : 0) +
+    (selectedAssignee !== 'all' ? 1 : 0) +
+    (onlyWithBugs ? 1 : 0) +
+    (activeSavedFilter ? 1 : 0) +
+    (swimlaneBy !== 'none' ? 1 : 0) +
+    (roleLens !== 'all' ? 1 : 0);
+  const hasActiveFilters = Boolean(searchQuery || activeFilterCount > 0);
+  const doneCount = cards.filter((card) =>
+    /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')
+  ).length;
+  const inProgressCount = cards.filter((card) =>
+    /progress|dikerjakan|berjalan/i.test(
+      columns.find((column) => column.id === card.columnId)?.name || ''
+    )
+  ).length;
   const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
 
   const swimlaneGroups = useMemo(() => {
@@ -1804,7 +1892,7 @@ export default function BoardPage() {
       userRole,
       userName,
       hasModalOpen: Boolean(
-        activeCardModal || isNewCardModalOpen || isSettingsOpen || isCommandPaletteOpen || isShortcutsModalOpen
+        activeCardModal || isNewCardModalOpen || isSettingsOpen || isShortcutsModalOpen
       ),
       onOpenCard: (card, tab) => {
         setModalInitialTab(tab);
@@ -1843,6 +1931,7 @@ export default function BoardPage() {
     const totalChecklist = card.checklist.length;
     const isDraggable = userRole !== 'viewer';
     const isDragging = draggedCardId === card.id;
+    const isDropBefore = dragOverCardId === card.id && draggedCardId !== card.id;
     const isSelected = selectedCardIds.includes(card.id);
     const isFocused = focusedCardId === card.id;
     const cardDesignLinks = designLinks[card.id] || [];
@@ -1854,6 +1943,7 @@ export default function BoardPage() {
     const prBadge = prByCardId[card.id];
     const cardQa = opsCardSignals.qaByCardId[card.id];
     const inActiveSprint = opsCardSignals.activeSprintCardIds.has(card.id);
+    const cardKey = itemKeyByCardId[card.id];
 
     return (
       <div
@@ -1861,6 +1951,22 @@ export default function BoardPage() {
         id={`board-card-${card.id}`}
         draggable={isDraggable}
         onDragStart={(e) => handleDragStart(e, card.id)}
+        onDragEnd={() => {
+          setDraggedCardId(null);
+          setDragOverCardId(null);
+          setDragOverColumnId(null);
+        }}
+        onDragOver={(e) => {
+          if (!isDraggable || !draggedCardId || draggedCardId === card.id) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setDragOverColumnId(column.id);
+          setDragOverCardId(card.id);
+        }}
+        onDrop={(e) => {
+          if (!isDraggable) return;
+          handleDrop(e, column.id, card.id);
+        }}
         onClick={() => {
           setFocusedCardId(card.id);
           setModalInitialTab('detail');
@@ -1868,6 +1974,8 @@ export default function BoardPage() {
           void loadAttachmentsForCard(card.id);
         }}
         className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
+          isDropBefore ? 'border-t-2 border-t-indigo-600' : ''
+        } ${
           isSelected || isFocused
             ? 'border-indigo-500 ring-2 ring-indigo-500/25'
             : 'border-slate-200 dark:border-slate-800'
@@ -1877,7 +1985,7 @@ export default function BoardPage() {
           isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         }`}
       >
-        {/* Card Header: Selection, Epic & Priority */}
+        {/* Card Header: Selection, Key · Epic & Priority */}
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             {userRole !== 'viewer' && (
@@ -1892,8 +2000,13 @@ export default function BoardPage() {
                 }`}
               />
             )}
-            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[130px]">
-              {card.epic}
+            {cardKey && (
+              <span className="font-mono text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
+                {cardKey}
+              </span>
+            )}
+            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[125px]">
+              {cardKey ? `· ${card.epic}` : card.epic}
             </span>
           </div>
           <span
@@ -1955,7 +2068,7 @@ export default function BoardPage() {
             ) : null}
             {inActiveSprint ? (
               <Link
-                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=sprints`}
+                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=planning`}
                 onClick={(e) => e.stopPropagation()}
                 className="inline-flex w-fit items-center gap-1 font-mono text-[10px] font-medium text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
               >
@@ -2089,263 +2202,51 @@ export default function BoardPage() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F8F9FB] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative">
-      {/* Loading Splash Screen */}
+    <div
+      className={`${
+        boardView === 'board' ? 'lg:h-screen lg:overflow-hidden ' : ''
+      }min-h-screen flex flex-col bg-[#F8F9FB] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans relative`}
+    >
       {isAppLoading && <LoadingScreen progress={loadingProgress} />}
-
-      {/* Toast notifications */}
       <ToastContainer toasts={toasts} onDismiss={handleDismissToast} />
 
-      {/* --- SIDEBAR (Desktop & Mobile Drawer) --- */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 w-[248px] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:static lg:translate-x-0 ${
-          isSidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
-        }`}
-      >
-        <div className="flex flex-col">
-          {/* Logo & Mobile Close */}
-          <div className="h-16 px-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <Link href="/">
-              <Logo size={28} showTagline={false} />
-            </Link>
-            <button
-              onClick={() => setIsSidebarOpen(false)}
-              className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              aria-label={t.closeMenu}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Project Box */}
-          <div className="p-3.5 mx-4 my-4 rounded-xl bg-[#F8F9FB] dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800">
-            <span className="text-[11px] font-medium text-slate-500 block mb-1">
-              {t.activeProject}
-            </span>
-            {projectsList.length > 0 ? (
-              <select
-                aria-label={t.switchProjectLabel}
-                value={projectKey}
-                onChange={(e) => {
-                  const nextKey = e.target.value;
-                  window.localStorage.setItem('flowboard.activeProject', nextKey);
-                  window.history.replaceState({}, '', `/board?project=${encodeURIComponent(nextKey)}`);
-                  deepLinkOpenedRef.current = '';
-                  setFocusedCardId(null);
-                  setActiveCardModal(null);
-                  setSelectedCardIds([]);
-                  setIsAppLoading(true);
-                  setLoadingProgress(40);
-                  setProjectSwitchNonce((n) => n + 1);
-                }}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-display text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      <WorkspaceTopBar
+        project={projectKey}
+        projectName={projectName}
+        activeSection="board"
+        lang={lang}
+        onChangeLang={setLang}
+        fullWidth
+        projectsOverride={projectsList}
+        onSwitchProject={(nextKey) => {
+          window.localStorage.setItem('flowboard.activeProject', nextKey);
+          window.history.replaceState({}, '', `/board?project=${encodeURIComponent(nextKey)}`);
+          deepLinkOpenedRef.current = '';
+          setFocusedCardId(null);
+          setActiveCardModal(null);
+          setSelectedCardIds([]);
+          setIsAppLoading(true);
+          setLoadingProgress(40);
+          setProjectSwitchNonce((n) => n + 1);
+        }}
+        rightExtra={
+          <div className="flex items-center gap-1.5">
+            {liveConnected && activeTeammates.length > 0 && (
+              <span
+                title={activeTeammates.map((p) => p.userName).join(', ')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-400"
               >
-                {projectsList.map((p) => (
-                  <option key={p.project_key} value={p.project_key}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <p className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {projectName}
-              </p>
-            )}
-            <p className="mt-1.5 font-mono text-[11px] tabular-nums text-emerald-700 dark:text-emerald-300">
-              {releaseRevision > 0
-                ? `v${releaseVersion} · ${t.releasePrefix} #${releaseRevision}`
-                : t.notDeployed}
-            </p>
-            <Link
-              href="/dashboard"
-              className="text-xs font-semibold text-indigo-600 hover:underline mt-2 inline-block"
-            >
-              {t.allProjects}
-            </Link>
-          </div>
-
-          {/* Nav Links */}
-          <nav className="px-3 flex flex-col gap-1">
-            <button
-              type="button"
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300"
-            >
-              <Kanban className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>{t.navBoard}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsHistoryDrawerOpen(true)}
-              className="w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <span className="flex items-center gap-2.5">
-                <Clock className="w-4 h-4 text-slate-400" />
-                <span>{t.navHistory}</span>
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                {activeTeammates.length} {t.liveOnlineLabel}
               </span>
-              <span className="font-mono text-[11px] tabular-nums text-slate-400">
-                {history.length}
-              </span>
-            </button>
-
-            <Link
-              href={`/operations?project=${encodeURIComponent(projectKey)}`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Layers className="w-4 h-4 text-slate-400" />
-              <span>{t.navOps}</span>
-            </Link>
-
-            <Link
-              href={`/project-tools?project=${encodeURIComponent(projectKey)}`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Zap className="w-4 h-4 text-slate-400" />
-              <span>{t.navTools}</span>
-            </Link>
-
-            <Link
-              href={`/import?project=${encodeURIComponent(projectKey)}`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <FileUp className="w-4 h-4 text-slate-400" />
-              <span>{t.navImport}</span>
-            </Link>
-
-            <Link
-              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=document`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <FileText className="w-4 h-4 text-slate-400" />
-              <span>{t.navDocs}</span>
-            </Link>
-
-            <Link
-              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=diagram`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Workflow className="w-4 h-4 text-slate-400" />
-              <span>{t.navDiagrams}</span>
-            </Link>
-
-            <Link
-              href={`/project-content?project=${encodeURIComponent(projectKey)}&tab=schema`}
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Database className="w-4 h-4 text-slate-400" />
-              <span>{t.navSchema}</span>
-            </Link>
-
-            {(userRole === 'admin' || userRole === 'superadmin') && (
-              <Link
-                href={`/project-members?project=${encodeURIComponent(projectKey)}`}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <UsersRound className="w-4 h-4 text-slate-400" />
-                <span>{t.navMembers}</span>
-              </Link>
             )}
 
-            {userRole !== 'viewer' && (
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(true)}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                <Settings className="w-4 h-4 text-slate-400" />
-                <span>{t.navSettings}</span>
-              </button>
-            )}
-          </nav>
-        </div>
-
-        {/* Bottom User & Language Switcher */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-slate-900 text-white font-semibold text-xs flex items-center justify-center shrink-0">
-                {userName.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="truncate text-left">
-                <p className="text-xs font-semibold truncate text-slate-900 dark:text-slate-200">
-                  {userName}
-                </p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {t.accountSync}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title={t.signOut}
-              className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-slate-800 transition-colors"
-              aria-label={t.signOut}
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Overlay backdrop for mobile sidebar */}
-      {isSidebarOpen && (
-        <div
-          onClick={() => setIsSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-xs lg:hidden"
-        />
-      )}
-
-      {/* --- MAIN BOARD CONTENT --- */}
-      <main className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        {/* Topbar */}
-        <header className="h-16 px-4 sm:px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          {/* Left: Mobile hamburger + Title */}
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setIsSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label={t.openMenu}
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-white truncate">
-                  {projectName}
-                </h1>
-                <span className="hidden sm:inline text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
-                  · {cards.length} {t.cardsSuffix} ·{' '}
-                  {releaseRevision > 0
-                    ? `v${releaseVersion} (#${releaseRevision})`
-                    : 'v1.0.0'}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 hidden sm:flex items-center gap-2 truncate">
-                <span className="truncate">{syncMessage || t.connectingBackend}</span>
-                {liveConnected && (
-                  <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0">
-                    · Live{activeTeammates.length > 0 ? ` (${activeTeammates.length} ${t.liveOnlineLabel}: ${activeTeammates.slice(0, 3).map((p) => p.userName).join(', ')})` : ''}
-                  </span>
-                )}
-              </p>
-            </div>
-          </div>
-
-          {/* Right: Language, Notifications, Search, Filter & New Card Action */}
-          <div className="flex items-center gap-2 shrink-0">
-            <ThemeToggle lang={lang} />
-            <LanguageToggle lang={lang} onChange={setLang} />
-
-            {/* Notifications inbox */}
-            <div className="relative">
+            {/* Notifications Bell */}
+            <div ref={notificationsRef} className="relative">
               <button
                 type="button"
                 onClick={() => setIsNotificationsOpen((open) => !open)}
-                className="relative p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="relative rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
                 aria-label={`${t.notifications}${unreadNotifications ? `, ${unreadNotifications} ${t.unreadLabel}` : ''}`}
                 aria-expanded={isNotificationsOpen}
               >
@@ -2357,7 +2258,7 @@ export default function BoardPage() {
                 )}
               </button>
               {isNotificationsOpen && (
-                <div className="absolute right-0 top-11 z-50 w-80 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute right-0 top-10 z-50 w-80 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                   <div className="mb-2 flex items-center justify-between">
                     <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {t.notifications}
@@ -2372,323 +2273,385 @@ export default function BoardPage() {
                       </button>
                     )}
                   </div>
-                <div className="max-h-72 space-y-1 overflow-y-auto">
-                  {notifications.map((notification) => (
-                    <button
-                      key={notification.id}
-                      onClick={() => void markNotificationsRead(notification.id)}
-                      className={`block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${notification.read_at ? 'opacity-60' : ''}`}
-                    >
-                      <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{notification.item_key ? `${notification.item_key} · ` : ''}{notification.kind.replace(/[._]/g, ' ')}</p>
-                      {notification.item_title && <p className="truncate text-[11px] text-slate-500">{notification.item_title}</p>}
-                      <p className="text-[10px] tabular-nums text-slate-400">{new Date(notification.created_at).toLocaleString(locale)}</p>
-                    </button>
-                  ))}
-                  {!notifications.length && <p className="py-6 text-center text-xs text-slate-400">{t.noNotifications}</p>}
+                  <div className="max-h-72 space-y-1 overflow-y-auto">
+                    {notifications.map((notification) => (
+                      <button
+                        key={notification.id}
+                        type="button"
+                        onClick={() => void markNotificationsRead(notification.id)}
+                        className={`block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${notification.read_at ? 'opacity-60' : ''}`}
+                      >
+                        <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                          {notification.item_key ? `${notification.item_key} · ` : ''}
+                          {notification.kind.replace(/[._]/g, ' ')}
+                        </p>
+                        {notification.item_title && (
+                          <p className="truncate text-[11px] text-slate-500">{notification.item_title}</p>
+                        )}
+                        <p className="text-[10px] tabular-nums text-slate-400">
+                          {new Date(notification.created_at).toLocaleString(locale)}
+                        </p>
+                      </button>
+                    ))}
+                    {!notifications.length && (
+                      <p className="py-6 text-center text-xs text-slate-400">{t.noNotifications}</p>
+                    )}
+                  </div>
                 </div>
-              </div>
               )}
             </div>
 
-            {/* Keyboard Shortcuts Button */}
             <button
               type="button"
               onClick={() => setIsShortcutsModalOpen(true)}
               title={t.shortcutsTitle}
               aria-label={t.shortcutsTitle}
-              className="hidden sm:inline-flex p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="hidden sm:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
             >
               <Keyboard className="h-4 w-4" />
             </button>
 
-            {/* Search Input */}
-            <div className="relative hidden md:block w-44 lg:w-56">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                title={t.navSettings}
+                aria-label={t.navSettings}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+            )}
+
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetColumnForNewCard(columns[0]?.id || 'backlog');
+                  setIsNewCardModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t.addCardBtn}</span>
+              </button>
+            )}
+          </div>
+        }
+      />
+
+      {/* --- MAIN BOARD WORKSPACE --- */}
+      <main className="flex-1 flex flex-col min-w-0 min-h-0">
+        {/* Single Compact Board Control Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900/95 shrink-0">
+          {/* Left: View Switcher + Compact Ops/QA Signal */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+            <div className="flex items-center gap-4">
+              {([
+                ['board', t.viewBoard],
+                ['list', t.viewList],
+                ['calendar', t.viewCalendar],
+                ['timeline', t.viewTimeline],
+              ] as const).map(([view, label]) => (
+                <button
+                  type="button"
+                  key={view}
+                  onClick={() => setBoardView(view)}
+                  aria-pressed={boardView === view}
+                  className={`border-b-2 py-2.5 font-semibold whitespace-nowrap transition-colors ${
+                    boardView === view
+                      ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
+                      : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {opsSummary && (
+              <div className="hidden xl:flex items-center gap-2.5 border-l border-slate-200 pl-4 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <Link
+                  href={`/operations?project=${encodeURIComponent(projectKey)}&tab=planning`}
+                  className="inline-flex items-center gap-1 hover:text-indigo-600 dark:hover:text-indigo-400"
+                >
+                  <Layers className="h-3.5 w-3.5 text-indigo-500" />
+                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                    {opsCardSignals.activeSprint?.name || t.opsNoSprint}
+                  </span>
+                </Link>
+                <span>·</span>
+                <Link
+                  href={`/operations?project=${encodeURIComponent(projectKey)}&tab=qa`}
+                  className="inline-flex items-center gap-1 font-mono tabular-nums hover:text-indigo-600 dark:hover:text-indigo-400"
+                >
+                  <FlaskConical className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  {opsCardSignals.latestRun
+                    ? `${opsCardSignals.latestRun.run_key}: ${opsCardSignals.latestRun.passed}/${opsCardSignals.latestRun.total}`
+                    : `${t.opsQaLabel}: 0`}
+                </Link>
+                {(opsCardSignals.openCriticalBugs > 0 || opsCardSignals.openIncidentsCount > 0) && (
+                  <>
+                    <span>·</span>
+                    <Link
+                      href={`/operations?project=${encodeURIComponent(projectKey)}&tab=release`}
+                      className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      <span className="tabular-nums">
+                        {opsCardSignals.openCriticalBugs + opsCardSignals.openIncidentsCount}
+                      </span>
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Search, Unified Filter & Display Popover, History */}
+          <div className="flex flex-wrap items-center gap-2 py-1.5">
+            <div className="relative w-44 sm:w-56">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full pl-8 pr-7 py-1.5 text-xs bg-[#F8F9FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
-            {/* Priority Filter */}
-            <select
-              value={selectedPriority}
-              onChange={(e) => setSelectedPriority(e.target.value)}
-              className="hidden sm:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">{t.allPriorities}</option>
-              <option value="high">{t.prioHigh}</option>
-              <option value="medium">{t.prioMedium}</option>
-              <option value="low">{t.prioLow}</option>
-            </select>
+            {/* Unified Filter & Display Popover */}
+            <div ref={filterMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsFilterMenuOpen((v) => !v)}
+                aria-expanded={isFilterMenuOpen}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  isFilterMenuOpen || activeFilterCount > 0 || showKpiStrip
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{t.filterDisplayBtn}</span>
+                {activeFilterCount > 0 && (
+                  <span className="rounded bg-indigo-600 px-1.5 py-0.2 font-mono text-[10px] text-white tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
 
-            {/* Epic Filter */}
-            <select
-              value={selectedEpic}
-              onChange={(e) => setSelectedEpic(e.target.value)}
-              className="hidden xl:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">{t.allEpics}</option>
-              {epics.map((epic) => (
-                <option key={epic} value={epic}>
-                  {epic}
-                </option>
-              ))}
-            </select>
+              {isFilterMenuOpen && (
+                <div className="absolute right-0 top-10 z-50 w-[330px] sm:w-[390px] rounded-xl border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-[#111827] space-y-3.5 text-xs">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      {t.listPriority}
+                      <select
+                        value={selectedPriority}
+                        onChange={(e) => setSelectedPriority(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="all">{t.allPriorities}</option>
+                        <option value="high">{t.prioHigh}</option>
+                        <option value="medium">{t.prioMedium}</option>
+                        <option value="low">{t.prioLow}</option>
+                      </select>
+                    </label>
 
-            {/* Assignee Filter */}
-            <select
-              aria-label={t.allAssignees}
-              value={selectedAssignee}
-              onChange={(e) => setSelectedAssignee(e.target.value)}
-              className="hidden xl:block text-xs px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="all">{t.allAssignees}</option>
-              {assignees.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      Epic
+                      <select
+                        value={selectedEpic}
+                        onChange={(e) => setSelectedEpic(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="all">{t.allEpics}</option>
+                        {epics.map((epic) => (
+                          <option key={epic} value={epic}>
+                            {epic}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
 
-            {/* Responsive Filter Toggle (< 1280px) */}
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      {t.listAssignee}
+                      <select
+                        value={selectedAssignee}
+                        onChange={(e) => setSelectedAssignee(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="all">{t.allAssignees}</option>
+                        {assignees.map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      {t.savedFilterLabel}
+                      <select
+                        value={activeSavedFilter}
+                        onChange={(event) => setActiveSavedFilter(event.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="">{t.allItemsOption}</option>
+                        {savedFilters.map((filter) => (
+                          <option key={filter.id} value={filter.id}>
+                            {filter.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {boardView === 'board' && (
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      {t.swimlaneLabel}
+                      <select
+                        value={swimlaneBy}
+                        onChange={(e) =>
+                          setSwimlaneBy(e.target.value as 'none' | 'assignee' | 'epic' | 'priority')
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="none">{t.swimlaneNone}</option>
+                        <option value="assignee">{t.swimlaneAssignee}</option>
+                        <option value="epic">{t.swimlaneEpic}</option>
+                        <option value="priority">{t.swimlanePriority}</option>
+                      </select>
+                    </label>
+                  )}
+
+                  <div>
+                    <span className="mb-1.5 block text-[11px] font-medium text-slate-500">
+                      {t.lensLabel}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {([
+                        ['all', t.lensAll],
+                        ['tech', t.lensTech],
+                        ['qa', t.lensQa],
+                        ['pm', t.lensPm],
+                        ['uiux', t.lensUiUx],
+                        ['security', t.lensSecurity],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setRoleLens(id)}
+                          className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                            roleLens === id
+                              ? 'bg-indigo-600 text-white'
+                              : 'border border-slate-200 bg-[#F8F9FB] text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={onlyWithBugs}
+                        onChange={(e) => setOnlyWithBugs(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600"
+                      />
+                      <span>{t.onlyBugsToggle}</span>
+                    </label>
+
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={showKpiStrip}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setShowKpiStrip(next);
+                          window.localStorage.setItem('flowboard.showKpiStrip', next ? '1' : '0');
+                        }}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
+                      />
+                      <span>{t.showKpiSwitch}</span>
+                    </label>
+                  </div>
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedPriority('all');
+                        setSelectedEpic('all');
+                        setSelectedAssignee('all');
+                        setOnlyWithBugs(false);
+                        setActiveSavedFilter('');
+                        setSwimlaneBy('none');
+                        setRoleLens('all');
+                      }}
+                      className="w-full rounded-lg border border-slate-200 py-1.5 text-center text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                    >
+                      {t.resetFilters}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setShowMobileFilters((v) => !v)}
-              aria-expanded={showMobileFilters}
-              className={`xl:hidden inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                showMobileFilters || selectedEpic !== 'all' || selectedAssignee !== 'all'
-                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
-                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-              }`}
+              onClick={() => setIsHistoryDrawerOpen(true)}
+              title={t.navHistory}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.moreFilters}</span>
+              <Clock className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t.navHistory}</span>
+              <span className="font-mono text-[11px] tabular-nums text-slate-400">{history.length}</span>
             </button>
-
-            {(userRole === 'admin' || userRole === 'superadmin') && <Link
-              href={`/project-members?project=${encodeURIComponent(projectKey)}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            ><UsersRound className="h-3.5 w-3.5" /><span className="hidden xl:inline">{t.membersBtn}</span></Link>}
-
-            <Link href={`/project-content?project=${encodeURIComponent(projectKey)}`} className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"><span>{t.docsBtn}</span></Link>
-
-            {userRole !== 'viewer' && <button
-              type="button"
-              onClick={() => {
-                setTargetColumnForNewCard('backlog');
-                setIsNewCardModalOpen(true);
-              }}
-              className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">{t.addCardBtn}</span>
-            </button>}
           </div>
-        </header>
+        </div>
 
-        {showMobileFilters && (
-          <div className="xl:hidden flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/90 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-900/90 shrink-0">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="md:hidden min-w-[160px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-            <select
-              value={selectedPriority}
-              onChange={(e) => setSelectedPriority(e.target.value)}
-              className="sm:hidden rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <option value="all">{t.allPriorities}</option>
-              <option value="high">{t.prioHigh}</option>
-              <option value="medium">{t.prioMedium}</option>
-              <option value="low">{t.prioLow}</option>
-            </select>
-            <select
-              value={selectedEpic}
-              onChange={(e) => setSelectedEpic(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <option value="all">{t.allEpics}</option>
-              {epics.map((epic) => (
-                <option key={epic} value={epic}>
-                  {epic}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={t.allAssignees}
-              value={selectedAssignee}
-              onChange={(e) => setSelectedAssignee(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <option value="all">{t.allAssignees}</option>
-              {assignees.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
+        {/* Optional KPI Strip (Collapsed by default for maximum Kanban canvas height) */}
         {showKpiStrip && (
-          <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-3 shrink-0">
+          <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-1 shrink-0">
             {[
               { label: t.kpiTotal, value: cards.length, Icon: Layers },
               { label: t.kpiDoing, value: inProgressCount, Icon: CircleDashed },
               { label: t.kpiDone, value: doneCount, Icon: CircleCheck },
               { label: t.kpiProgress, value: `${progressPercent}%`, Icon: BarChart3 },
-            ].map(({ label, value, Icon }) => <div key={label} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"><Icon className="h-4 w-4" /></span>
-              <div className="min-w-0"><p className="font-display text-lg font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-100">{value}</p><p className="mt-1 truncate text-xs text-slate-500">{label}</p></div>
-            </div>)}
-          </section>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 sm:px-6 shrink-0 dark:border-slate-800">
-          <div className="flex items-center gap-5 text-xs">
-            {([['board',t.viewBoard],['list',t.viewList],['calendar',t.viewCalendar],['timeline',t.viewTimeline]] as const).map(([view,label]) => <button type="button" key={view} onClick={() => setBoardView(view)} aria-pressed={boardView === view} className={`border-b-2 py-3 font-semibold whitespace-nowrap transition-colors ${boardView === view ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'}`}>{label}</button>)}
-            <button type="button" onClick={() => setIsHistoryDrawerOpen(true)} className="hidden sm:inline py-3 font-medium whitespace-nowrap text-slate-500 hover:text-indigo-600">{t.navHistory}</button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 py-1.5">
-            <div className="hidden lg:inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
-              <span className="px-2 text-slate-400">{t.lensLabel}</span>
-              {([['all',t.lensAll],['tech',t.lensTech],['qa',t.lensQa],['pm',t.lensPm],['uiux',t.lensUiUx],['security',t.lensSecurity]] as const).map(([id,label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setRoleLens(id)}
-                  className={`rounded-md px-2 py-1 font-semibold whitespace-nowrap transition-colors ${roleLens === id ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {boardView === 'board' && (
-              <label className="text-xs text-slate-500">
-                <select
-                  aria-label={t.swimlaneLabel}
-                  value={swimlaneBy}
-                  onChange={(e) => setSwimlaneBy(e.target.value as 'none' | 'assignee' | 'epic' | 'priority')}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                >
-                  <option value="none">{t.swimlaneNone}</option>
-                  <option value="assignee">{t.swimlaneAssignee}</option>
-                  <option value="epic">{t.swimlaneEpic}</option>
-                  <option value="priority">{t.swimlanePriority}</option>
-                </select>
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={() => setOnlyWithBugs((v) => !v)}
-              aria-pressed={onlyWithBugs}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors ${onlyWithBugs ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`}
-            >
-              <AlertTriangle className="h-3 w-3" />
-              <span>{t.onlyBugsToggle}</span>
-            </button>
-            <label className="text-xs text-slate-500"><select aria-label={t.savedFilterLabel} value={activeSavedFilter} onChange={(event) => setActiveSavedFilter(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"><option value="">{t.allItemsOption}</option>{savedFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.name}</option>)}</select></label>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedPriority('all');
-                  setSelectedEpic('all');
-                  setSelectedAssignee('all');
-                  setOnlyWithBugs(false);
-                  setActiveSavedFilter('');
-                }}
-                className="text-xs font-semibold text-indigo-600 hover:underline whitespace-nowrap"
+            ].map(({ label, value, Icon }) => (
+              <div
+                key={label}
+                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900"
               >
-                {t.resetFilters}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                const next = !showKpiStrip;
-                setShowKpiStrip(next);
-                window.localStorage.setItem('flowboard.showKpiStrip', next ? '1' : '0');
-              }}
-              title={showKpiStrip ? t.hideKpis : t.showKpis}
-              aria-label={showKpiStrip ? t.hideKpis : t.showKpis}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-            >
-              {showKpiStrip ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">KPI</span>
-            </button>
-            <span className="hidden 2xl:inline text-xs text-slate-400">{roleLens === 'tech' ? t.techHint : syncMessage || t.savedHint}</span>
-          </div>
-        </div>
-
-        {/* Ops & QA Status Bridge Strip */}
-        {opsSummary && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/75 px-4 py-1.5 text-[11px] sm:px-6 dark:border-slate-800 dark:bg-slate-900/60 shrink-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-300">
-              <Link
-                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=sprints`}
-                className="inline-flex items-center gap-1.5 font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
-              >
-                <Layers className="h-3.5 w-3.5 text-indigo-500" />
-                <span>
-                  {t.opsSprintLabel}:{' '}
-                  <strong className="font-semibold text-slate-900 dark:text-white">
-                    {opsCardSignals.activeSprint?.name || t.opsNoSprint}
-                  </strong>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <Icon className="h-4 w-4" />
                 </span>
-              </Link>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <Link
-                href={`/operations?project=${encodeURIComponent(projectKey)}&tab=qa`}
-                className="inline-flex items-center gap-1.5 font-mono tabular-nums hover:text-indigo-600 dark:hover:text-indigo-400"
-              >
-                <FlaskConical className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                {opsCardSignals.latestRun ? (
-                  <span>
-                    {t.opsQaLabel} {opsCardSignals.latestRun.run_key}: {opsCardSignals.latestRun.passed} {t.opsQaPass}
-                    {opsCardSignals.latestRun.failed > 0 ? ` · ${opsCardSignals.latestRun.failed} ${t.opsQaFail}` : ''}
-                    {opsCardSignals.latestRun.blocked > 0 ? ` · ${opsCardSignals.latestRun.blocked} ${t.opsQaBlocked}` : ''}
-                  </span>
-                ) : (
-                  <span>{t.opsQaLabel}: 0</span>
-                )}
-              </Link>
-              {(opsCardSignals.openCriticalBugs > 0 || opsCardSignals.openIncidentsCount > 0) && (
-                <>
-                  <span className="text-slate-300 dark:text-slate-700">·</span>
-                  <Link
-                    href={`/operations?project=${encodeURIComponent(projectKey)}&tab=devops`}
-                    className="inline-flex items-center gap-1.5 font-semibold text-rose-700 hover:underline dark:text-rose-400"
-                  >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    <span className="tabular-nums">
-                      {[
-                        opsCardSignals.openCriticalBugs > 0 ? `${opsCardSignals.openCriticalBugs} ${t.opsOpenBugsLabel}` : '',
-                        opsCardSignals.openIncidentsCount > 0 ? `${opsCardSignals.openIncidentsCount} ${t.opsIncidentsLabel}` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </Link>
-                </>
-              )}
-            </div>
-            <Link
-              href={`/operations?project=${encodeURIComponent(projectKey)}`}
-              className="font-semibold text-indigo-600 hover:underline whitespace-nowrap dark:text-indigo-400"
-            >
-              {t.opsOpenBtn}
-            </Link>
-          </div>
+                <div className="min-w-0">
+                  <p className="font-display text-base font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-100">
+                    {value}
+                  </p>
+                  <p className="mt-1 truncate text-[11px] text-slate-500">{label}</p>
+                </div>
+              </div>
+            ))}
+          </section>
         )}
 
         {/* Sticky Bulk Selection Bar */}
@@ -2772,7 +2735,7 @@ export default function BoardPage() {
         {/* --- KANBAN COLUMNS CANVAS --- */}
         {boardView === 'board' ? (
           swimlaneBy === 'none' ? (
-            <div className="flex-1 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
+            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
               <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
                 {columns.map((column) => {
                   const columnCards = filteredCards.filter((c) => c.columnId === column.id);
@@ -2875,7 +2838,7 @@ export default function BoardPage() {
               </div>
             </div>
           ) : (
-            <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950 space-y-6">
+            <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950 space-y-6">
               {swimlaneGroups.map((lane) => (
                 <section key={lane.key} className="space-y-3">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-slate-800">
@@ -2931,125 +2894,396 @@ export default function BoardPage() {
             </div>
           )
         ) : <div className="flex-1 overflow-auto p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
-          {boardView === 'list' && <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"><table className="w-full min-w-[680px] text-left text-xs"><thead><tr className="border-b border-slate-200 bg-[#F8F9FB] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50"><th className="p-3.5 font-semibold">{t.listTitle}</th><th className="p-3.5 font-semibold">{t.listStatus}</th><th className="p-3.5 font-semibold">{t.listPriority}</th><th className="p-3.5 font-semibold">{t.listAssignee}</th><th className="p-3.5 font-semibold">{t.listDue}</th></tr></thead><tbody>{filteredCards.map((card) => <tr key={card.id} onClick={() => setActiveCardModal(card)} className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800"><td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">{card.title}</td><td className="p-3.5">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</td><td className="p-3.5 capitalize">{card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}</td><td className="p-3.5">{card.assignee?.name || '—'}</td><td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td></tr>)}</tbody></table>{filteredCards.length === 0 && <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>}</div>}
-          {boardView === 'calendar' && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{Array.from(new Set(filteredCards.map((card) => card.dueDate || t.noDate))).sort((a,b) => a === t.noDate ? 1 : b === t.noDate ? -1 : a.localeCompare(b)).map((date) => <section key={date} className="min-h-36 rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900"><h2 className="border-b border-slate-100 pb-2 text-xs font-semibold tabular-nums text-slate-800 dark:border-slate-800 dark:text-slate-200">{date === t.noDate ? date : new Date(`${date}T00:00:00`).toLocaleDateString(locale,{day:'numeric',month:'long',year:'numeric'})}</h2><ul className="mt-2.5 space-y-2">{filteredCards.filter((card) => (card.dueDate || t.noDate) === date).map((card) => <li key={card.id}><button type="button" onClick={() => setActiveCardModal(card)} className="w-full rounded-lg bg-indigo-50 px-3 py-2 text-left text-xs text-indigo-900 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-100">{card.title}<span className="mt-1 block text-[11px] opacity-75">{columns.find((column) => column.id === card.columnId)?.name || card.columnId}</span></button></li>)}</ul></section>)}</div>}
-          {boardView === 'timeline' && (
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">{t.timelineHint}</p>
-              {filteredCards.map((card) => {
-                const startBase = card.startDate || card.createdAt?.slice(0, 10) || new Date().toISOString().slice(0, 10);
-                const start = new Date(`${startBase}T00:00:00`);
-                const endBase = card.dueDate || startBase;
-                const end = new Date(`${endBase}T00:00:00`);
-                const span = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86400000) + 1);
-                const width = Math.min(100, Math.max(8, span * 4));
-                const shiftSchedule = (deltaDays: number) => {
-                  const baseDue = card.dueDate || new Date().toISOString().slice(0, 10);
-                  const nextDue = new Date(`${baseDue}T00:00:00Z`);
-                  nextDue.setUTCDate(nextDue.getUTCDate() + deltaDays);
-                  const patch: { dueDate: string; startDate?: string } = {
-                    dueDate: nextDue.toISOString().slice(0, 10),
-                  };
-                  if (card.startDate) {
-                    const nextStart = new Date(`${card.startDate}T00:00:00Z`);
-                    nextStart.setUTCDate(nextStart.getUTCDate() + deltaDays);
-                    patch.startDate = nextStart.toISOString().slice(0, 10);
-                  }
-                  handleUpdateCardDetails(card.id, patch);
-                };
-                const blockerItems = Array.isArray(card.blockedBy) ? card.blockedBy : [];
-                return (
-                  <div
-                    key={card.id}
-                    className="grid w-full grid-cols-1 items-center gap-3 rounded-lg border border-transparent p-2.5 transition-colors hover:border-slate-200 hover:bg-slate-50 md:grid-cols-[minmax(180px,1fr)_2fr_auto] dark:hover:border-slate-700 dark:hover:bg-slate-800/70"
-                  >
-                    <div className="min-w-0">
+          {boardView === 'list' && (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <table className="w-full min-w-[720px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-[#F8F9FB] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+                    <th className="p-3.5 font-mono font-semibold w-24">Key</th>
+                    <th className="p-3.5 font-semibold">{t.listTitle}</th>
+                    <th className="p-3.5 font-semibold">{t.listStatus}</th>
+                    <th className="p-3.5 font-semibold">{t.listPriority}</th>
+                    <th className="p-3.5 font-semibold">{t.listAssignee}</th>
+                    <th className="p-3.5 font-semibold">{t.listDue}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredCards.map((card) => (
+                    <tr
+                      key={card.id}
+                      onClick={() => {
+                        setActiveCardModal(card);
+                        void loadAttachmentsForCard(card.id);
+                      }}
+                      className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800 dark:hover:bg-slate-800/60"
+                    >
+                      <td className="p-3.5 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                        {itemKeyByCardId[card.id] || '—'}
+                      </td>
+                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                        {card.title}
+                      </td>
+                      <td className="p-3.5">
+                        {columns.find((column) => column.id === card.columnId)?.name || card.columnId}
+                      </td>
+                      <td className="p-3.5 capitalize">
+                        {card.priority === 'high'
+                          ? t.prioHigh
+                          : card.priority === 'medium'
+                            ? t.prioMedium
+                            : t.prioLow}
+                      </td>
+                      <td className="p-3.5">{card.assignee?.name || '—'}</td>
+                      <td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {filteredCards.length === 0 && (
+                <p className="p-8 text-center text-xs text-slate-500">{t.noFilterMatch}</p>
+              )}
+            </div>
+          )}
+
+          {boardView === 'calendar' && (() => {
+            const effectiveMonth = calendarMonthDate || todayIso.slice(0, 7) || '2026-01';
+            const [yStr, mStr] = effectiveMonth.split('-');
+            const yearNum = Number(yStr) || 2026;
+            const monthIdx = Math.max(0, (Number(mStr) || 1) - 1);
+            const firstOfMonth = new Date(Date.UTC(yearNum, monthIdx, 1));
+            const startDow = (firstOfMonth.getUTCDay() + 6) % 7; // Mon=0..Sun=6
+            const gridStart = new Date(firstOfMonth);
+            gridStart.setUTCDate(firstOfMonth.getUTCDate() - startDow);
+            const cells: Array<{ iso: string; day: number; inMonth: boolean }> = [];
+            for (let i = 0; i < 42; i += 1) {
+              const d = new Date(gridStart);
+              d.setUTCDate(gridStart.getUTCDate() + i);
+              cells.push({
+                iso: d.toISOString().slice(0, 10),
+                day: d.getUTCDate(),
+                inMonth: d.getUTCMonth() === monthIdx,
+              });
+            }
+            const shiftMonth = (delta: number) => {
+              const d = new Date(Date.UTC(yearNum, monthIdx + delta, 1));
+              setCalendarMonthDate(d.toISOString().slice(0, 7));
+            };
+            const unscheduledCards = filteredCards.filter((c) => !c.dueDate);
+            const monthLabel = firstOfMonth.toLocaleDateString(locale, {
+              month: 'long',
+              year: 'numeric',
+              timeZone: 'UTC',
+            });
+            return (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
+                  <h2 className="font-display text-sm font-semibold capitalize text-slate-900 dark:text-white">
+                    {monthLabel}
+                  </h2>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => shiftMonth(-1)}
+                      aria-label="Previous month"
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCalendarMonthDate(new Date().toISOString().slice(0, 7))}
+                      className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      {t.calTodayBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => shiftMonth(1)}
+                      aria-label="Next month"
+                      className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                  <div className="min-w-[780px]">
+                    <div className="grid grid-cols-7 border-b border-slate-200 bg-[#F8F9FB] text-center text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+                      {t.calDays.map((dayName) => (
+                        <div key={dayName} className="py-2">
+                          {dayName}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 divide-x divide-y divide-slate-100 dark:divide-slate-800">
+                      {cells.map((cell) => {
+                        const dayCards = filteredCards.filter((c) => c.dueDate === cell.iso);
+                        const isToday = cell.iso === todayIso;
+                        return (
+                          <div
+                            key={cell.iso}
+                            className={`min-h-[112px] p-2 ${
+                              cell.inMonth
+                                ? 'bg-white dark:bg-slate-900'
+                                : 'bg-slate-50/70 text-slate-400 dark:bg-slate-950/60'
+                            }`}
+                          >
+                            <div className="mb-1.5 flex items-center justify-between">
+                              <span
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded-full font-mono text-[11px] tabular-nums ${
+                                  isToday
+                                    ? 'bg-indigo-600 font-bold text-white'
+                                    : cell.inMonth
+                                      ? 'font-semibold text-slate-700 dark:text-slate-300'
+                                      : 'text-slate-400'
+                                }`}
+                              >
+                                {cell.day}
+                              </span>
+                              {dayCards.length > 0 && (
+                                <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                                  {dayCards.length}
+                                </span>
+                              )}
+                            </div>
+                            <div className="space-y-1">
+                              {dayCards.map((card) => (
+                                <button
+                                  key={card.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveCardModal(card);
+                                    void loadAttachmentsForCard(card.id);
+                                  }}
+                                  className={`block w-full truncate rounded px-1.5 py-1 text-left text-[11px] font-medium transition-colors ${
+                                    card.priority === 'high'
+                                      ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-200'
+                                      : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-200'
+                                  }`}
+                                >
+                                  {itemKeyByCardId[card.id] ? `${itemKeyByCardId[card.id]} · ` : ''}
+                                  {card.title}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {unscheduledCards.length > 0 && (
+                  <section className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                    <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {t.calUnscheduled} ({unscheduledCards.length})
+                    </h3>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {unscheduledCards.map((card) => (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveCardModal(card);
+                            void loadAttachmentsForCard(card.id);
+                          }}
+                          className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {itemKeyByCardId[card.id] ? (
+                            <span className="mr-1.5 font-mono text-[10px] text-indigo-600 dark:text-indigo-400">
+                              {itemKeyByCardId[card.id]}
+                            </span>
+                          ) : null}
+                          {card.title}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            );
+          })()}
+
+          {boardView === 'timeline' && (() => {
+            const fallbackStart = todayIso || '2026-01-01';
+            const parsedRanges = filteredCards.map((card) => {
+              const startIso = card.startDate || card.createdAt?.slice(0, 10) || fallbackStart;
+              const endIso = card.dueDate || startIso;
+              const sMs = new Date(`${startIso}T00:00:00Z`).getTime();
+              const eMs = Math.max(sMs, new Date(`${endIso}T00:00:00Z`).getTime());
+              return { card, startIso, endIso, sMs, eMs };
+            });
+            const allMs = parsedRanges.flatMap((r) => [r.sMs, r.eMs]);
+            const rawMin = allMs.length ? Math.min(...allMs) : new Date(`${fallbackStart}T00:00:00Z`).getTime();
+            const rawMax = allMs.length ? Math.max(...allMs) : rawMin + 21 * 86400000;
+            const windowStartMs = rawMin - 2 * 86400000;
+            const windowEndMs = Math.max(rawMax + 3 * 86400000, windowStartMs + 14 * 86400000);
+            const totalWindowMs = Math.max(86400000, windowEndMs - windowStartMs);
+
+            const ticks: Array<{ label: string; leftPct: number }> = [];
+            for (let i = 0; i <= 4; i += 1) {
+              const tMs = windowStartMs + (totalWindowMs * i) / 4;
+              const d = new Date(tMs);
+              ticks.push({
+                label: d.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+                leftPct: i * 25,
+              });
+            }
+            const todayMs = todayIso ? new Date(`${todayIso}T00:00:00Z`).getTime() : null;
+            const todayPct =
+              todayMs !== null && todayMs >= windowStartMs && todayMs <= windowEndMs
+                ? ((todayMs - windowStartMs) / totalWindowMs) * 100
+                : null;
+
+            return (
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{t.timelineHint}</p>
+
+                {/* Date Axis Header */}
+                <div className="hidden md:grid md:grid-cols-[minmax(200px,1fr)_2fr_auto] items-center gap-3 border-b border-slate-200 pb-2 dark:border-slate-800">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {t.listTitle}
+                  </span>
+                  <div className="relative h-5 font-mono text-[10px] tabular-nums text-slate-400">
+                    {ticks.map((tick, idx) => (
+                      <span
+                        key={idx}
+                        style={{ left: `${tick.leftPct}%` }}
+                        className={`absolute top-0 ${idx === 4 ? '-translate-x-full' : idx > 0 ? '-translate-x-1/2' : ''}`}
+                      >
+                        {tick.label}
+                      </span>
+                    ))}
+                  </div>
+                  {userRole !== 'viewer' && <span className="w-16" />}
+                </div>
+
+                {parsedRanges.map(({ card, sMs, eMs }) => {
+                  const spanDays = Math.max(1, Math.ceil((eMs - sMs) / 86400000) + 1);
+                  const leftPct = Math.max(0, Math.min(96, ((sMs - windowStartMs) / totalWindowMs) * 100));
+                  const widthPct = Math.max(3, Math.min(100 - leftPct, ((spanDays * 86400000) / totalWindowMs) * 100));
+                  const blockerItems = Array.isArray(card.blockedBy) ? card.blockedBy : [];
+                  return (
+                    <div
+                      key={card.id}
+                      className="grid w-full grid-cols-1 items-center gap-3 rounded-lg border border-transparent p-2 transition-colors hover:border-slate-200 hover:bg-slate-50 md:grid-cols-[minmax(200px,1fr)_2fr_auto] dark:hover:border-slate-700 dark:hover:bg-slate-800/70"
+                    >
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCardModal(card);
+                            void loadAttachmentsForCard(card.id);
+                          }}
+                          className="block w-full truncate text-left text-xs font-semibold text-slate-900 hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
+                        >
+                          {itemKeyByCardId[card.id] ? (
+                            <span className="mr-1.5 font-mono text-[10px] text-indigo-600 dark:text-indigo-400">
+                              {itemKeyByCardId[card.id]}
+                            </span>
+                          ) : null}
+                          {card.title}
+                        </button>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                          <span>
+                            {card.startDate ? `${card.startDate} → ` : ''}
+                            {card.dueDate || t.noTarget}
+                          </span>
+                          {blockerItems.length > 0 && (
+                            <span className="inline-flex flex-wrap items-center gap-1 text-amber-700 dark:text-amber-300">
+                              · {t.blockedByLabel}
+                              {blockerItems.map((b) => {
+                                const found = cards.find(
+                                  (c) =>
+                                    c.id === b ||
+                                    c.title === b ||
+                                    itemKeyByCardId[c.id]?.toLowerCase() === b.toLowerCase()
+                                );
+                                return (
+                                  <button
+                                    key={b}
+                                    type="button"
+                                    onClick={() => {
+                                      if (found) {
+                                        setActiveCardModal(found);
+                                        void loadAttachmentsForCard(found.id);
+                                      }
+                                    }}
+                                    className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300"
+                                  >
+                                    {found ? itemKeyByCardId[found.id] || found.title.slice(0, 14) : b}
+                                  </button>
+                                );
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => {
                           setActiveCardModal(card);
                           void loadAttachmentsForCard(card.id);
                         }}
-                        className="block w-full truncate text-left text-xs font-semibold text-slate-900 hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
+                        className="relative h-5 w-full overflow-hidden rounded-full bg-slate-100 text-left dark:bg-slate-800"
+                        title={`${spanDays} ${t.daysSuffix}`}
                       >
-                        {card.title}
-                      </button>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                        <span>{card.startDate ? `${card.startDate} → ` : ''}{card.dueDate || t.noTarget}</span>
-                        {blockerItems.length > 0 && (
-                          <span className="inline-flex flex-wrap items-center gap-1 text-amber-700 dark:text-amber-300">
-                            · {t.blockedByLabel}
-                            {blockerItems.map((b) => {
-                              const found = cards.find((c) => c.id === b || c.title === b);
-                              return (
-                                <button
-                                  key={b}
-                                  type="button"
-                                  onClick={() => {
-                                    if (found) {
-                                      setActiveCardModal(found);
-                                      void loadAttachmentsForCard(found.id);
-                                    }
-                                  }}
-                                  className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900"
-                                >
-                                  {found ? found.title.slice(0, 18) : b}
-                                </button>
-                              );
-                            })}
-                          </span>
+                        {todayPct !== null && (
+                          <span
+                            title={t.timelineToday}
+                            style={{ left: `${todayPct}%` }}
+                            className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-500/80"
+                          />
                         )}
-                      </div>
+                        <span
+                          className={`absolute top-0.5 h-4 rounded-full ${
+                            card.priority === 'high'
+                              ? 'bg-rose-500'
+                              : card.priority === 'medium'
+                                ? 'bg-indigo-600 dark:bg-indigo-500'
+                                : 'bg-slate-500'
+                          }`}
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                        />
+                      </button>
+
+                      {userRole !== 'viewer' && (
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleShiftCardSchedule(card, -1)}
+                            title={t.shiftMinusDay}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            -1d
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleShiftCardSchedule(card, 1)}
+                            title={t.shiftPlusDay}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            +1d
+                          </button>
+                        </div>
+                      )}
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCardModal(card);
-                        void loadAttachmentsForCard(card.id);
-                      }}
-                      className="h-4 w-full overflow-hidden rounded-full bg-slate-100 text-left dark:bg-slate-800"
-                      title={`${span} ${t.daysSuffix}`}
-                    >
-                      <span
-                        className="block h-4 rounded-full bg-indigo-600 dark:bg-indigo-500"
-                        style={{ width: `${width}%` }}
-                      />
-                    </button>
-
-                    {userRole !== 'viewer' && (
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => shiftSchedule(-1)}
-                          title={t.shiftMinusDay}
-                          className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
-                        >
-                          -1d
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => shiftSchedule(1)}
-                          title={t.shiftPlusDay}
-                          className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-indigo-500"
-                        >
-                          +1d
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {filteredCards.length === 0 && (
-                <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">{t.noFilterMatch}</p>
-              )}
-            </div>
-          )}
+                  );
+                })}
+                {filteredCards.length === 0 && (
+                  <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                    {t.noFilterMatch}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>}
       </main>
 
       {/* --- MODALS & DRAWERS --- */}
-      {/* 1. Card Detail Modal */}
       <CardDetailModal
         card={activeCardModal}
         columns={columns}
@@ -3085,15 +3319,16 @@ export default function BoardPage() {
         objectStorageEnabled={objectStorageEnabled}
         onUploadAttachment={uploadAttachment}
         onDeleteAttachment={
-          activeCardModal
-            ? (attId) => deleteAttachment(attId, activeCardModal.id)
-            : undefined
+          activeCardModal ? (attId) => deleteAttachment(attId, activeCardModal.id) : undefined
         }
         mentionCandidates={mentionCandidates}
         projectKey={projectKey}
+        itemKey={activeCardModal ? itemKeyByCardId[activeCardModal.id] : undefined}
+        availableEpics={epics}
+        assigneeOptions={assigneeOptions}
+        dependencyOptions={dependencyOptions}
       />
 
-      {/* 2. New Card Modal */}
       <NewCardModal
         isOpen={isNewCardModalOpen}
         onClose={() => setIsNewCardModalOpen(false)}
@@ -3102,7 +3337,6 @@ export default function BoardPage() {
         onAddCard={handleCreateCard}
       />
 
-      {/* 3. Settings Modal (Admin Only) */}
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -3114,7 +3348,6 @@ export default function BoardPage() {
         projectKey={projectKey}
       />
 
-      {/* 4. History Activity Drawer */}
       <HistoryDrawer
         isOpen={isHistoryDrawerOpen}
         onClose={() => setIsHistoryDrawerOpen(false)}
@@ -3169,62 +3402,6 @@ export default function BoardPage() {
           </section>
         </div>
       )}
-
-      {isCommandPaletteOpen && <div className="fixed inset-0 z-[90] flex items-start justify-center bg-slate-950/50 px-4 pt-[15vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsCommandPaletteOpen(false); }}>
-        <section role="dialog" aria-modal="true" aria-labelledby="command-palette-title" className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-          <h2 id="command-palette-title" className="sr-only">{t.cmdTitle}</h2>
-          <label className="flex items-center gap-3 border-b border-slate-100 px-4 dark:border-slate-800"><Search className="h-4 w-4 text-slate-400" /><input autoFocus value={commandQuery} onChange={(event) => setCommandQuery(event.target.value)} placeholder={t.cmdPlaceholder} aria-label={t.cmdPlaceholder} className="h-14 min-w-0 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-slate-100 dark:placeholder:text-slate-500" /><kbd className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-400 dark:border-slate-700 dark:text-slate-300">ESC</kbd></label>
-          <div className="max-h-[55vh] overflow-y-auto p-2">
-            {[
-              { label: t.cmdSearchBoard, run: () => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); } },
-              { label: t.cmdNewCard, run: () => { setTargetColumnForNewCard(columns[0]?.id || 'backlog'); setIsNewCardModalOpen(true); setIsCommandPaletteOpen(false); } },
-              { label: t.cmdOps, run: () => router.push(`/operations?project=${encodeURIComponent(projectKey)}`) },
-              { label: t.cmdDocs, run: () => router.push(`/project-content?project=${encodeURIComponent(projectKey)}`) },
-              { label: t.cmdHistory, run: () => { setIsHistoryDrawerOpen(true); setIsCommandPaletteOpen(false); } },
-            ].filter((item) => !commandQuery || item.label.toLowerCase().includes(commandQuery.toLowerCase())).map((item) => <button type="button" key={item.label} onClick={item.run} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 outline-none hover:bg-indigo-50 hover:text-indigo-700 focus:bg-indigo-50 focus:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"><Search className="h-4 w-4 text-slate-400" />{item.label}<span className="ml-auto text-[10px] text-slate-400">Enter</span></button>)}
-
-            {commandSearching && (
-              <p className="px-3 py-2 text-xs text-slate-400">{t.cmdSearching}</p>
-            )}
-            {commandSearchResults.length > 0 && (
-              <div className="mt-2 border-t border-slate-100 pt-2 dark:border-slate-800">
-                <p className="px-3 pb-1 text-[11px] font-semibold text-slate-400">
-                  {t.cmdGlobalHeader}
-                </p>
-                {commandSearchResults.map((hit) => (
-                  <button
-                    key={`${hit.kind}:${hit.id}`}
-                    type="button"
-                    onClick={() => {
-                      if (hit.kind === 'item') {
-                        const localCard = cards.find((c) => c.id === hit.id);
-                        if (localCard) {
-                          setActiveCardModal(localCard);
-                          void loadAttachmentsForCard(localCard.id);
-                          setIsCommandPaletteOpen(false);
-                          return;
-                        }
-                      }
-                      setIsCommandPaletteOpen(false);
-                      router.push(hit.href);
-                    }}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-indigo-950/40"
-                  >
-                    <span className="min-w-0 truncate">
-                      {hit.key ? <span className="mr-1.5 font-mono text-[11px] text-indigo-600">{hit.key}</span> : null}
-                      <span className="font-medium">{hit.title}</span>
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-slate-400">{hit.subtitle}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {commandQuery && ![t.cmdSearchBoard,t.cmdNewCard,t.cmdOps,t.cmdDocs,t.cmdHistory].some((label) => label.toLowerCase().includes(commandQuery.toLowerCase())) && <button type="button" onClick={() => { setSearchQuery(commandQuery); setIsCommandPaletteOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm text-slate-700 hover:bg-indigo-50 dark:text-slate-200"><Search className="h-4 w-4 text-slate-400" />{t.cmdSearchPrefix} “{commandQuery}” {t.cmdSearchSuffix}</button>}
-            {!commandQuery && <p className="px-3 py-2 text-xs text-slate-400">{t.cmdHint}</p>}
-          </div>
-        </section>
-      </div>}
     </div>
   );
 }

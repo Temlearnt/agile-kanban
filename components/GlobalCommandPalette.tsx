@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Bell,
   ClipboardCheck,
@@ -50,6 +50,7 @@ type PaletteAction = {
 
 export function GlobalCommandPalette() {
   const router = useRouter();
+  const pathname = usePathname();
   const { lang } = useLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -97,11 +98,10 @@ export function GlobalCommandPalette() {
     return () => window.removeEventListener('flowboard:open-command-palette', onCustomOpen);
   }, [openPalette]);
 
-  // Global Cmd/Ctrl+K (all pages except /board which renders its own board-aware palette) + G-chord navigation everywhere
+  // Global Cmd/Ctrl+K everywhere (unified across /board and all modules) + G-chord navigation
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const isBoardPage = typeof window !== 'undefined' && window.location.pathname === '/board';
-      if (!isBoardPage && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setOpen((prev) => {
           if (!prev) {
@@ -209,6 +209,8 @@ export function GlobalCommandPalette() {
     };
   }, [open, query, activeProject]);
 
+  const isBoardRoute = pathname === '/board';
+
   const actions = useMemo<PaletteAction[]>(() => {
     const pk = activeProject;
     const qs = pk ? `?project=${encodeURIComponent(pk)}` : '';
@@ -216,8 +218,47 @@ export function GlobalCommandPalette() {
       setOpen(false);
       router.push(href);
     };
+    const triggerBoard = (action: 'new-card' | 'history' | 'filter', extra?: string) => {
+      setOpen(false);
+      window.dispatchEvent(new CustomEvent('flowboard:board-action', { detail: { action, value: extra } }));
+    };
 
     const list: PaletteAction[] = [
+      ...(isBoardRoute
+        ? [
+            {
+              id: 'board-new-card',
+              label: lang === 'id' ? 'Buat Kartu Baru di Papan' : 'Create New Board Card',
+              hint: 'N',
+              keywords: 'new card create task tambah kartu',
+              Icon: Kanban,
+              run: () => triggerBoard('new-card'),
+            },
+            {
+              id: 'board-history',
+              label: lang === 'id' ? 'Buka Histori Aktivitas Papan' : 'Open Board Activity History',
+              hint: 'Board',
+              keywords: 'history log activity riwayat',
+              Icon: ClipboardCheck,
+              run: () => triggerBoard('history'),
+            },
+            ...(query.trim()
+              ? [
+                  {
+                    id: 'board-filter-query',
+                    label:
+                      lang === 'id'
+                        ? `Filter papan dengan "${query.trim()}"`
+                        : `Filter board by "${query.trim()}"`,
+                    hint: 'F',
+                    keywords: 'filter search board',
+                    Icon: Search,
+                    run: () => triggerBoard('filter', query.trim()),
+                  },
+                ]
+              : []),
+          ]
+        : []),
       {
         id: 'dash',
         label: lang === 'id' ? 'Ke Workspace & Tugas Saya' : 'Go to Workspace & My Tasks',
@@ -359,10 +400,11 @@ export function GlobalCommandPalette() {
     if (!qLower) return list;
     return list.filter(
       (item) =>
+        item.id === 'board-filter-query' ||
         item.label.toLowerCase().includes(qLower) ||
         item.keywords.toLowerCase().includes(qLower)
     );
-  }, [activeProject, lang, query, router, toggleTheme]);
+  }, [activeProject, isBoardRoute, lang, query, router, toggleTheme]);
 
   const combinedCount = actions.length + results.length;
 
@@ -412,7 +454,11 @@ export function GlobalCommandPalette() {
                       const hit = results[selectedIndex - actions.length];
                       if (hit) {
                         setOpen(false);
-                        router.push(hit.href);
+                        if (isBoardRoute && hit.kind === 'item' && hit.projectKey === activeProject) {
+                          window.dispatchEvent(new CustomEvent('flowboard:open-board-card', { detail: { id: hit.id, key: hit.key } }));
+                        } else {
+                          router.push(hit.href);
+                        }
                       }
                     }
                   }
@@ -492,7 +538,11 @@ export function GlobalCommandPalette() {
                         type="button"
                         onClick={() => {
                           setOpen(false);
-                          router.push(hit.href);
+                          if (isBoardRoute && hit.kind === 'item' && hit.projectKey === activeProject) {
+                            window.dispatchEvent(new CustomEvent('flowboard:open-board-card', { detail: { id: hit.id, key: hit.key } }));
+                          } else {
+                            router.push(hit.href);
+                          }
                         }}
                         onMouseEnter={() => setSelectedIndex(flatIdx)}
                         className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs transition-colors ${

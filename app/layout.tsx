@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { FeedbackWidget } from "../components/FeedbackWidget";
 import { GlobalCommandPalette } from "../components/GlobalCommandPalette";
@@ -43,7 +44,7 @@ export default function RootLayout({
       <head>
         <script id="flowboard-theme-init">{`(function(){try{var t=localStorage.getItem('flowboard.theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`}</script>
       </head>
-      <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors"><PWARegister />{children}<GlobalCommandPalette /><FeedbackWidget /></body>
+      <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors"><PWARegister />{children}<Suspense fallback={null}><GlobalCommandPalette /></Suspense><FeedbackWidget /></body>
     </html>
   );
 }
