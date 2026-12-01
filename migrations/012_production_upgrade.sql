@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS flowboard_api_environments (
 CREATE INDEX IF NOT EXISTS flowboard_api_environments_project_idx
   ON flowboard_api_environments(project_key, name);
 
--- Chained extraction variable support on saved QA endpoints
+-- Chained extraction variable support on saved QA  endpoints
 ALTER TABLE flowboard_api_collections
   ADD COLUMN IF NOT EXISTS extract_var_name text NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS extract_json_path text NOT NULL DEFAULT '';
