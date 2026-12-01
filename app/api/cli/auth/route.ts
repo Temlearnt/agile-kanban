@@ -13,7 +13,9 @@ export async function POST(request: Request) {
   let body: { email?: unknown; password?: unknown; refreshToken?: unknown };
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
 
-  const client = createClient(url);
+  const client = createClient(url, {
+    auth: { fetchOptions: { headers: { Origin: new URL(request.url).origin } } },
+  });
 
   if (typeof body.refreshToken === 'string' && body.refreshToken) {
     const { data, error } = await client.auth.refreshSession({ refresh_token: body.refreshToken });
