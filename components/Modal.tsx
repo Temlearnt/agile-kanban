@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
 
@@ -14,6 +15,18 @@ interface ModalProps {
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl';
 }
 
+function subscribeToPortalTarget() {
+  return () => {};
+}
+
+function getPortalTarget() {
+  return document.body;
+}
+
+function getServerPortalTarget() {
+  return null;
+}
+
 export function Modal({
   isOpen,
   onClose,
@@ -25,6 +38,11 @@ export function Modal({
 }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const { lang } = useLanguage();
+  const portalTarget = useSyncExternalStore(
+    subscribeToPortalTarget,
+    getPortalTarget,
+    getServerPortalTarget
+  );
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -40,7 +58,7 @@ export function Modal({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !portalTarget) return null;
 
   const maxWidthClasses = {
     sm: 'max-w-sm',
@@ -53,7 +71,7 @@ export function Modal({
     '5xl': 'max-w-5xl',
   }[maxWidth];
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3 sm:p-4 backdrop-blur-xs"
       onMouseDown={(e) => {
@@ -101,6 +119,7 @@ export function Modal({
         {/* Content */}
         <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    portalTarget
   );
 }

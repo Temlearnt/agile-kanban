@@ -145,7 +145,7 @@ type SystemHealthState = {
   migrations: Array<{ migration: string; ready: boolean }>;
   integrations: {
     emailResend: boolean;
-    objectStorageS3: boolean;
+    cloudinary: boolean;
     githubWebhook: boolean;
     gitlabWebhook: boolean;
     bitbucketWebhook: boolean;
@@ -2810,7 +2810,7 @@ export default function DashboardPage() {
                       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
                         {[
                           ['Resend Email', systemHealth.integrations.emailResend],
-                          ['S3 / R2 Storage', systemHealth.integrations.objectStorageS3],
+                          ['Cloudinary Storage', systemHealth.integrations.cloudinary],
                           ['GitHub Webhook', systemHealth.integrations.githubWebhook],
                           ['GitLab Webhook', systemHealth.integrations.gitlabWebhook],
                           ['Bitbucket Webhook', systemHealth.integrations.bitbucketWebhook],

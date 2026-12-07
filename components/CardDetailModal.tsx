@@ -109,7 +109,7 @@ interface CardDetailModalProps {
   onUpdateDesignLink: (linkId: string, reviewStatus: DesignLink['review_status']) => Promise<void>;
   onDeleteDesignLink: (linkId: string) => Promise<void>;
   attachments?: ItemAttachment[];
-  objectStorageEnabled?: boolean;
+  cloudinaryEnabled?: boolean;
   onUploadAttachment?: (cardId: string, file: File) => Promise<void>;
   onDeleteAttachment?: (attachmentId: string) => Promise<void>;
   mentionCandidates?: string[];
@@ -298,7 +298,7 @@ const COPY: Record<
     attachments: {
       title: string;
       subtitle: string;
-      subtitleS3: string;
+      subtitleCloudinary: string;
       pickBtn: string;
       uploading: string;
       empty: string;
@@ -493,8 +493,8 @@ const COPY: Record<
     },
     attachments: {
       title: 'Lampiran File & Spesifikasi',
-      subtitle: 'PDF, TXT, PNG, JPG, WEBP (maks. 3 MB) · Ctrl+V tempel screenshot.',
-      subtitleS3: 'Object Storage S3/R2 aktif (maks. 25 MB) · Ctrl+V tempel screenshot.',
+      subtitle: 'Cloudinary belum dikonfigurasi. Minta admin mengisi variabel CLOUDINARY_*.',
+      subtitleCloudinary: 'Disimpan di Cloudinary (maks. 25 MB) · Ctrl+V tempel screenshot.',
       pickBtn: 'Unggah File',
       uploading: 'Mengunggah...',
       empty: 'Belum ada file lampiran pada kartu ini.',
@@ -688,8 +688,8 @@ const COPY: Record<
     },
     attachments: {
       title: 'File Attachments & Specs',
-      subtitle: 'PDF, TXT, PNG, JPG, WEBP (max 3 MB) · paste screenshot with Ctrl+V.',
-      subtitleS3: 'S3/R2 Object Storage active (max 25 MB) · paste screenshot with Ctrl+V.',
+      subtitle: 'Cloudinary is not configured. Ask an admin to set CLOUDINARY_* variables.',
+      subtitleCloudinary: 'Stored in Cloudinary (max 25 MB) · paste screenshots with Ctrl+V.',
       pickBtn: 'Upload File',
       uploading: 'Uploading...',
       empty: 'No attachments uploaded to this card yet.',
@@ -807,7 +807,7 @@ function CardDetailModalContent({
   onUpdateDesignLink,
   onDeleteDesignLink,
   attachments = [],
-  objectStorageEnabled = false,
+  cloudinaryEnabled = false,
   onUploadAttachment,
   onDeleteAttachment,
   mentionCandidates = [],
@@ -2201,8 +2201,8 @@ function CardDetailModalContent({
                         <span className="font-mono tabular-nums">{attachments.length}</span>)
                       </h4>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        {objectStorageEnabled
-                          ? copy.attachments.subtitleS3
+                        {cloudinaryEnabled
+                          ? copy.attachments.subtitleCloudinary
                           : copy.attachments.subtitle}
                       </p>
                     </div>
@@ -2212,11 +2212,7 @@ function CardDetailModalContent({
                         <input
                           type="file"
                           disabled={attachmentBusy}
-                          accept={
-                            objectStorageEnabled
-                              ? 'image/png,image/jpeg,image/webp,application/pdf,text/plain,video/mp4,video/webm'
-                              : 'image/png,image/jpeg,image/webp,application/pdf,text/plain'
-                          }
+                          accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,video/mp4,video/webm"
                           className="sr-only"
                           onChange={(e) => {
                             const f = e.target.files?.[0];

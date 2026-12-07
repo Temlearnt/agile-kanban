@@ -1,6 +1,6 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
-import { isObjectStorageConfigured } from '../../../lib/object-storage';
+import { isCloudinaryConfigured } from '../../../lib/cloudinary-storage';
 
 const CHECKS: Array<{ migration: string; table: string; column?: string }> = [
   { migration: '001_flowboard.sql', table: 'flowboard_projects' },
@@ -36,12 +36,24 @@ export async function GET(request: Request) {
       AND table_name = 'flowboard_git_repos'
       AND column_name = 'webhook_secret'
   `;
+  const [cloudinaryAttachmentConstraint] = await sql`
+    SELECT pg_get_constraintdef(constraint_row.oid) AS definition
+    FROM pg_constraint AS constraint_row
+    JOIN pg_class AS relation ON relation.oid = constraint_row.conrelid
+    JOIN pg_namespace AS namespace_row ON namespace_row.oid = relation.relnamespace
+    WHERE namespace_row.nspname = 'public'
+      AND relation.relname = 'flowboard_item_attachments'
+      AND constraint_row.conname = 'flowboard_item_attachments_size_check'
+  `;
   const hasWebhookSecretColumn = existingColumns.length > 0;
 
-  const migrations = CHECKS.map((c) => ({
+  const migrations = [...CHECKS.map((c) => ({
     migration: c.migration,
     ready: c.column ? hasWebhookSecretColumn : present.has(c.table),
-  }));
+  })), {
+    migration: '017_cloudinary_attachments.sql',
+    ready: String(cloudinaryAttachmentConstraint?.definition || '').toLowerCase().includes('cloudinary'),
+  }];
   const gitWebhookProviders = hasWebhookSecretColumn
     ? await sql`
         SELECT DISTINCT provider
@@ -57,7 +69,7 @@ export async function GET(request: Request) {
     allMigrationsReady: migrations.every((m) => m.ready),
     integrations: {
       emailResend: Boolean(process.env.RESEND_API_KEY && process.env.FLOWBOARD_EMAIL_FROM),
-      objectStorageS3: isObjectStorageConfigured(),
+      cloudinary: isCloudinaryConfigured(),
       githubWebhook: configuredProviders.has('github'),
       gitlabWebhook: configuredProviders.has('gitlab'),
       bitbucketWebhook: configuredProviders.has('bitbucket'),

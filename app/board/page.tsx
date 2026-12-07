@@ -513,7 +513,7 @@ export default function BoardPage() {
   const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
-  const [objectStorageEnabled, setObjectStorageEnabled] = useState(false);
+  const [cloudinaryEnabled, setCloudinaryEnabled] = useState(false);
   const [mentionCandidates, setMentionCandidates] = useState<string[]>([]);
   const [boardView, setBoardView] = useState<'board' | 'list' | 'calendar' | 'timeline'>('board');
   const [calendarMonthDate, setCalendarMonthDate] = useState('');
@@ -1506,8 +1506,8 @@ export default function BoardPage() {
       );
       if (!res.ok) return;
       const body = await res.json();
-      if (typeof body.objectStorageEnabled === 'boolean') {
-        setObjectStorageEnabled(body.objectStorageEnabled);
+      if (typeof body.cloudinaryEnabled === 'boolean') {
+        setCloudinaryEnabled(body.cloudinaryEnabled);
       }
       setCardAttachments((prev) => ({
         ...prev,
@@ -1591,50 +1591,69 @@ export default function BoardPage() {
     const token = await authHeader();
     const mimeType = file.type || 'application/octet-stream';
 
-    if (objectStorageEnabled) {
-      const presignRes = await fetch('/api/attachments', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: token,
-        },
-        body: JSON.stringify({
-          project: projectKeyRef.current,
-          cardId,
-          fileName: file.name,
-          mimeType,
-          sizeBytes: file.size,
-        }),
-      });
-      const presignBody = await presignRes.json();
-      if (!presignRes.ok) {
-        throw new Error(presignBody.error || 'Gagal menyiapkan URL unggah S3/R2.');
-      }
-      if (presignBody.uploadUrl) {
-        const putRes = await fetch(presignBody.uploadUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': mimeType },
-          body: file,
-        });
-        if (!putRes.ok) {
-          throw new Error(`Gagal mengunggah file ke object storage (HTTP ${putRes.status}).`);
-        }
-        await loadAttachmentsForCard(cardId);
-        return;
-      }
+    const requestHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: token,
+    };
+    const requestBody = {
+      project: projectKeyRef.current,
+      cardId,
+      fileName: file.name,
+      mimeType,
+      sizeBytes: file.size,
+    };
+
+    const prepareRes = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({ ...requestBody, action: 'prepare' }),
+    });
+    const prepared = await prepareRes.json();
+    if (!prepareRes.ok) {
+      throw new Error(prepared.error || 'Gagal menyiapkan unggahan Cloudinary.');
+    }
+    if (
+      typeof prepared.uploadUrl !== 'string' ||
+      typeof prepared.uploadParams !== 'object' ||
+      !prepared.uploadParams
+    ) {
+      throw new Error('Respons persiapan unggahan Cloudinary tidak valid.');
     }
 
-    const form = new FormData();
-    form.set('project', projectKeyRef.current);
-    form.set('cardId', cardId);
-    form.set('file', file);
-    const res = await fetch('/api/attachments', {
+    const uploadForm = new FormData();
+    for (const [key, value] of Object.entries(prepared.uploadParams as Record<string, string | number>)) {
+      uploadForm.set(key, String(value));
+    }
+    uploadForm.set('file', file);
+    const cloudinaryRes = await fetch(prepared.uploadUrl, {
       method: 'POST',
-      headers: { Authorization: token },
-      body: form,
+      body: uploadForm,
     });
-    const body = await res.json();
-    if (!res.ok) throw new Error(body.error || 'Gagal mengunggah lampiran.');
+    const cloudinaryBody = await cloudinaryRes.json();
+    if (!cloudinaryRes.ok) {
+      throw new Error(
+        cloudinaryBody.error?.message ||
+          `Cloudinary gagal mengunggah file (HTTP ${cloudinaryRes.status}).`
+      );
+    }
+
+    const completeRes = await fetch('/api/attachments', {
+      method: 'POST',
+      headers: requestHeaders,
+      body: JSON.stringify({
+        ...requestBody,
+        action: 'complete',
+        upload: {
+          publicId: cloudinaryBody.public_id,
+          version: cloudinaryBody.version,
+          signature: cloudinaryBody.signature,
+        },
+      }),
+    });
+    const completed = await completeRes.json();
+    if (!completeRes.ok) {
+      throw new Error(completed.error || 'Gagal menyimpan lampiran Cloudinary.');
+    }
     await loadAttachmentsForCard(cardId);
   };
 
@@ -4261,7 +4280,7 @@ export default function BoardPage() {
         onUpdateDesignLink={updateDesignLink}
         onDeleteDesignLink={deleteDesignLink}
         attachments={activeCardModal ? cardAttachments[activeCardModal.id] || [] : []}
-        objectStorageEnabled={objectStorageEnabled}
+        cloudinaryEnabled={cloudinaryEnabled}
         onUploadAttachment={uploadAttachment}
         onDeleteAttachment={
           activeCardModal ? (attId) => deleteAttachment(attId, activeCardModal.id) : undefined

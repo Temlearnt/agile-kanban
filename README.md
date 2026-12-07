@@ -37,6 +37,8 @@ Untuk instalasi baru, jalankan migration `001` sampai `009` secara berurutan pad
 
 Untuk webhook Git per repositori (termasuk Bitbucket), terapkan juga `migrations/016_per_repository_git_webhook_secrets.sql` setelah migration 006 dan 007. Secret kemudian diatur pada masing-masing repositori di halaman Konten Proyek dan harus sama dengan secret di pengaturan webhook provider.
 
+Lampiran kartu baru disimpan di Cloudinary. Isi `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, dan `CLOUDINARY_API_SECRET` dari Cloudinary Console sebagai environment variables server (jangan gunakan prefix `NEXT_PUBLIC_`), lalu terapkan `migrations/017_cloudinary_attachments.sql` setelah migration 011 dan 012. Unggahan baru mendukung file hingga 25 MB; URL unduh bersifat sementara dan hanya dibuat setelah pemeriksaan akses proyek. File lama di S3/R2 tetap dapat dibaca bila konfigurasi S3/R2 lama masih tersedia.
+
 Setelah migration yang diperlukan diterapkan, jalankan:
 
 ```sh
