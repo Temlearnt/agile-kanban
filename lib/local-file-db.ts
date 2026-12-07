@@ -1,13 +1,21 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { BOARD_SCHEMA_VERSION, normalizeBoardSnapshot } from './board-schema';
-import type { BoardSnapshot } from './types';
+import {
+  assertContainedStoragePath as assertContainedPath,
+  hashLanPin,
+  isLoopbackRequest,
+  signHmacClaims,
+  verifyHmacClaims,
+  verifyLanPin,
+} from './lan-security.mjs';
+import type { BoardSnapshot, UserRole } from './types';
 
 export interface LocalFileProject {
   project_key: string;
   name: string;
-  role: 'admin';
+  role: UserRole;
   data: BoardSnapshot;
   revision: number;
   release_major: number;
@@ -17,20 +25,47 @@ export interface LocalFileProject {
   updated_at: string;
 }
 
-interface WorkspaceStore {
+export interface LanPeerMember {
+  peerId: string;
+  displayName: string;
+  role: UserRole;
+  joinedAt: string;
+  lastSeenAt: string;
+  isHost?: boolean;
+}
+
+export interface LanCollaborationConfig {
+  joinPinHash: string;
+  hasPin: boolean;
+  defaultJoinRole: 'developer' | 'viewer';
+  peers: LanPeerMember[];
+}
+
+export interface WorkspaceStore {
   projects: LocalFileProject[];
+  collaboration: LanCollaborationConfig;
+}
+
+export interface LanSessionClaims {
+  peerId: string;
+  displayName: string;
+  role: UserRole;
+  iat: number;
 }
 
 const DATA_ROOT = path.resolve(process.cwd(), '.flowboard-local');
 const STORE_PATH = path.resolve(DATA_ROOT, 'workspace.json');
 const BACKUP_DIR = path.resolve(DATA_ROOT, 'backups');
+const SECRET_PATH = path.resolve(DATA_ROOT, '.lan-secret');
 
-function assertContained(targetPath: string, baseDir: string) {
-  const resolved = path.resolve(targetPath);
-  if (resolved !== baseDir && !resolved.startsWith(baseDir + path.sep)) {
-    throw new Error('Invalid storage path boundary.');
-  }
-  return resolved;
+export { hashLanPin, isLoopbackRequest, verifyLanPin };
+
+export function assertContainedStoragePath(targetPath: string, baseDir: string = DATA_ROOT) {
+  return assertContainedPath(targetPath, baseDir);
+}
+
+export function getLocalDataRoot() {
+  return DATA_ROOT;
 }
 
 export function isLocalFileModeAllowed(): boolean {
@@ -44,6 +79,45 @@ export function isLocalFileModeAllowed(): boolean {
   );
   if (process.env.FLOWBOARD_LOCAL_LAN === '1') return true;
   return !hasDb && !hasNeon;
+}
+
+
+
+async function ensureDirs() {
+  await mkdir(DATA_ROOT, { recursive: true });
+  await mkdir(BACKUP_DIR, { recursive: true });
+}
+
+let cachedSecret: string | null = null;
+async function getLanSecret(): Promise<string> {
+  if (cachedSecret) return cachedSecret;
+  await ensureDirs();
+  const safePath = assertContainedStoragePath(SECRET_PATH, DATA_ROOT);
+  try {
+    const existing = (await readFile(safePath, 'utf8')).trim();
+    if (existing.length >= 32) {
+      cachedSecret = existing;
+      return existing;
+    }
+  } catch {
+    // Generate new local server secret
+  }
+  const generated = randomBytes(32).toString('hex');
+  await writeFile(safePath, generated, { encoding: 'utf8', mode: 0o600 });
+  await chmod(safePath, 0o600).catch(() => undefined);
+  cachedSecret = generated;
+  return generated;
+}
+
+export async function signLanToken(claims: LanSessionClaims): Promise<string> {
+  const secret = await getLanSecret();
+  return signHmacClaims(claims, secret);
+}
+
+export async function verifyLanToken(token: string): Promise<LanSessionClaims | null> {
+  const secret = await getLanSecret();
+  const verified = verifyHmacClaims(token, secret);
+  return verified ? (verified as LanSessionClaims) : null;
 }
 
 function buildStarterProject(): LocalFileProject {
@@ -102,36 +176,112 @@ function buildStarterProject(): LocalFileProject {
   };
 }
 
-async function ensureDirs() {
-  await mkdir(DATA_ROOT, { recursive: true });
-  await mkdir(BACKUP_DIR, { recursive: true });
+function defaultCollaboration(): LanCollaborationConfig {
+  const now = new Date().toISOString();
+  return {
+    joinPinHash: '',
+    hasPin: false,
+    defaultJoinRole: 'developer',
+    peers: [
+      {
+        peerId: 'host-admin',
+        displayName: 'Host PC (Admin)',
+        role: 'admin',
+        joinedAt: now,
+        lastSeenAt: now,
+        isHost: true,
+      },
+    ],
+  };
 }
 
 export async function readLocalWorkspace(): Promise<WorkspaceStore> {
   await ensureDirs();
   try {
-    const raw = await readFile(assertContained(STORE_PATH, DATA_ROOT), 'utf8');
-    const parsed = JSON.parse(raw) as WorkspaceStore;
+    const raw = await readFile(assertContainedStoragePath(STORE_PATH, DATA_ROOT), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<WorkspaceStore>;
     if (Array.isArray(parsed?.projects) && parsed.projects.length > 0) {
-      return parsed;
+      const collab = parsed.collaboration || defaultCollaboration();
+      return {
+        projects: parsed.projects,
+        collaboration: {
+          joinPinHash: typeof collab.joinPinHash === 'string' ? collab.joinPinHash : '',
+          hasPin: Boolean(collab.joinPinHash),
+          defaultJoinRole: collab.defaultJoinRole === 'viewer' ? 'viewer' : 'developer',
+          peers: Array.isArray(collab.peers) && collab.peers.length > 0 ? collab.peers : defaultCollaboration().peers,
+        },
+      };
     }
   } catch {
     // Initialize starter workspace
   }
-  const initial: WorkspaceStore = { projects: [buildStarterProject()] };
+  const initial: WorkspaceStore = {
+    projects: [buildStarterProject()],
+    collaboration: defaultCollaboration(),
+  };
   await writeLocalWorkspace(initial);
   return initial;
 }
 
 export async function writeLocalWorkspace(store: WorkspaceStore) {
   await ensureDirs();
-  const payload = JSON.stringify(store, null, 2);
-  await writeFile(assertContained(STORE_PATH, DATA_ROOT), payload, 'utf8');
+  const normalized: WorkspaceStore = {
+    projects: store.projects,
+    collaboration: store.collaboration || defaultCollaboration(),
+  };
+  const payload = JSON.stringify(normalized, null, 2);
+  await writeFile(assertContainedStoragePath(STORE_PATH, DATA_ROOT), payload, 'utf8');
 
-  // Automatic daily JSON backup on disk (keeps daily file YYYY-MM-DD.json)
   const today = new Date().toISOString().slice(0, 10);
-  const dailyFile = assertContained(path.resolve(BACKUP_DIR, `workspace-${today}.json`), BACKUP_DIR);
+  const dailyFile = assertContainedStoragePath(
+    path.resolve(BACKUP_DIR, `workspace-${today}.json`),
+    BACKUP_DIR
+  );
   await writeFile(dailyFile, payload, 'utf8').catch(() => undefined);
+}
+
+export async function resolveLanCaller(request: Request): Promise<LanPeerMember> {
+  const authHeader = request.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const store = await readLocalWorkspace();
+
+  if (token) {
+    const claims = await verifyLanToken(token);
+    if (claims) {
+      const livePeer = store.collaboration.peers.find((p) => p.peerId === claims.peerId);
+      if (livePeer) {
+        return livePeer;
+      }
+    }
+  }
+
+  if (isLoopbackRequest(request)) {
+    const hostPeer = store.collaboration.peers.find((p) => p.peerId === 'host-admin');
+    return (
+      hostPeer || {
+        peerId: 'host-admin',
+        displayName: 'Host PC (Admin)',
+        role: 'admin',
+        joinedAt: new Date().toISOString(),
+        lastSeenAt: new Date().toISOString(),
+        isHost: true,
+      }
+    );
+  }
+
+  const unverifiedRole = store.collaboration.joinPinHash
+    ? 'viewer'
+    : store.collaboration.defaultJoinRole === 'viewer'
+      ? 'viewer'
+      : 'developer';
+
+  return {
+    peerId: 'lan-guest',
+    displayName: 'WiFi Guest',
+    role: unverifiedRole,
+    joinedAt: new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+  };
 }
 
 export async function createLocalProject(name: string): Promise<LocalFileProject> {

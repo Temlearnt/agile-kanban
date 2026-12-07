@@ -53,6 +53,13 @@ import { NewCardModal } from '../../components/NewCardModal';
 import { SettingsModal } from '../../components/SettingsModal';
 import { HistoryDrawer } from '../../components/HistoryDrawer';
 import { DownloadLocalModal } from '../../components/DownloadLocalModal';
+import { LanCollaborationModal } from '../../components/LanCollaborationModal';
+import {
+  ensureLanSessionToken,
+  lanAuthHeaders,
+  sendLanHeartbeat,
+  type LanPeerInfo,
+} from '../../lib/lan-session';
 import {
   Archive,
   ArchiveRestore,
@@ -71,7 +78,6 @@ import {
   CircleCheck,
   BarChart3,
   Bell,
-  HardDrive,
   Keyboard,
   Palette,
   Pin,
@@ -83,6 +89,7 @@ import {
   FlaskConical,
   ChevronLeft,
   ChevronRight,
+  Users,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -512,6 +519,8 @@ export default function BoardPage() {
   const [isModulesOpen, setIsModulesOpen] = useState(false);
   const [newModuleName, setNewModuleName] = useState('');
   const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
+  const [isLanCollabOpen, setIsLanCollabOpen] = useState(false);
+  const [lanPeers, setLanPeers] = useState<LanPeerInfo[]>([]);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
   const [cloudinaryEnabled, setCloudinaryEnabled] = useState(false);
@@ -701,15 +710,25 @@ export default function BoardPage() {
         setIsLocalMode(true);
         projectKeyRef.current = requestedProject;
         setUserName(lang === 'id' ? 'Anda' : 'You');
-        // Try local server workspace first (supports WiFi LAN file sharing when running locally)
+        // Try local server workspace first (supports WiFi LAN collaboration & role enforcement)
         let loadedFromLan = false;
         try {
+          const lanSession = await ensureLanSessionToken();
+          if (lanSession.me) {
+            setUserName(lanSession.me.displayName || (lang === 'id' ? 'Anda' : 'You'));
+            setUserRole(lanSession.me.role);
+          }
           const lanRes = await fetch(`/api/local/workspace?project=${encodeURIComponent(requestedProject)}`, {
+            headers: lanAuthHeaders(),
             cache: 'no-store',
           });
           if (lanRes.ok) {
             const body = await lanRes.json();
-            const lanAllRes = await fetch('/api/local/workspace', { cache: 'no-store' }).catch(() => null);
+            if (Array.isArray(body.peers)) setLanPeers(body.peers);
+            const lanAllRes = await fetch('/api/local/workspace', {
+              headers: lanAuthHeaders(),
+              cache: 'no-store',
+            }).catch(() => null);
             const allJson = lanAllRes && lanAllRes.ok ? await lanAllRes.json() : null;
             const lanList: LocalProjectRecord[] = Array.isArray(allJson?.projects) ? allJson.projects : [];
             if (lanList.length > 0) {
@@ -721,6 +740,7 @@ export default function BoardPage() {
               setProjectKey(target.project_key);
               window.localStorage.setItem('flowboard.activeProject', target.project_key);
               applyLoadedProject(target);
+              if (body.me?.role) setUserRole(body.me.role);
               upsertBrowserLocalProject(target);
               loadedFromLan = true;
             }
@@ -895,10 +915,13 @@ export default function BoardPage() {
     if (isLocalMode || !neon) {
       try {
         const lanRes = await fetch(`/api/local/workspace?project=${encodeURIComponent(projectKey)}`, {
+          headers: lanAuthHeaders(),
           cache: 'no-store',
         });
         if (!lanRes.ok) return;
         const body = await lanRes.json();
+        if (Array.isArray(body.peers)) setLanPeers(body.peers);
+        if (body.me?.role) setUserRole(body.me.role);
         const data = body.project;
         if (!data || Number(data.revision) <= revisionRef.current || pendingSavesRef.current > 0) return;
         const nextBoard = {
@@ -1026,10 +1049,18 @@ export default function BoardPage() {
   const activeTeammates = livePeers.filter((peer) => peer.userId !== currentUserId);
 
   useEffect(() => {
-    if (!liveReady || !projectKey) return;
+    if (!projectKey) return;
+    if (isLocalMode) {
+      const lanTimer = window.setInterval(() => {
+        void sendLanHeartbeat();
+        void refreshBoardFromServer();
+      }, 4000);
+      return () => window.clearInterval(lanTimer);
+    }
+    if (!liveReady) return;
     const fallback = window.setInterval(() => void refreshBoardFromServer(), 30_000);
     return () => window.clearInterval(fallback);
-  }, [liveReady, projectKey, refreshBoardFromServer]);
+  }, [isLocalMode, liveReady, projectKey, refreshBoardFromServer]);
 
   // Search, Filter & Role Lens State
   const [searchQuery, setSearchQuery] = useState('');
@@ -1248,15 +1279,28 @@ export default function BoardPage() {
         try {
           const res = await fetch(`/api/local/workspace?project=${encodeURIComponent(projectKeyRef.current)}`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...lanAuthHeaders() },
             body: JSON.stringify({ data: nextSnapshot, expectedRevision }),
           });
           if (res.ok) {
             const body = await res.json();
             revisionRef.current = Number(body.revision || nextRev);
-          } else if (res.status === 409) {
+          } else if (res.status === 403 || res.status === 409) {
             const body = await res.json().catch(() => ({}));
-            addToast('warning', 'Konflik WiFi LAN', body.error || 'Perangkat lain memperbarui board.');
+            boardRef.current = previousSnapshot;
+            revisionRef.current = expectedRevision;
+            setColumns(previousSnapshot.columns);
+            setCards(previousSnapshot.cards);
+            setHistory(previousSnapshot.history);
+            setComments(previousSnapshot.comments);
+            setProjectLabels(previousSnapshot.labels);
+            setProjectModules(previousSnapshot.modules);
+            setProjectTheme(previousSnapshot.theme);
+            addToast(
+              'warning',
+              res.status === 403 ? 'Akses Role WiFi' : 'Konflik WiFi LAN',
+              body.error || 'Perubahan tidak diizinkan atau perangkat lain memperbarui board.'
+            );
           }
         } catch {
           // Offline in browser-only local mode — already saved to localStorage
@@ -3047,57 +3091,11 @@ export default function BoardPage() {
           setProjectSwitchNonce((n) => n + 1);
         }}
         rightExtra={
-          <div className="flex items-center gap-1.5">
-            {isLocalMode && (
-              <button
-                type="button"
-                onClick={() => setIsDownloadLocalOpen(true)}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-                title={t.localBadge}
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-                <span>{t.localBadge}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsModulesOpen(true)}
-              title={t.modulesTitle}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Boxes className="h-4 w-4 text-indigo-500" />
-              <span className="hidden xl:inline">{t.modulesBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsArchiveOpen(true)}
-              title={t.archiveTitle}
-              className="relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Archive className="h-4 w-4" />
-              <span className="hidden xl:inline">{t.archiveBtn}</span>
-              {archivedCards.length > 0 && (
-                <span className="rounded bg-slate-200 px-1 font-mono text-[10px] font-semibold text-slate-700 tabular-nums dark:bg-slate-700 dark:text-slate-200">
-                  {archivedCards.length}
-                </span>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDownloadLocalOpen(true)}
-              title={lang === 'id' ? 'Instal Desktop & Server WiFi LAN' : 'Install Desktop & WiFi LAN'}
-              className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-            >
-              <HardDrive className="h-4 w-4" />
-            </button>
-
+          <div className="flex items-center gap-1">
             {liveConnected && activeTeammates.length > 0 && (
               <span
                 title={activeTeammates.map((p) => p.userName).join(', ')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-400"
+                className="hidden 2xl:inline-flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-400"
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-500" />
                 {activeTeammates.length} {t.liveOnlineLabel}
@@ -3164,16 +3162,6 @@ export default function BoardPage() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsShortcutsModalOpen(true)}
-              title={t.shortcutsTitle}
-              aria-label={t.shortcutsTitle}
-              className="hidden sm:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-            >
-              <Keyboard className="h-4 w-4" />
-            </button>
-
             {userRole !== 'viewer' && (
               <button
                 type="button"
@@ -3183,20 +3171,6 @@ export default function BoardPage() {
                 className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
               >
                 <Settings className="h-4 w-4" />
-              </button>
-            )}
-
-            {userRole !== 'viewer' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTargetColumnForNewCard(columns[0]?.id || 'backlog');
-                  setIsNewCardModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.addCardBtn}</span>
               </button>
             )}
           </div>
@@ -3530,9 +3504,77 @@ export default function BoardPage() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               <Clock className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">{t.navHistory}</span>
+              <span className="hidden lg:inline">{t.navHistory}</span>
               <span className="font-mono text-[11px] tabular-nums text-slate-400">{history.length}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsModulesOpen(true)}
+              title={t.modulesTitle}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Boxes className="h-3.5 w-3.5 text-indigo-500" />
+              <span className="hidden md:inline">{t.modulesBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsArchiveOpen(true)}
+              title={t.archiveTitle}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">{t.archiveBtn}</span>
+              {archivedCards.length > 0 && (
+                <span className="rounded bg-slate-200 px-1 font-mono text-[10px] font-semibold text-slate-700 tabular-nums dark:bg-slate-700 dark:text-slate-200">
+                  {archivedCards.length}
+                </span>
+              )}
+            </button>
+
+            {isLocalMode && (
+              <button
+                type="button"
+                onClick={() => setIsLanCollabOpen(true)}
+                title={lang === 'id' ? 'Kolaborasi WiFi LAN & Role Anggota' : 'WiFi LAN Collab & Roles'}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">
+                  {lang === 'id' ? 'Tim WiFi' : 'WiFi Team'} ({userRole})
+                </span>
+                {lanPeers.filter((p) => p.online).length > 1 && (
+                  <span className="rounded bg-emerald-600 px-1 font-mono text-[10px] text-white tabular-nums">
+                    {lanPeers.filter((p) => p.online).length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsShortcutsModalOpen(true)}
+              title={t.shortcutsTitle}
+              aria-label={t.shortcutsTitle}
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
+
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTargetColumnForNewCard(columns[0]?.id || 'backlog');
+                  setIsNewCardModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{t.addCardBtn}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -4581,6 +4623,16 @@ export default function BoardPage() {
         isOpen={isDownloadLocalOpen}
         onClose={() => setIsDownloadLocalOpen(false)}
         lang={lang}
+      />
+
+      <LanCollaborationModal
+        isOpen={isLanCollabOpen}
+        onClose={() => setIsLanCollabOpen(false)}
+        lang={lang}
+        onRoleUpdated={(me) => {
+          setUserName(me.displayName);
+          setUserRole(me.role);
+        }}
       />
 
       {isShortcutsModalOpen && (

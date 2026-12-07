@@ -306,22 +306,22 @@ export function WorkspaceTopBar({
       }
       className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden"
     >
-      <div className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${fullWidth ? 'max-w-full' : 'max-w-[1440px]'}`}>
+      <div className={`mx-auto flex h-14 items-center justify-between gap-3 px-4 sm:px-6 ${fullWidth ? 'max-w-full' : 'max-w-[1440px]'}`}>
         {/* Left: Brand, Workspace Crumb & Project Switcher */}
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <Link
             href="/dashboard"
             className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-slate-900 transition-colors hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
           >
             <FlowBoardIcon size={26} />
-            <span className="hidden font-display text-base font-semibold tracking-tight sm:inline">
+            <span className={`font-display text-base font-semibold tracking-tight ${project ? 'hidden 2xl:inline' : 'inline'}`}>
               flowboard
             </span>
           </Link>
-          <span className="hidden text-slate-300 dark:text-slate-700 xl:inline">/</span>
+          <span className="hidden text-slate-300 dark:text-slate-700 2xl:inline">/</span>
           <Link
             href="/dashboard"
-            className="hidden whitespace-nowrap text-xs font-medium text-slate-500 hover:text-slate-900 xl:inline dark:text-slate-400 dark:hover:text-slate-200"
+            className="hidden whitespace-nowrap text-xs font-medium text-slate-500 hover:text-slate-900 2xl:inline dark:text-slate-400 dark:hover:text-slate-200"
           >
             {t.allProjects}
           </Link>
@@ -331,7 +331,7 @@ export function WorkspaceTopBar({
               {projectTheme?.icon && (
                 <span
                   aria-hidden="true"
-                  className="hidden sm:inline-flex h-6 w-6 items-center justify-center rounded-md text-xs"
+                  className="hidden sm:inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs"
                   style={{
                     backgroundColor: projectTheme.accentColor ? `${projectTheme.accentColor}1A` : undefined,
                   }}
@@ -354,7 +354,7 @@ export function WorkspaceTopBar({
                     const sep = base.includes('?') ? '&' : '?';
                     router.push(`${base}${sep}project=${encodeURIComponent(nextKey)}`);
                   }}
-                  className="max-w-[155px] truncate rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1 font-mono text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="max-w-[125px] xl:max-w-[145px] truncate rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-1 font-mono text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   {projects.map((p) => (
                     <option key={p.project_key} value={p.project_key}>
@@ -363,7 +363,7 @@ export function WorkspaceTopBar({
                   ))}
                 </select>
               ) : (
-                <span className="hidden max-w-[150px] truncate font-mono text-xs font-semibold text-slate-700 md:inline dark:text-slate-300">
+                <span className="hidden max-w-[130px] xl:max-w-[145px] truncate font-mono text-xs font-semibold text-slate-700 md:inline dark:text-slate-300">
                   {projectName || project}
                 </span>
               )}
@@ -376,7 +376,7 @@ export function WorkspaceTopBar({
           <nav
             ref={navRef}
             aria-label="Project modules"
-            className="hidden items-center gap-0.5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 lg:flex dark:border-slate-800 dark:bg-slate-900/80"
+            className="hidden shrink-0 items-center gap-0.5 rounded-xl border border-slate-200 bg-[#F8F9FB] p-1 xl:flex dark:border-slate-800 dark:bg-slate-900/80"
           >
             {navItems.map(({ key, label, href, Icon, submenu }) => {
               const isActive =
@@ -389,8 +389,8 @@ export function WorkspaceTopBar({
                     href={href}
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => setOpenMenu(null)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                      submenu ? 'pr-1.5' : ''
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      submenu ? 'pr-1' : ''
                     } ${
                       isActive
                         ? 'bg-white text-indigo-700 shadow-2xs dark:bg-slate-800 dark:text-indigo-300'
@@ -480,7 +480,7 @@ export function WorkspaceTopBar({
 
       {/* Mobile horizontal switcher strip */}
       {project && (
-        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-1.5 dark:border-slate-800/80 lg:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-1.5 dark:border-slate-800/80 xl:hidden">
           {[
             ...navItems.map(({ key, label, href, Icon }) => ({ key, label, href, Icon })),
             { key: 'schema' as const, label: lang === 'id' ? 'Skema DB' : 'DB Schema', href: `/project-content${qs}&tab=schema`, Icon: Database },

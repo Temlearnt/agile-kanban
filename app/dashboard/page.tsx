@@ -24,7 +24,6 @@ import {
   FileUp,
   FolderKanban,
   GitMerge,
-  HardDrive,
   Kanban,
   KeyRound,
   Layers,
@@ -53,6 +52,7 @@ import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { DownloadLocalModal } from '../../components/DownloadLocalModal';
 import { ConnectionModeControl } from '../../components/ConnectionModeControl';
 import { useLanguage } from '../../lib/i18n';
+import { ensureLanSessionToken, lanAuthHeaders } from '../../lib/lan-session';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import {
   cacheCloudProjects,
@@ -653,10 +653,20 @@ export default function DashboardPage() {
 
     if (localActive) {
       setIsLocalMode(true);
-      setEmail(lang === 'id' ? 'lokal@perangkat' : 'local@device');
       let list: Project[] = [];
       try {
-        const res = await fetch('/api/local/workspace', { cache: 'no-store' });
+        const lanSession = await ensureLanSessionToken();
+        setEmail(
+          lanSession.me?.displayName
+            ? `${lanSession.me.displayName} (${lanSession.me.role})`
+            : lang === 'id'
+              ? 'lokal@perangkat'
+              : 'local@device'
+        );
+        const res = await fetch('/api/local/workspace', {
+          headers: lanAuthHeaders(),
+          cache: 'no-store',
+        });
         if (res.ok) {
           const body = await res.json();
           if (Array.isArray(body.projects) && body.projects.length > 0) {
@@ -664,7 +674,7 @@ export default function DashboardPage() {
           }
         }
       } catch {
-        // Fallback to browser localStorage
+        setEmail(lang === 'id' ? 'lokal@perangkat' : 'local@device');
       }
       if (list.length === 0) {
         list = getBrowserLocalProjects() as unknown as Project[];
@@ -957,15 +967,21 @@ export default function DashboardPage() {
         try {
           const res = await fetch('/api/local/workspace', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...lanAuthHeaders() },
             body: JSON.stringify({ name: name.trim(), template: projectTemplate }),
           });
+          if (res.status === 403) {
+            const errBody = await res.json().catch(() => ({}));
+            throw new Error(errBody.error || t.errCreateProject);
+          }
           if (res.ok) {
             const body = await res.json();
             created = body.project as LocalProjectRecord;
           }
-        } catch {
-          // fallback to browser storage
+        } catch (err) {
+          if (err instanceof Error && err.message && err.message !== 'Failed to fetch') {
+            throw err;
+          }
         }
         if (!created) {
           created = createBrowserLocalProject(name.trim());
@@ -1010,13 +1026,19 @@ export default function DashboardPage() {
       if (isLocalMode || !neon) {
         const cleanName = editingProjectName.trim();
         try {
-          await fetch('/api/local/workspace', {
+          const res = await fetch('/api/local/workspace', {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...lanAuthHeaders() },
             body: JSON.stringify({ projectKey, name: cleanName }),
           });
-        } catch {
-          // ignore
+          if (res.status === 403) {
+            const errBody = await res.json().catch(() => ({}));
+            throw new Error(errBody.error || t.errUpdateName);
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message && err.message !== 'Failed to fetch') {
+            throw err;
+          }
         }
         setProjects((items) =>
           items.map((item) => {
@@ -1068,13 +1090,19 @@ export default function DashboardPage() {
     try {
       if (isLocalMode || !neon) {
         try {
-          await fetch('/api/local/workspace', {
+          const res = await fetch('/api/local/workspace', {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...lanAuthHeaders() },
             body: JSON.stringify({ projectKey: target.project_key }),
           });
-        } catch {
-          // ignore
+          if (res.status === 403) {
+            const errBody = await res.json().catch(() => ({}));
+            throw new Error(errBody.error || t.errDeleteProject);
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message && err.message !== 'Failed to fetch') {
+            throw err;
+          }
         }
         deleteBrowserLocalProject(target.project_key);
         setProjects((items) => items.filter((item) => item.project_key !== target.project_key));
@@ -1598,14 +1626,6 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2.5">
             <ConnectionModeControl lang={lang} compact />
             <PWAInstallButton lang={lang} compact />
-            <button
-              type="button"
-              onClick={() => setIsDownloadLocalOpen(true)}
-              className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <HardDrive className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>{t.installDesktopBtn}</span>
-            </button>
             <button
               type="button"
               onClick={() => setActiveSection('inbox')}

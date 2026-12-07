@@ -5,12 +5,13 @@ import Link from 'next/link';
 import {
   AnimatePresence,
   motion,
+  MotionConfig,
   useMotionValue,
-  useReducedMotion,
   useScroll,
   useSpring,
   useTransform,
 } from 'motion/react';
+import { useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -742,7 +743,7 @@ function StackedDeskCard({
   children: React.ReactNode;
   index: number;
 }) {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useHydratedReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -778,7 +779,7 @@ function CascadingFlipStep({
   children: React.ReactNode;
   index: number;
 }) {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useHydratedReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const startThreshold = Math.min(0.98, 0.96 - index * 0.03);
   const endThreshold = Math.max(0.32, 0.46 - index * 0.05);
@@ -812,7 +813,7 @@ function CascadingFlipStep({
 export function LandingPageClient() {
   const { lang, setLang } = useLanguage();
   const t = CONTENT[lang];
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useHydratedReducedMotion();
   const heroStageRef = useRef<HTMLDivElement>(null);
   const roleSectionRef = useRef<HTMLDivElement>(null);
   const archSectionRef = useRef<HTMLDivElement>(null);
@@ -905,6 +906,7 @@ export function LandingPageClient() {
   const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111827]/95">
@@ -1669,5 +1671,6 @@ export function LandingPageClient() {
         lang={lang}
       />
     </div>
+    </MotionConfig>
   );
 }

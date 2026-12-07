@@ -60,7 +60,7 @@ export function PWAInstallButton({
           title={label}
         >
           <Laptop className="h-3.5 w-3.5 shrink-0" />
-          <span className={compact ? 'hidden xl:inline' : ''}>
+          <span className={compact ? 'hidden 2xl:inline' : ''}>
             {lang === 'id' ? 'Lokal & WiFi' : 'Local & WiFi'}
           </span>
         </button>

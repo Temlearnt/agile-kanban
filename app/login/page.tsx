@@ -3,7 +3,8 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { useHydratedReducedMotion } from '../../hooks/useHydratedReducedMotion';
 import {
   AlertCircle,
   ArrowLeft,
@@ -137,7 +138,7 @@ const COPY = {
 export default function LoginPage() {
   const router = useRouter();
   const { lang, setLang } = useLanguage();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useHydratedReducedMotion();
   const t = COPY[lang];
 
   const [email, setEmail] = useState('');

@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
 import { useLanguage } from '../lib/i18n';
 import { FlowBoardIcon } from './Logo';
 
@@ -21,7 +22,7 @@ export function LoadingScreen({
   message,
 }: LoadingScreenProps) {
   const { lang } = useLanguage();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useHydratedReducedMotion();
   const [activeCol, setActiveCol] = useState(0);
 
   useEffect(() => {
