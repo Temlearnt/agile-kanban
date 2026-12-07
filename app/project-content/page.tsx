@@ -267,6 +267,7 @@ const COPY = {
     gitReposDesc:
       'Kaitkan GitHub, GitLab, atau Bitbucket agar commit, branch, PR, dan rilis tampil di linimasa item.',
     gitWebhookTitle: 'Endpoint Webhook',
+    gitWebhookDesc: 'Atur secret minimal 16 karakter yang sama pada webhook provider dan repositori di bawah.',
     copyBtn: 'Salin',
     copiedBtn: 'Tersalin',
     gitProvider: 'Provider',
@@ -274,6 +275,11 @@ const COPY = {
     gitRepoPlaceholder: 'organisasi/repositori',
     gitConnect: 'Hubungkan',
     gitAutoLabel: 'Otomasi event aktif',
+    gitWebhookSecret: 'Secret webhook',
+    gitWebhookSecretPlaceholder: 'Secret baru untuk repositori ini',
+    gitWebhookSecretReady: 'Secret sudah diatur',
+    gitWebhookSecretMissing: 'Secret belum diatur',
+    gitSaveWebhookSecret: 'Simpan secret',
     gitDisconnect: 'Putuskan',
     gitConfirmDisconnect: 'Konfirmasi putus?',
     gitCancel: 'Batal',
@@ -287,10 +293,13 @@ const COPY = {
     gitEmptyEvents:
       'Belum ada event Git yang cocok. Pastikan webhook mengarah ke endpoint dan pesan commit menyertakan key item.',
     errGitLoad: 'Gagal memuat integrasi Git.',
-    errGitMigration: 'Fitur Git memerlukan migration 006. Jalankan migration terlebih dahulu.',
+    errGitMigration: 'Webhook per repositori memerlukan migration 016. Jalankan migration terlebih dahulu.',
     errGitConnect: 'Repositori gagal dihubungkan.',
     noticeGitConnect: 'Repositori berhasil dihubungkan.',
     errGitToggle: 'Pengaturan repositori gagal diubah.',
+    errGitSecret: 'Secret webhook gagal disimpan.',
+    errGitSecretLength: 'Secret webhook harus berisi 16 sampai 255 karakter.',
+    noticeGitSecret: 'Secret webhook repositori berhasil disimpan.',
     errGitDisconnect: 'Repositori gagal diputuskan.',
     btnHistoryDiff: 'Riwayat & Diff',
     btnDocComments: 'Review',
@@ -360,6 +369,7 @@ const COPY = {
     gitReposDesc:
       'Link GitHub, GitLab, or Bitbucket so commits, branches, PRs, and releases appear on item timelines.',
     gitWebhookTitle: 'Webhook Endpoint',
+    gitWebhookDesc: 'Set the same secret (at least 16 characters) in the provider webhook and repository below.',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',
     gitProvider: 'Provider',
@@ -367,6 +377,11 @@ const COPY = {
     gitRepoPlaceholder: 'org/repository',
     gitConnect: 'Connect',
     gitAutoLabel: 'Event automation active',
+    gitWebhookSecret: 'Webhook secret',
+    gitWebhookSecretPlaceholder: 'New secret for this repository',
+    gitWebhookSecretReady: 'Secret is configured',
+    gitWebhookSecretMissing: 'Secret is not configured',
+    gitSaveWebhookSecret: 'Save secret',
     gitDisconnect: 'Disconnect',
     gitConfirmDisconnect: 'Confirm disconnect?',
     gitCancel: 'Cancel',
@@ -380,10 +395,13 @@ const COPY = {
     gitEmptyEvents:
       'No matching Git events yet. Point your webhook to the endpoint and include item keys in commits.',
     errGitLoad: 'Failed to load Git integration.',
-    errGitMigration: 'Git features require migration 006.',
+    errGitMigration: 'Per-repository webhooks require migration 016.',
     errGitConnect: 'Failed to connect repository.',
     noticeGitConnect: 'Repository connected successfully.',
     errGitToggle: 'Failed to update repository setting.',
+    errGitSecret: 'Failed to save webhook secret.',
+    errGitSecretLength: 'Webhook secret must contain 16 to 255 characters.',
+    noticeGitSecret: 'Repository webhook secret saved successfully.',
     errGitDisconnect: 'Failed to disconnect repository.',
     btnHistoryDiff: 'History & Diff',
     btnDocComments: 'Review',
@@ -1867,6 +1885,7 @@ type GitRepoRow = {
   full_name: string;
   default_branch: string;
   automation_enabled: boolean;
+  webhook_secret_configured: boolean;
   connected_at: string;
 };
 
@@ -1906,6 +1925,7 @@ function GitTimeline({
   const [notice, setNotice] = useState('');
   const [provider, setProvider] = useState<'github' | 'gitlab' | 'bitbucket'>('github');
   const [fullName, setFullName] = useState('');
+  const [webhookSecretDrafts, setWebhookSecretDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
 
@@ -2002,6 +2022,40 @@ function GitTimeline({
     }
   };
 
+  const saveWebhookSecret = async (repo: GitRepoRow) => {
+    const webhookSecret = (webhookSecretDrafts[repo.id] || '').trim();
+    if (webhookSecret.length < 16 || webhookSecret.length > 255) {
+      setError(t.errGitSecretLength);
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/git', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${await token()}`,
+        },
+        body: JSON.stringify({ project, id: repo.id, webhookSecret }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || t.errGitSecret);
+      setRepos((current) =>
+        current.map((entry) =>
+          entry.id === repo.id ? { ...entry, webhook_secret_configured: true } : entry
+        )
+      );
+      setWebhookSecretDrafts((current) => ({ ...current, [repo.id]: '' }));
+      setNotice(t.noticeGitSecret);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.errGitSecret);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const disconnect = async (repo: GitRepoRow) => {
     setSaving(true);
     setError('');
@@ -2051,6 +2105,9 @@ function GitTimeline({
           </div>
           <p className="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
             /api/git/webhook
+          </p>
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {t.gitWebhookDesc}
           </p>
         </div>
 
@@ -2114,6 +2171,50 @@ function GitTimeline({
                 />
                 <span>{t.gitAutoLabel}</span>
               </label>
+              <div className="mt-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <label
+                    htmlFor={`git-webhook-secret-${repo.id}`}
+                    className="font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    {t.gitWebhookSecret}
+                  </label>
+                  <span
+                    className={
+                      repo.webhook_secret_configured
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }
+                  >
+                    {repo.webhook_secret_configured
+                      ? t.gitWebhookSecretReady
+                      : t.gitWebhookSecretMissing}
+                  </span>
+                </div>
+                <input
+                  id={`git-webhook-secret-${repo.id}`}
+                  type="password"
+                  autoComplete="new-password"
+                  maxLength={255}
+                  value={webhookSecretDrafts[repo.id] || ''}
+                  onChange={(event) =>
+                    setWebhookSecretDrafts((current) => ({
+                      ...current,
+                      [repo.id]: event.target.value,
+                    }))
+                  }
+                  placeholder={t.gitWebhookSecretPlaceholder}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  disabled={saving || !(webhookSecretDrafts[repo.id] || '').trim()}
+                  onClick={() => void saveWebhookSecret(repo)}
+                  className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 disabled:opacity-50 dark:border-slate-700 dark:text-indigo-400 dark:hover:bg-slate-800"
+                >
+                  {t.gitSaveWebhookSecret}
+                </button>
+              </div>
 
               {confirmDisconnectId === repo.id ? (
                 <div className="mt-3 flex items-center gap-2">

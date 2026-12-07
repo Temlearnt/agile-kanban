@@ -35,6 +35,8 @@ FLOWBOARD_EMAIL_FROM=FlowBoard <undangan@domain-terverifikasi.example>
 
 Untuk instalasi baru, jalankan migration `001` sampai `009` secara berurutan pada database pengembangan atau branch Neon non-produksi. Migration `006` menjadi fondasi tabel dan permission baru; `007`, `008`, dan `009` bergantung pada tabel tersebut dan harus dijalankan setelahnya. Migration bersifat aditif dan tidak menghapus data lama. Sebelum rollout data yang sudah ada, ikuti [rencana rollout Fase 1](docs/PHASE1_REVIEW.md) dan verifikasi pada salinan database. Jangan jalankan migrasi langsung ke database produksi tanpa backup dan prosedur rollout.
 
+Untuk webhook Git per repositori (termasuk Bitbucket), terapkan juga `migrations/016_per_repository_git_webhook_secrets.sql` setelah migration 006 dan 007. Secret kemudian diatur pada masing-masing repositori di halaman Konten Proyek dan harus sama dengan secret di pengaturan webhook provider.
+
 Setelah migration yang diperlukan diterapkan, jalankan:
 
 ```sh

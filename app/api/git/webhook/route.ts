@@ -1,23 +1,11 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { databaseUnavailable, sql } from '../../../../lib/db';
 import { extractItemKeys, pullRequestStatus } from '../../../../lib/git-utils.mjs';
+import { verifyGitWebhookAuth } from '../../../../lib/git-webhook-auth.mjs';
 import { runProjectAutomations } from '../../../../lib/automations';
 
 function json(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-}
-
-function verifyHmacSha256(secret: string, body: string, header: string | null) {
-  if (!header?.startsWith('sha256=')) return false;
-  const expected = createHmac('sha256', secret).update(body).digest('hex');
-  const received = header.slice(7);
-  if (expected.length !== received.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(received));
-}
-
-function safeTokenMatch(secret: string, received: string | null) {
-  if (!received || secret.length !== received.length) return false;
-  return timingSafeEqual(Buffer.from(secret), Buffer.from(received));
 }
 
 async function linkedItem(projectKey: string, itemKey: string) {
@@ -57,32 +45,73 @@ export async function POST(request: Request) {
 
   if (isGitLab) {
     provider = 'gitlab';
-    const glSecret = process.env.GITLAB_WEBHOOK_TOKEN;
-    if (!glSecret) return json({ error: 'GITLAB_WEBHOOK_TOKEN belum dikonfigurasi.' }, 503);
-    if (!safeTokenMatch(glSecret, request.headers.get('x-gitlab-token'))) {
-      return json({ error: 'Token webhook GitLab tidak valid.' }, 401);
-    }
     event = request.headers.get('x-gitlab-event') || '';
     delivery = request.headers.get('x-gitlab-event-uuid') || randomUUID();
   } else if (isBitbucket) {
     provider = 'bitbucket';
-    const bbSecret = process.env.BITBUCKET_WEBHOOK_SECRET;
-    if (!bbSecret) return json({ error: 'BITBUCKET_WEBHOOK_SECRET belum dikonfigurasi.' }, 503);
-    if (!verifyHmacSha256(bbSecret, raw, request.headers.get('x-hub-signature'))) {
-      return json({ error: 'Signature webhook Bitbucket tidak valid.' }, 401);
-    }
     event = request.headers.get('x-event-key') || '';
     delivery = request.headers.get('x-request-uuid') || randomUUID();
   } else {
-    const ghSecret = process.env.GITHUB_WEBHOOK_SECRET;
-    if (!ghSecret) return json({ error: 'GITHUB_WEBHOOK_SECRET belum dikonfigurasi.' }, 503);
-    if (!verifyHmacSha256(ghSecret, raw, request.headers.get('x-hub-signature-256'))) {
-      return json({ error: 'Signature webhook GitHub tidak valid.' }, 401);
-    }
     event = request.headers.get('x-github-event') || '';
     delivery = request.headers.get('x-github-delivery') || '';
     if (!delivery) return json({ error: 'Delivery ID tidak ada.' }, 400);
   }
+
+  let payload: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return json({ error: 'Payload harus berupa objek JSON.' }, 400);
+    }
+    payload = parsed as Record<string, unknown>;
+  } catch {
+    return json({ error: 'Payload bukan JSON.' }, 400);
+  }
+
+  const repository = payload.repository as { full_name?: string; path_with_namespace?: string } | undefined;
+  const projectObj = payload.project as { path_with_namespace?: string } | undefined;
+  const fullName = repository?.full_name || repository?.path_with_namespace || projectObj?.path_with_namespace || '';
+  if (!fullName) return json({ ok: true, ignored: 'repository' });
+
+  let repos: Array<Record<string, unknown>> = [];
+  try {
+    repos = await sql`
+      SELECT id, project_key, automation_enabled, webhook_secret
+      FROM flowboard_git_repos
+      WHERE provider = ${provider} AND LOWER(full_name) = LOWER(${fullName})
+    `;
+  } catch (error) {
+    const code = String((error as { code?: string })?.code || '');
+    if (code === '42P01' || code === '42703') {
+      return json({ error: 'Secret webhook per repositori memerlukan migration 016.' }, 503);
+    }
+    throw error;
+  }
+  if (!repos.length) return json({ ok: true, ignored: 'repo-not-linked' });
+
+  const signature =
+    provider === 'github'
+      ? request.headers.get('x-hub-signature-256')
+      : provider === 'bitbucket'
+        ? request.headers.get('x-hub-signature')
+        : null;
+  const token = provider === 'gitlab' ? request.headers.get('x-gitlab-token') : null;
+  const configuredRepos = repos.filter(
+    (candidate) => typeof candidate.webhook_secret === 'string' && candidate.webhook_secret
+  );
+  if (!configuredRepos.length) {
+    return json({ error: 'Secret webhook untuk repositori ini belum dikonfigurasi.' }, 503);
+  }
+  const matchedRepos = configuredRepos.filter((candidate) =>
+    verifyGitWebhookAuth(provider, String(candidate.webhook_secret), raw, signature, token)
+  );
+  if (!matchedRepos.length) {
+    return json({ error: 'Secret atau signature webhook tidak valid.' }, 401);
+  }
+  if (matchedRepos.length > 1) {
+    return json({ error: 'Secret harus unik untuk setiap tautan repositori FlowBoard.' }, 409);
+  }
+  const repo = matchedRepos[0];
 
   try {
     const inserted = await sql`INSERT INTO flowboard_github_deliveries (delivery_id, event) VALUES (${`${provider}:${delivery}`}, ${event}) ON CONFLICT DO NOTHING RETURNING delivery_id`;
@@ -91,21 +120,6 @@ export async function POST(request: Request) {
     if ((error as { code?: string })?.code === '42P01') return json({ error: 'Migration 007 diperlukan.' }, 503);
     throw error;
   }
-
-  let payload: Record<string, unknown>;
-  try { payload = JSON.parse(raw); } catch { return json({ error: 'Payload bukan JSON.' }, 400); }
-
-  const repository = payload.repository as { full_name?: string; path_with_namespace?: string } | undefined;
-  const projectObj = payload.project as { path_with_namespace?: string } | undefined;
-  const fullName = repository?.full_name || repository?.path_with_namespace || projectObj?.path_with_namespace || '';
-  if (!fullName) return json({ ok: true, ignored: 'repository' });
-
-  const [repo] = await sql`
-    SELECT id, project_key, automation_enabled FROM flowboard_git_repos
-    WHERE LOWER(full_name) = LOWER(${fullName})
-    LIMIT 1
-  `;
-  if (!repo) return json({ ok: true, ignored: 'repo-not-linked' });
 
   let linked = 0;
   const matchedItemIds = new Set<string>();

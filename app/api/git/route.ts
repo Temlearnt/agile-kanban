@@ -21,7 +21,14 @@ export async function GET(request: Request) {
     const canRead = await can(authenticated.auth, projectKey, 'item.view_internal')
       || await can(authenticated.auth, projectKey, 'item.view_shared');
     if (!canRead) return json({ error: 'Anda tidak memiliki akses ke proyek ini.' }, 404);
-    const repos = await sql`SELECT id, provider, external_repo_id, full_name, default_branch, automation_enabled, connected_by, connected_at FROM flowboard_git_repos WHERE project_key = ${projectKey} ORDER BY connected_at DESC`;
+    const repos = await sql`
+      SELECT id, provider, external_repo_id, full_name, default_branch, automation_enabled,
+        (webhook_secret IS NOT NULL AND webhook_secret <> '') AS webhook_secret_configured,
+        connected_by, connected_at
+      FROM flowboard_git_repos
+      WHERE project_key = ${projectKey}
+      ORDER BY connected_at DESC
+    `;
     const events = await sql`
       SELECT event.id, event.repo_id, event.item_id, event.event_type, event.external_id,
         event.branch_name, event.title, event.url, event.status, event.metadata, event.occurred_at,
@@ -47,7 +54,10 @@ export async function POST(request: Request) {
   let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return json({ error: 'Body harus berupa JSON.' }, 400); }
   const projectKey = validProjectKey(body.project);
-  const provider = body.provider === 'gitlab' ? 'gitlab' : body.provider === 'github' ? 'github' : null;
+  const provider =
+    body.provider === 'github' || body.provider === 'gitlab' || body.provider === 'bitbucket'
+      ? body.provider
+      : null;
   const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
   const defaultBranch = typeof body.defaultBranch === 'string' && body.defaultBranch.trim() ? body.defaultBranch.trim().slice(0, 120) : 'main';
   if (!projectKey || !provider || !repoPattern.test(fullName)) return json({ error: 'Project, provider, atau nama repositori tidak valid.' }, 400);
@@ -63,6 +73,9 @@ export async function POST(request: Request) {
     await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, target_id, metadata) VALUES (${authenticated.auth.userId}, ${projectKey}, 'git.repo_connected', 'git_repo', ${repo.id}, ${JSON.stringify({ provider, fullName })}::jsonb)`;
     return json({ repo }, 201);
   } catch (error) {
+    if ((error as { code?: string })?.code === '23514' && provider === 'bitbucket') {
+      return json({ error: 'Dukungan Bitbucket memerlukan migration 016.' }, 503);
+    }
     if (migrationMissing(error)) return json({ error: 'Integrasi Git memerlukan migration 006.' }, 503);
     throw error;
   }
@@ -78,6 +91,25 @@ export async function PATCH(request: Request) {
   const id = typeof body.id === 'string' ? body.id : '';
   if (!projectKey || !id) return json({ error: 'Project atau repositori tidak valid.' }, 400);
   if (!await can(authenticated.auth, projectKey, 'integration.manage')) return json({ error: 'Anda tidak berhak mengelola integrasi Git.' }, 403);
+  if (typeof body.webhookSecret === 'string') {
+    const webhookSecret = body.webhookSecret.trim();
+    if (webhookSecret.length < 16 || webhookSecret.length > 255) {
+      return json({ error: 'Secret webhook harus berisi 16 sampai 255 karakter.' }, 400);
+    }
+    try {
+      const [repo] = await sql`
+        UPDATE flowboard_git_repos
+        SET webhook_secret = ${webhookSecret}
+        WHERE id = ${id} AND project_key = ${projectKey}
+        RETURNING id
+      `;
+      if (!repo) return json({ error: 'Repositori tidak ditemukan.' }, 404);
+      return json({ repo: { id: repo.id, webhook_secret_configured: true } });
+    } catch (error) {
+      if (migrationMissing(error)) return json({ error: 'Pengaturan secret webhook memerlukan migration 016.' }, 503);
+      throw error;
+    }
+  }
   try {
     const [repo] = await sql`
       UPDATE flowboard_git_repos SET automation_enabled = ${body.automationEnabled !== false}
