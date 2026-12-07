@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Fragment, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -10,15 +10,23 @@ import {
   CardHistoryItem,
   CardBugReport,
   CardBugDraft,
+  CardLabel,
   DesignLink,
   ItemAttachment,
+  Priority,
   UserRole,
+  WorkType,
 } from '../lib/types';
 import { useLanguage, type Lang } from '../lib/i18n';
+import { DEFAULT_PROJECT_LABELS } from '../lib/local-store';
 import { validateSafeImageSource } from '../lib/ux-helpers.mjs';
+import { MarkdownNotesEditor } from './MarkdownNotesEditor';
 import { Modal } from './Modal';
 import {
+  Archive,
+  ArchiveRestore,
   CheckSquare,
+  CheckCircle2,
   Plus,
   Trash2,
   Clock,
@@ -37,6 +45,7 @@ import {
   Copy,
   Check,
   FileText,
+  Pin,
   Play,
   Pause,
   Square,
@@ -68,6 +77,11 @@ interface CardDetailModalProps {
         | 'title'
         | 'description'
         | 'priority'
+        | 'workType'
+        | 'labels'
+        | 'pinned'
+        | 'archived'
+        | 'archivedAt'
         | 'epic'
         | 'assignee'
         | 'startDate'
@@ -103,6 +117,11 @@ interface CardDetailModalProps {
   projectKey?: string;
   itemKey?: string;
   availableEpics?: string[];
+  availableLabels?: CardLabel[];
+  onCreateProjectLabel?: (label: CardLabel) => void;
+  onArchiveCard?: (cardId: string) => void;
+  onRestoreCard?: (cardId: string) => void;
+  onMarkDone?: (cardId: string) => void;
   assigneeOptions?: string[];
   dependencyOptions?: Array<{ key: string; title: string; cardId: string }>;
 }
@@ -148,8 +167,18 @@ const COPY: Record<
     propertiesTitle: string;
     epic: string;
     epicPlaceholder: string;
+    workType: string;
+    workTypes: Record<WorkType, string>;
     priority: string;
-    priorities: Record<'high' | 'medium' | 'low', string>;
+    priorities: Record<Priority, string>;
+    labelsTitle: string;
+    newLabelPlaceholder: string;
+    addLabelBtn: string;
+    pinCard: string;
+    unpinCard: string;
+    archiveCard: string;
+    restoreCard: string;
+    markDoneBtn: string;
     assignee: string;
     assigneePlaceholder: string;
     customAssignee: string;
@@ -312,10 +341,31 @@ const COPY: Record<
     titlePlaceholder: 'Judul tugas...',
     descPlaceholder: 'Tulis spesifikasi, kriteria penerimaan, atau konteks tugas...',
     propertiesTitle: 'Properti & Jadwal',
-    epic: 'Epic / Kategori',
+    epic: 'Modul / Epic',
     epicPlaceholder: 'mis. Auth & Security',
+    workType: 'Tipe Pekerjaan',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike',
+    },
     priority: 'Prioritas',
-    priorities: { high: 'Tinggi', medium: 'Sedang', low: 'Rendah' },
+    priorities: {
+      urgent: 'Urgent',
+      high: 'Tinggi',
+      medium: 'Sedang',
+      low: 'Rendah',
+      none: 'None',
+    },
+    labelsTitle: 'Label',
+    newLabelPlaceholder: '+ Label baru...',
+    addLabelBtn: 'Tambah',
+    pinCard: 'Sematkan',
+    unpinCard: 'Lepas Sematan',
+    archiveCard: 'Arsipkan',
+    restoreCard: 'Pulihkan',
+    markDoneBtn: 'Selesai (⌘↩)',
     assignee: 'Assignee',
     assigneePlaceholder: 'Nama penanggung jawab',
     customAssignee: 'Ketik manual...',
@@ -486,10 +536,31 @@ const COPY: Record<
     titlePlaceholder: 'Task title...',
     descPlaceholder: 'Write acceptance criteria, technical notes, or context...',
     propertiesTitle: 'Properties & Schedule',
-    epic: 'Epic / Category',
+    epic: 'Module / Epic',
     epicPlaceholder: 'e.g. Auth & Security',
+    workType: 'Work Type',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike',
+    },
     priority: 'Priority',
-    priorities: { high: 'High', medium: 'Medium', low: 'Low' },
+    priorities: {
+      urgent: 'Urgent',
+      high: 'High',
+      medium: 'Medium',
+      low: 'Low',
+      none: 'None',
+    },
+    labelsTitle: 'Labels',
+    newLabelPlaceholder: '+ New label...',
+    addLabelBtn: 'Add',
+    pinCard: 'Pin',
+    unpinCard: 'Pinned',
+    archiveCard: 'Archive',
+    restoreCard: 'Restore',
+    markDoneBtn: 'Done (⌘↩)',
     assignee: 'Assignee',
     assigneePlaceholder: 'Assignee name',
     customAssignee: 'Type custom...',
@@ -744,6 +815,11 @@ function CardDetailModalContent({
   projectKey,
   itemKey,
   availableEpics = [],
+  availableLabels = DEFAULT_PROJECT_LABELS,
+  onCreateProjectLabel,
+  onArchiveCard,
+  onRestoreCard,
+  onMarkDone,
   assigneeOptions = [],
   dependencyOptions = [],
 }: CardDetailModalProps) {
@@ -763,8 +839,10 @@ function CardDetailModalContent({
   // Title & description inline editing
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(card?.title || '');
-  const [editingDescription, setEditingDescription] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState(card?.description || '');
+  const descriptionDraftRef = useRef(card?.description || '');
+  const [newLabelName, setNewLabelName] = useState('');
+  const [newLabelColor, setNewLabelColor] = useState('#5B55EA');
 
   // Properties editing
   const [epicDraft, setEpicDraft] = useState(card?.epic || '');
@@ -865,11 +943,10 @@ function CardDetailModalContent({
   };
 
   const saveDescription = () => {
-    const next = descriptionDraft.trim();
+    const next = descriptionDraftRef.current.trim();
     if (next !== (card.description || '').trim() && onUpdateCardDetails) {
       onUpdateCardDetails(card.id, { description: next });
     }
-    setEditingDescription(false);
   };
 
   const saveAssigneeName = (rawName: string) => {
@@ -1002,26 +1079,87 @@ function CardDetailModalContent({
 
   const headerContent = (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-        <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
-          {displayKey}
-        </span>
-        <span>·</span>
-        <span className="font-medium text-slate-700 dark:text-slate-300">{card.epic}</span>
-        <span>·</span>
-        <span>{currentColumn?.name || card.columnId}</span>
-        {activeBugsCount > 0 && (
-          <>
-            <span>·</span>
-            <button
-              type="button"
-              onClick={() => setActiveTab('bugs')}
-              className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
-            >
-              <Bug className="h-3 w-3" />
-              {activeBugsCount} {copy.bugSection.activeSuffix}
-            </button>
-          </>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+            {displayKey}
+          </span>
+          <span>·</span>
+          <span className="font-medium text-slate-700 dark:text-slate-300">{card.epic}</span>
+          <span>·</span>
+          <span>{currentColumn?.name || card.columnId}</span>
+          {activeBugsCount > 0 && (
+            <>
+              <span>·</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('bugs')}
+                className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
+              >
+                <Bug className="h-3 w-3" />
+                {activeBugsCount} {copy.bugSection.activeSuffix}
+              </button>
+            </>
+          )}
+        </div>
+
+        {canEdit && (
+          <div className="flex flex-wrap items-center gap-1.5 pr-6">
+            {onUpdateCardDetails && (
+              <button
+                type="button"
+                onClick={() => onUpdateCardDetails(card.id, { pinned: !card.pinned })}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  card.pinned
+                    ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <Pin className="h-3 w-3" />
+                <span>{card.pinned ? copy.unpinCard : copy.pinCard}</span>
+              </button>
+            )}
+
+            {onMarkDone && !card.archived && (
+              <button
+                type="button"
+                onClick={() => {
+                  onMarkDone(card.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-3 w-3" />
+                <span>{copy.markDoneBtn}</span>
+              </button>
+            )}
+
+            {card.archived && onRestoreCard ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onRestoreCard(card.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+              >
+                <ArchiveRestore className="h-3 w-3" />
+                <span>{copy.restoreCard}</span>
+              </button>
+            ) : onArchiveCard ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onArchiveCard(card.id);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-amber-300 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <Archive className="h-3 w-3" />
+                <span>{copy.archiveCard}</span>
+              </button>
+            ) : null}
+          </div>
         )}
       </div>
 
@@ -1185,81 +1323,29 @@ function CardDetailModalContent({
           {/* TAB 1: OVERVIEW & SUBTASKS */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              {/* Inline-editable Description */}
+              {/* Inline Markdown Notes & Code Viewer */}
               <section>
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {copy.descriptionTitle}
                   </h4>
-                  {canEdit && onUpdateCardDetails && !editingDescription && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDescriptionDraft(card.description || '');
-                        setEditingDescription(true);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800"
-                    >
-                      <Pencil className="h-3 w-3" />
-                      <span>{copy.editDescBtn}</span>
-                    </button>
-                  )}
                 </div>
-
-                {editingDescription && canEdit && onUpdateCardDetails ? (
-                  <div className="space-y-2">
-                    <textarea
-                      autoFocus
-                      rows={4}
-                      value={descriptionDraft}
-                      onChange={(e) => setDescriptionDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Escape') {
-                          e.stopPropagation();
-                          setDescriptionDraft(card.description || '');
-                          setEditingDescription(false);
-                        }
-                      }}
-                      placeholder={copy.descPlaceholder}
-                      className="w-full rounded-xl border border-indigo-400 bg-white p-3 text-sm leading-relaxed text-slate-800 outline-none focus:ring-2 focus:ring-indigo-100 dark:border-indigo-500 dark:bg-slate-900 dark:text-slate-100"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDescriptionDraft(card.description || '');
-                          setEditingDescription(false);
-                        }}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                      >
-                        {copy.cancelBtn}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={saveDescription}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                      >
-                        {copy.saveBtn}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    onClick={() => {
-                      if (canEdit && onUpdateCardDetails) {
-                        setDescriptionDraft(card.description || '');
-                        setEditingDescription(true);
-                      }
-                    }}
-                    className={`min-h-[68px] whitespace-pre-wrap rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 text-sm leading-relaxed dark:border-slate-800 dark:bg-slate-800/30 ${
-                      card.description
-                        ? 'text-slate-700 dark:text-slate-200'
-                        : 'italic text-slate-400 dark:text-slate-500'
-                    } ${canEdit && onUpdateCardDetails ? 'cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-700' : ''}`}
-                  >
-                    {card.description || copy.noDescription}
-                  </div>
-                )}
+                <MarkdownNotesEditor
+                  value={descriptionDraft}
+                  onChange={(next) => {
+                    descriptionDraftRef.current = next;
+                    setDescriptionDraft(next);
+                  }}
+                  onSave={saveDescription}
+                  onCancel={() => {
+                    descriptionDraftRef.current = card.description || '';
+                    setDescriptionDraft(card.description || '');
+                  }}
+                  canEdit={Boolean(canEdit && onUpdateCardDetails)}
+                  lang={lang}
+                  placeholder={copy.descPlaceholder}
+                  emptyText={copy.noDescription}
+                />
               </section>
 
               {/* Checklist Section */}
@@ -2419,15 +2505,36 @@ function CardDetailModalContent({
             </select>
           </div>
 
-          {/* Priority & Role */}
+          {/* Work Type, Priority & Role */}
           <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {copy.workType}
+              </label>
+              <select
+                disabled={!canEdit || !onUpdateCardDetails}
+                value={card.workType || 'task'}
+                onChange={(e) =>
+                  onUpdateCardDetails?.(card.id, {
+                    workType: e.target.value as WorkType,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="feature">{copy.workTypes.feature}</option>
+                <option value="bug">{copy.workTypes.bug}</option>
+                <option value="task">{copy.workTypes.task}</option>
+                <option value="spike">{copy.workTypes.spike}</option>
+              </select>
+            </div>
+
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {copy.priority}
               </label>
               <select
                 disabled={!canEdit || !onUpdateCardDetails}
-                value={card.priority}
+                value={card.priority || 'medium'}
                 onChange={(e) =>
                   onUpdateCardDetails?.(card.id, {
                     priority: e.target.value as KanbanCard['priority'],
@@ -2435,35 +2542,113 @@ function CardDetailModalContent({
                 }
                 className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
+                <option value="urgent">{copy.priorities.urgent}</option>
                 <option value="high">{copy.priorities.high}</option>
                 <option value="medium">{copy.priorities.medium}</option>
                 <option value="low">{copy.priorities.low}</option>
+                <option value="none">{copy.priorities.none}</option>
               </select>
             </div>
+          </div>
 
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {copy.projectRole}
-              </span>
-              <div className="flex h-[34px] items-center gap-1 rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-2 text-[11px] font-medium dark:border-slate-800 dark:bg-slate-800/50">
-                {canEdit ? (
-                  <span className="flex items-center gap-1 truncate text-indigo-600 dark:text-indigo-400">
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {userRole === 'admin' || userRole === 'superadmin'
-                        ? copy.ownerRole
-                        : copy.memberRole}
-                    </span>
+          <div>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {copy.projectRole}
+            </span>
+            <div className="flex h-[32px] items-center gap-1 rounded-lg border border-slate-200/80 bg-[#F8F9FB] px-2.5 text-[11px] font-medium dark:border-slate-800 dark:bg-slate-800/50">
+              {canEdit ? (
+                <span className="flex items-center gap-1 truncate text-indigo-600 dark:text-indigo-400">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {userRole === 'admin' || userRole === 'superadmin'
+                      ? copy.ownerRole
+                      : copy.memberRole}
                   </span>
-                ) : (
-                  <span className="flex items-center gap-1 truncate text-slate-500">
-                    <Eye className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">{copy.stakeholderRole}</span>
-                  </span>
-                )}
-              </div>
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 truncate text-slate-500">
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{copy.stakeholderRole}</span>
+                </span>
+              )}
             </div>
           </div>
+
+          {/* Colored Multi-Labels */}
+          {onUpdateCardDetails && (
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {copy.labelsTitle}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {availableLabels.map((lbl) => {
+                  const active = (card.labels || []).some((l) => l.id === lbl.id || l.name === lbl.name);
+                  return (
+                    <button
+                      key={lbl.id}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => {
+                        const cur = card.labels || [];
+                        const next = active
+                          ? cur.filter((l) => l.id !== lbl.id && l.name !== lbl.name)
+                          : [...cur, lbl];
+                        onUpdateCardDetails(card.id, { labels: next });
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      }`}
+                    >
+                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: lbl.color }} />
+                      <span>{lbl.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {canEdit && onCreateProjectLabel && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = newLabelName.trim();
+                    if (!trimmed) return;
+                    const created: CardLabel = {
+                      id: `lbl-${Date.now().toString(36)}`,
+                      name: trimmed,
+                      color: newLabelColor,
+                    };
+                    onCreateProjectLabel(created);
+                    onUpdateCardDetails(card.id, {
+                      labels: [...(card.labels || []), created],
+                    });
+                    setNewLabelName('');
+                  }}
+                  className="flex items-center gap-1.5 pt-1"
+                >
+                  <input
+                    type="color"
+                    value={newLabelColor}
+                    onChange={(e) => setNewLabelColor(e.target.value)}
+                    className="h-6 w-6 cursor-pointer rounded border border-slate-200 bg-transparent"
+                  />
+                  <input
+                    type="text"
+                    value={newLabelName}
+                    onChange={(e) => setNewLabelName(e.target.value)}
+                    placeholder={copy.newLabelPlaceholder}
+                    className="min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white dark:bg-indigo-600"
+                  >
+                    {copy.addLabelBtn}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Assignee */}
           <div>

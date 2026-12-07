@@ -23,7 +23,8 @@ function completedCardIds(snapshot: Partial<Snapshot> | null | undefined) {
   const cards = Array.isArray(snapshot?.cards) ? snapshot.cards : [];
   return new Set(cards.flatMap((card) => {
     if (!card || typeof card !== 'object') return [];
-    const item = card as { id?: unknown; columnId?: unknown };
+    const item = card as { id?: unknown; columnId?: unknown; archived?: unknown };
+    if (item.archived) return [];
     return typeof item.id === 'string' && typeof item.columnId === 'string' && doneColumnIds.has(item.columnId) ? [item.id] : [];
   }));
 }
@@ -95,7 +96,18 @@ async function syncSnapshotItems(key: string, snapshot: Snapshot) {
     const title = typeof card.title === 'string' ? card.title.slice(0, 500) : 'Untitled task';
     const description = typeof card.description === 'string' ? card.description : '';
     const status = typeof card.columnId === 'string' ? card.columnId : 'backlog';
-    const priority = card.priority === 'low' || card.priority === 'medium' || card.priority === 'high' ? card.priority : 'medium';
+    const priority =
+      card.priority === 'urgent'
+        ? 'critical'
+        : card.priority === 'low' || card.priority === 'medium' || card.priority === 'high'
+          ? card.priority
+          : 'low';
+    const itemType =
+      card.workType === 'feature'
+        ? 'story'
+        : card.workType === 'bug'
+          ? 'bug'
+          : 'task';
     const visibility = card.visibility === 'shared' || card.visibility === 'confidential' ? card.visibility : 'internal';
     const startDate = typeof card.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(card.startDate) ? card.startDate : null;
     const dueDate = typeof card.dueDate === 'string' ? card.dueDate : null;
@@ -113,16 +125,16 @@ async function syncSnapshotItems(key: string, snapshot: Snapshot) {
       INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, start_date, blocked_by_keys, estimated_hours, logged_hours, visibility, attributes)
       SELECT COALESCE(existing.id, md5(${key} || ':' || ${legacyId})), ${key},
         COALESCE(existing.item_key, upper(COALESCE(NULLIF(left(regexp_replace(${key}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number),
-        ${legacyId}, 'task', ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), flowboard_try_date(${startDate}), ${blockedByKeys}, ${estimatedHours}, ${loggedHours}, ${visibility}, ${JSON.stringify(card)}::jsonb
+        ${legacyId}, ${itemType}, ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), flowboard_try_date(${startDate}), ${blockedByKeys}, ${estimatedHours}, ${loggedHours}, ${visibility}, ${JSON.stringify(card)}::jsonb
       FROM flowboard_projects project LEFT JOIN existing ON true LEFT JOIN allocated ON true
       WHERE project.project_key = ${key}
       ON CONFLICT (project_key, legacy_card_id) DO UPDATE SET
-        title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
+        type = EXCLUDED.type, title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
         priority = EXCLUDED.priority, due_date = EXCLUDED.due_date, start_date = EXCLUDED.start_date,
         blocked_by_keys = EXCLUDED.blocked_by_keys, estimated_hours = EXCLUDED.estimated_hours, logged_hours = EXCLUDED.logged_hours,
         visibility = EXCLUDED.visibility, attributes = EXCLUDED.attributes,
-        revision = flowboard_items.revision + CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
-        updated_at = CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
+        revision = flowboard_items.revision + CASE WHEN (flowboard_items.type, flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.type, EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
+        updated_at = CASE WHEN (flowboard_items.type, flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.type, EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
     } catch (error) {
       if ((error as { code?: string })?.code !== '42703') throw error;
       await sql`WITH existing AS (
@@ -135,15 +147,15 @@ async function syncSnapshotItems(key: string, snapshot: Snapshot) {
       INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, visibility, attributes)
       SELECT COALESCE(existing.id, md5(${key} || ':' || ${legacyId})), ${key},
         COALESCE(existing.item_key, upper(COALESCE(NULLIF(left(regexp_replace(${key}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number),
-        ${legacyId}, 'task', ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), ${visibility}, ${JSON.stringify(card)}::jsonb
+        ${legacyId}, ${itemType}, ${title}, ${description}, ${status}, ${priority}, flowboard_try_date(${dueDate}), ${visibility}, ${JSON.stringify(card)}::jsonb
       FROM flowboard_projects project LEFT JOIN existing ON true LEFT JOIN allocated ON true
       WHERE project.project_key = ${key}
       ON CONFLICT (project_key, legacy_card_id) DO UPDATE SET
-        title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
+        type = EXCLUDED.type, title = EXCLUDED.title, description = EXCLUDED.description, status = EXCLUDED.status,
         priority = EXCLUDED.priority, due_date = EXCLUDED.due_date, visibility = EXCLUDED.visibility,
         attributes = EXCLUDED.attributes,
-        revision = flowboard_items.revision + CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
-        updated_at = CASE WHEN (flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
+        revision = flowboard_items.revision + CASE WHEN (flowboard_items.type, flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.type, EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN 1 ELSE 0 END,
+        updated_at = CASE WHEN (flowboard_items.type, flowboard_items.title, flowboard_items.description, flowboard_items.status, flowboard_items.priority, flowboard_items.due_date, flowboard_items.visibility, flowboard_items.attributes) IS DISTINCT FROM (EXCLUDED.type, EXCLUDED.title, EXCLUDED.description, EXCLUDED.status, EXCLUDED.priority, EXCLUDED.due_date, EXCLUDED.visibility, EXCLUDED.attributes) THEN now() ELSE flowboard_items.updated_at END`;
     }
   }
 }

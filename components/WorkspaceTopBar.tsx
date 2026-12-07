@@ -27,9 +27,12 @@ import {
 } from 'lucide-react';
 import { FlowBoardIcon } from './Logo';
 import { LanguageToggle } from './LanguageToggle';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
 import type { Lang } from '../lib/i18n';
+import { isLocalModeEnabled, listAllCachedAndLocalProjects } from '../lib/local-store';
 import { isNeonConfigured, neon } from '../lib/neon';
+import type { ProjectTheme } from '../lib/types';
 
 export type ProjectNavSection =
   | 'board'
@@ -128,6 +131,7 @@ const LABELS = {
 export function WorkspaceTopBar({
   project,
   projectName,
+  projectTheme,
   activeSection,
   lang,
   onChangeLang,
@@ -138,6 +142,7 @@ export function WorkspaceTopBar({
 }: {
   project: string;
   projectName?: string;
+  projectTheme?: ProjectTheme;
   activeSection: ProjectNavSection;
   lang: Lang;
   onChangeLang: (next: Lang) => void;
@@ -180,7 +185,15 @@ export function WorkspaceTopBar({
       /* ignore */
     }
     if (projectsOverride && projectsOverride.length > 0) return;
-    if (!isNeonConfigured || !neon) return;
+    if (isLocalModeEnabled() || !isNeonConfigured || !neon || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      const timer = window.setTimeout(() => {
+        const localList = listAllCachedAndLocalProjects();
+        if (localList.length > 0) {
+          setFetchedProjects(localList.map((p) => ({ project_key: p.project_key, name: p.name })));
+        }
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     let cancelled = false;
     void (async () => {
       try {
@@ -196,7 +209,10 @@ export function WorkspaceTopBar({
           setFetchedProjects(data.projects);
         }
       } catch {
-        /* ignore switcher load failure */
+        const fallback = listAllCachedAndLocalProjects();
+        if (!cancelled && fallback.length > 0) {
+          setFetchedProjects(fallback.map((p) => ({ project_key: p.project_key, name: p.name })));
+        }
       }
     })();
     return () => {
@@ -281,7 +297,14 @@ export function WorkspaceTopBar({
   ];
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden">
+    <header
+      style={
+        projectTheme?.accentColor
+          ? { borderBottomColor: `${projectTheme.accentColor}40` }
+          : undefined
+      }
+      className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden"
+    >
       <div className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${fullWidth ? 'max-w-full' : 'max-w-[1440px]'}`}>
         {/* Left: Brand, Workspace Crumb & Project Switcher */}
         <div className="flex min-w-0 items-center gap-2">
@@ -304,6 +327,17 @@ export function WorkspaceTopBar({
           {(projectName || project) && (
             <>
               <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">/</span>
+              {projectTheme?.icon && (
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:inline-flex h-6 w-6 items-center justify-center rounded-md text-xs"
+                  style={{
+                    backgroundColor: projectTheme.accentColor ? `${projectTheme.accentColor}1A` : undefined,
+                  }}
+                >
+                  {projectTheme.icon}
+                </span>
+              )}
               {projects.length > 1 ? (
                 <select
                   aria-label={t.switchProject}
@@ -427,6 +461,7 @@ export function WorkspaceTopBar({
               ⌘K
             </kbd>
           </button>
+          <PWAInstallButton lang={lang} compact />
           <ThemeToggle lang={lang} />
           <LanguageToggle lang={lang} onChange={onChangeLang} />
           {activeSection !== 'board' && project && (

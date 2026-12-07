@@ -15,6 +15,8 @@ import {
 import {
   computeContrastInfo,
   exportDesignTokens,
+  matchesSmartBoardQuery,
+  mergeBoardSnapshots,
   validateSafeImageSource,
 } from '../lib/ux-helpers.mjs';
 
@@ -228,4 +230,66 @@ test('exportDesignTokens generates CSS variables, Tailwind theme, and JSON forma
   const parsed = JSON.parse(jsonOut);
   assert.equal(parsed.color.primary, '#635bff');
 });
+
+test('matchesSmartBoardQuery supports type, label, pinned, and 5-level priority filters', () => {
+  const card = {
+    id: 'c-101',
+    title: 'Fix local WiFi sync race condition',
+    description: 'Check revision validation before writing workspace.json',
+    epic: 'Sync Engine',
+    workType: 'bug',
+    priority: 'urgent',
+    pinned: true,
+    labels: [{ id: 'lbl-api', name: 'API', color: '#0284C7' }],
+    dueDate: '2026-12-01',
+    assignee: { name: 'Rina', initials: 'RN' },
+  };
+
+  assert.equal(matchesSmartBoardQuery(card, 'prio:urgent type:bug label:api pinned:yes', 1, '2026-12-06'), true);
+  assert.equal(matchesSmartBoardQuery(card, 'due:overdue bug:yes epic:sync assignee:rina', 1, '2026-12-06'), true);
+  assert.equal(matchesSmartBoardQuery(card, 'type:feature', 1, '2026-12-06'), false);
+  assert.equal(matchesSmartBoardQuery(card, 'pinned:no', 1, '2026-12-06'), false);
+  assert.equal(matchesSmartBoardQuery(card, 'label:security', 1, '2026-12-06'), false);
+});
+
+test('mergeBoardSnapshots preserves current newer cards and merges incoming additions cleanly', () => {
+  const current = {
+    columns: [{ id: 'todo', name: 'To Do', wipLimit: null, color: '#0284C7' }],
+    cards: [
+      { id: 'c1', columnId: 'todo', title: 'Local newer title', updatedAt: '2026-12-06T12:00:00.000Z' },
+      { id: 'c2', columnId: 'todo', title: 'Older existing', updatedAt: '2026-12-05T10:00:00.000Z' },
+    ],
+    history: [{ id: 'h1', action: 'created' }],
+    comments: [{ id: 'cm1', text: 'first' }],
+    labels: [{ id: 'l1', name: 'API', color: '#0284C7' }],
+    modules: [{ id: 'm1', name: 'Core' }],
+  };
+  const incoming = {
+    columns: [
+      { id: 'todo', name: 'To Do', wipLimit: null, color: '#0284C7' },
+      { id: 'done', name: 'Done', wipLimit: null, color: '#10B981' },
+    ],
+    cards: [
+      { id: 'c1', columnId: 'todo', title: 'Stale backup title', updatedAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'c2', columnId: 'done', title: 'Updated from backup', updatedAt: '2026-12-06T14:00:00.000Z' },
+      { id: 'c3', columnId: 'done', title: 'Brand new imported card', updatedAt: '2026-12-06T11:00:00.000Z' },
+    ],
+    history: [{ id: 'h1', action: 'created' }, { id: 'h2', action: 'moved' }],
+    comments: [{ id: 'cm2', text: 'second' }],
+    labels: [{ id: 'l2', name: 'Docs', color: '#059669' }],
+    modules: [{ id: 'm2', name: 'Docs' }],
+  };
+
+  const merged = mergeBoardSnapshots(current, incoming);
+  assert.equal(merged.columns.length, 2);
+  assert.equal(merged.cards.length, 3);
+  assert.equal(merged.cards.find((c) => c.id === 'c1')?.title, 'Local newer title');
+  assert.equal(merged.cards.find((c) => c.id === 'c2')?.title, 'Updated from backup');
+  assert.equal(merged.cards.find((c) => c.id === 'c3')?.title, 'Brand new imported card');
+  assert.equal(merged.history.length, 2);
+  assert.equal(merged.comments.length, 2);
+  assert.equal(merged.labels.length, 2);
+  assert.equal(merged.modules.length, 2);
+});
+
 

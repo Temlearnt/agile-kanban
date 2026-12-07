@@ -18,17 +18,44 @@ import {
   NotificationRow,
   Priority,
   UserRole,
+  WorkType,
+  CardLabel,
+  ProjectModule,
+  ProjectTheme,
+  BoardSnapshot,
 } from '../../lib/types';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
-import { matchesSmartBoardQuery } from '../../lib/ux-helpers.mjs';
+import { matchesSmartBoardQuery, mergeBoardSnapshots } from '../../lib/ux-helpers.mjs';
+import {
+  DEFAULT_PROJECT_LABELS,
+  DEFAULT_PROJECT_THEME,
+  cacheCloudBoard,
+  cacheCloudProjects,
+  ensureDailyBackup,
+  enqueueOfflineMutation,
+  getBrowserLocalProject,
+  getBrowserLocalProjects,
+  getCachedCloudBoard,
+  getOfflineMutationQueue,
+  isLocalModeEnabled,
+  listAllCachedAndLocalProjects,
+  removeOfflineMutation,
+  setLocalModeEnabled,
+  upsertBrowserLocalProject,
+  type LocalProjectRecord,
+} from '../../lib/local-store';
 import { useProjectLive } from '../../lib/use-project-live';
 import { ToastContainer, ToastMessage } from '../../components/Toast';
 import { CardDetailModal } from '../../components/CardDetailModal';
 import { NewCardModal } from '../../components/NewCardModal';
 import { SettingsModal } from '../../components/SettingsModal';
 import { HistoryDrawer } from '../../components/HistoryDrawer';
+import { DownloadLocalModal } from '../../components/DownloadLocalModal';
 import {
+  Archive,
+  ArchiveRestore,
+  Boxes,
   Clock,
   Settings,
   Plus,
@@ -43,8 +70,11 @@ import {
   CircleCheck,
   BarChart3,
   Bell,
+  HardDrive,
   Keyboard,
   Palette,
+  Pin,
+  PinOff,
   ShieldAlert,
   Trash2,
   GitPullRequest,
@@ -94,10 +124,48 @@ const BOARD_COPY = {
     noNotifications: 'Belum ada notifikasi.',
     searchPlaceholder: 'Cari / prio:high bug:yes due:overdue…',
     allPriorities: 'Semua Prioritas',
+    prioUrgent: 'Urgent',
     prioHigh: 'Tinggi',
     prioMedium: 'Sedang',
     prioLow: 'Rendah',
-    allEpics: 'Semua Epic',
+    prioNone: 'Tanpa Prioritas',
+    allEpics: 'Semua Modul / Epic',
+    allTypes: 'Semua Tipe',
+    allLabels: 'Semua Label',
+    typeLabel: 'Tipe',
+    labelFilter: 'Label',
+    onlyPinnedToggle: 'Hanya Dipin',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike',
+    },
+    modulesBtn: 'Modul',
+    modulesTitle: 'Pelacak Modul & Epic',
+    modulesDesc: 'Pantau progres setiap modul, sematkan (pin) modul prioritas, atau filter papan sekali klik.',
+    modulesEmpty: 'Belum ada modul atau epic pada papan ini.',
+    moduleDoneSuffix: 'selesai',
+    moduleFilterBtn: 'Filter Papan',
+    moduleAddPlaceholder: 'Nama modul baru…',
+    moduleAddBtn: 'Tambah Modul',
+    archiveBtn: 'Arsip',
+    archiveTitle: 'Arsip Kartu',
+    archiveDesc: 'Kartu yang diarsipkan disembunyikan dari papan utama tetapi catatan Markdown & checklist tetap tersimpan.',
+    archiveEmpty: 'Belum ada kartu yang diarsipkan.',
+    archiveSearchPh: 'Cari di arsip…',
+    restoreBtn: 'Pulihkan',
+    deleteForeverBtn: 'Hapus Permanen',
+    pinStripLabel: 'Dipin:',
+    cardArchivedToast: 'Kartu Diarsipkan',
+    cardRestoredToast: 'Kartu Dipulihkan',
+    cardPinnedToast: 'Pin Diperbarui',
+    cardDoneToast: 'Ditandai Selesai',
+    offlineQueuedTitle: 'Disimpan di Antrean Offline',
+    offlineQueuedMsg: 'Perubahan tersimpan lokal dan akan dikirim saat koneksi kembali.',
+    offlineSyncedTitle: 'Perubahan Offline Tersinkron',
+    localBadge: 'Mode Lokal',
+    localOfflineCacheNotice: 'Menampilkan salinan cache offline papan ini.',
     membersBtn: 'Anggota',
     docsBtn: 'Dokumen',
     addCardBtn: 'Tambah Kartu',
@@ -111,7 +179,7 @@ const BOARD_COPY = {
     viewTimeline: 'Linimasa',
     savedFilterLabel: 'Filter tersimpan',
     allItemsOption: 'Semua item',
-    savedHint: 'Perubahan tersimpan di akun Anda',
+    savedHint: 'Perubahan tersimpan otomatis',
     mobileColumnsLabel: 'Kolom:',
     wipExceeded: 'WIP Terlampaui!',
     wipFull: 'WIP Penuh (Kapasitas Maksimal)',
@@ -176,14 +244,14 @@ const BOARD_COPY = {
     cmdSearching: 'Mencari dokumen, test case, dan commit…',
     shortcutsTitle: 'Pintasan Keyboard Papan Kanban',
     shortcutsList: [
-      { key: 'Ctrl / ⌘ + K', desc: 'Command Palette & Pencarian Global' },
-      { key: 'G → B / O / Q / D / T', desc: 'Pindah halaman (Board / Ops / QA / Docs / Tools)' },
+      { key: 'Ctrl / ⌘ + K · ⌘ + 0', desc: 'Command Palette · Ringkasan Home Lintas Proyek' },
+      { key: 'Alt + 1..9', desc: 'Pindah cepat ke proyek ke-1 hingga ke-9' },
       { key: 'J / K atau ↓ / ↑', desc: 'Pilih kartu berikutnya / sebelumnya' },
       { key: 'Enter / C', desc: 'Buka detail kartu / langsung ke Komentar' },
-      { key: 'S / I / X', desc: 'Geser kolom berikutnya / Tugaskan ke saya / Pilih massal' },
-      { key: '1 / 2 / 3', desc: 'Ubah prioritas Tinggi / Sedang / Rendah' },
-      { key: 'N / F / ?', desc: 'Kartu baru / Fokus pencarian / Daftar pintasan' },
-      { key: 'Esc', desc: 'Tutup dialog atau panel aktif' },
+      { key: '[ / ] atau ⌘ + [ / ]', desc: 'Geser kartu ke kolom sebelumnya / berikutnya' },
+      { key: '⌘ + Enter · P · E', desc: 'Tandai Selesai · Pin kartu · Arsipkan kartu' },
+      { key: '1 / 2 / 3 / 4 / 5', desc: 'Set prioritas Urgent / High / Medium / Low / None' },
+      { key: 'N / F / I / X / ?', desc: 'Kartu baru / Cari / Tugaskan ke saya / Pilih / Bantuan' },
     ],
     blockedByLabel: 'Terhalang:',
     shiftMinusDay: 'Mundur 1 hari',
@@ -250,10 +318,48 @@ const BOARD_COPY = {
     noNotifications: 'No notifications yet.',
     searchPlaceholder: 'Search / prio:high bug:yes due:overdue…',
     allPriorities: 'All Priorities',
+    prioUrgent: 'Urgent',
     prioHigh: 'High',
     prioMedium: 'Medium',
     prioLow: 'Low',
-    allEpics: 'All Epics',
+    prioNone: 'No Priority',
+    allEpics: 'All Modules / Epics',
+    allTypes: 'All Types',
+    allLabels: 'All Labels',
+    typeLabel: 'Type',
+    labelFilter: 'Label',
+    onlyPinnedToggle: 'Pinned Only',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike',
+    },
+    modulesBtn: 'Modules',
+    modulesTitle: 'Module & Epic Tracker',
+    modulesDesc: 'Track progress per module, pin key modules, and filter the active board in one click.',
+    modulesEmpty: 'No modules or epics on this board yet.',
+    moduleDoneSuffix: 'done',
+    moduleFilterBtn: 'Filter Board',
+    moduleAddPlaceholder: 'New module name…',
+    moduleAddBtn: 'Add Module',
+    archiveBtn: 'Archive',
+    archiveTitle: 'Archived Cards',
+    archiveDesc: 'Archived cards stay hidden from active columns while preserving all Markdown notes and checklists.',
+    archiveEmpty: 'No archived cards yet.',
+    archiveSearchPh: 'Search archived cards…',
+    restoreBtn: 'Restore',
+    deleteForeverBtn: 'Delete Forever',
+    pinStripLabel: 'Pinned:',
+    cardArchivedToast: 'Card Archived',
+    cardRestoredToast: 'Card Restored',
+    cardPinnedToast: 'Card Pin Updated',
+    cardDoneToast: 'Marked as Done',
+    offlineQueuedTitle: 'Saved to Offline Queue',
+    offlineQueuedMsg: 'Edits are stored locally and will sync automatically when online.',
+    offlineSyncedTitle: 'Offline Edits Synced',
+    localBadge: 'Local Mode',
+    localOfflineCacheNotice: 'Showing offline cached snapshot of this board.',
     membersBtn: 'Members',
     docsBtn: 'Docs',
     addCardBtn: 'Add Card',
@@ -267,7 +373,7 @@ const BOARD_COPY = {
     viewTimeline: 'Timeline',
     savedFilterLabel: 'Saved filter',
     allItemsOption: 'All items',
-    savedHint: 'Changes sync to your account',
+    savedHint: 'Changes sync automatically',
     mobileColumnsLabel: 'Columns:',
     wipExceeded: 'WIP Limit Exceeded!',
     wipFull: 'WIP Full (Max Capacity)',
@@ -332,14 +438,14 @@ const BOARD_COPY = {
     cmdSearching: 'Searching docs, test cases, and commits…',
     shortcutsTitle: 'Kanban Board Keyboard Shortcuts',
     shortcutsList: [
-      { key: 'Ctrl / ⌘ + K', desc: 'Open Command Palette & Global Search' },
-      { key: 'G → B / O / Q / D / T', desc: 'Go to Board / Ops / QA / Docs / Tools' },
+      { key: 'Ctrl / ⌘ + K · ⌘ + 0', desc: 'Command Palette · Cross-project Home Summary' },
+      { key: 'Alt + 1..9', desc: 'Quick switch to project 1 through 9' },
       { key: 'J / K or ↓ / ↑', desc: 'Focus next / previous card on board' },
       { key: 'Enter / C', desc: 'Open focused card / jump to Comments' },
-      { key: 'S / I / X', desc: 'Move to next column / Assign to me / Bulk select' },
-      { key: '1 / 2 / 3', desc: 'Set High / Medium / Low priority' },
-      { key: 'N / F / ?', desc: 'Create card / Focus search / Toggle guide' },
-      { key: 'Esc', desc: 'Close active dialog or panel' },
+      { key: '[ / ] or ⌘ + [ / ]', desc: 'Move focused card to prev / next column' },
+      { key: '⌘ + Enter · P · E', desc: 'Mark Done · Pin card · Archive card' },
+      { key: '1 / 2 / 3 / 4 / 5', desc: 'Set Urgent / High / Medium / Low / None priority' },
+      { key: 'N / F / I / X / ?', desc: 'Create card / Search / Assign me / Select / Help' },
     ],
     blockedByLabel: 'Blocked by:',
     shiftMinusDay: 'Shift -1 day',
@@ -390,12 +496,21 @@ export default function BoardPage() {
   const [cards, setCards] = useState<KanbanCard[]>([]);
   const [history, setHistory] = useState<CardHistoryItem[]>([]);
   const [comments, setComments] = useState<CardComment[]>([]);
+  const [projectLabels, setProjectLabels] = useState<CardLabel[]>(DEFAULT_PROJECT_LABELS);
+  const [projectModules, setProjectModules] = useState<ProjectModule[]>([]);
+  const [projectTheme, setProjectTheme] = useState<ProjectTheme>(DEFAULT_PROJECT_THEME);
+  const [isLocalMode, setIsLocalMode] = useState(false);
   const [bugReports, setBugReports] = useState<Record<string, CardBugReport[]>>({});
   const [designLinks, setDesignLinks] = useState<Record<string, DesignLink[]>>({});
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isArchiveOpen, setIsArchiveOpen] = useState(false);
+  const [archiveSearch, setArchiveSearch] = useState('');
+  const [isModulesOpen, setIsModulesOpen] = useState(false);
+  const [newModuleName, setNewModuleName] = useState('');
+  const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
   const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false);
   const [cardAttachments, setCardAttachments] = useState<Record<string, ItemAttachment[]>>({});
   const [objectStorageEnabled, setObjectStorageEnabled] = useState(false);
@@ -439,7 +554,23 @@ export default function BoardPage() {
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
 
-  const boardRef = useRef({ columns, cards, history, comments });
+  const boardRef = useRef<{
+    columns: KanbanColumn[];
+    cards: KanbanCard[];
+    history: CardHistoryItem[];
+    comments: CardComment[];
+    labels: CardLabel[];
+    modules: ProjectModule[];
+    theme: ProjectTheme;
+  }>({
+    columns,
+    cards,
+    history,
+    comments,
+    labels: DEFAULT_PROJECT_LABELS,
+    modules: [],
+    theme: DEFAULT_PROJECT_THEME,
+  });
   const searchInputRef = useRef<HTMLInputElement>(null);
   const userIdRef = useRef<string | null>(null);
   const projectKeyRef = useRef('default');
@@ -518,104 +649,212 @@ export default function BoardPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const applyLoadedProject = (proj: {
+      project_key: string;
+      name?: string;
+      role?: UserRole;
+      revision?: number;
+      itemRevisions?: Record<string, number>;
+      data?: BoardSnapshot | null;
+    }) => {
+      const data = proj.data;
+      const nextBoard = {
+        columns: Array.isArray(data?.columns) ? data.columns : [],
+        cards: Array.isArray(data?.cards) ? data.cards : [],
+        history: Array.isArray(data?.history) ? data.history : [],
+        comments: Array.isArray(data?.comments) ? data.comments : [],
+        labels: Array.isArray(data?.labels) && data.labels.length > 0 ? data.labels : DEFAULT_PROJECT_LABELS,
+        modules: Array.isArray(data?.modules) ? data.modules : [],
+        theme: data?.theme || DEFAULT_PROJECT_THEME,
+      };
+      const resolvedName = proj.name || t.defaultProject;
+      setProjectName(resolvedName);
+      setUserRole(proj.role || 'admin');
+      boardRef.current = nextBoard;
+      revisionRef.current = Number(proj.revision || 1);
+      itemRevisionsRef.current = proj.itemRevisions || {};
+      setColumns(nextBoard.columns);
+      setCards(nextBoard.cards);
+      setHistory(nextBoard.history);
+      setComments(nextBoard.comments);
+      setProjectLabels(nextBoard.labels);
+      setProjectModules(nextBoard.modules);
+      setProjectTheme(nextBoard.theme);
+      ensureDailyBackup(proj.project_key || projectKeyRef.current, resolvedName, {
+        schemaVersion: 2,
+        ...nextBoard,
+      });
+    };
+
     const loadBoard = async () => {
       setLoadingProgress(55);
-      if (!isNeonConfigured || !neon) {
-        setLoadingProgress(100); setIsAppLoading(false); return;
+      const params = new URLSearchParams(window.location.search);
+      const requestedProject = params.get('project') || 'default';
+      if (params.get('local') === '1') {
+        setLocalModeEnabled(true);
       }
-      const { data: { session }, error: authError } = await neon.auth.getSession();
+      const localActive = params.get('local') === '1' || isLocalModeEnabled() || !isNeonConfigured || !neon;
+
+      if (localActive) {
+        setIsLocalMode(true);
+        projectKeyRef.current = requestedProject;
+        setUserName(lang === 'id' ? 'Anda' : 'You');
+        // Try local server workspace first (supports WiFi LAN file sharing when running locally)
+        let loadedFromLan = false;
+        try {
+          const lanRes = await fetch(`/api/local/workspace?project=${encodeURIComponent(requestedProject)}`, {
+            cache: 'no-store',
+          });
+          if (lanRes.ok) {
+            const body = await lanRes.json();
+            const lanAllRes = await fetch('/api/local/workspace', { cache: 'no-store' }).catch(() => null);
+            const allJson = lanAllRes && lanAllRes.ok ? await lanAllRes.json() : null;
+            const lanList: LocalProjectRecord[] = Array.isArray(allJson?.projects) ? allJson.projects : [];
+            if (lanList.length > 0) {
+              setProjectsList(lanList.map((p) => ({ project_key: p.project_key, name: p.name })));
+            }
+            const target = body.project || lanList[0];
+            if (target) {
+              projectKeyRef.current = target.project_key;
+              setProjectKey(target.project_key);
+              window.localStorage.setItem('flowboard.activeProject', target.project_key);
+              applyLoadedProject(target);
+              upsertBrowserLocalProject(target);
+              loadedFromLan = true;
+            }
+          }
+        } catch {
+          // Offline or restricted -> browser localStore handles seamlessly
+        }
+
+        if (!loadedFromLan && !cancelled) {
+          const allLocal = getBrowserLocalProjects();
+          setProjectsList(allLocal.map((p) => ({ project_key: p.project_key, name: p.name })));
+          const localProj = getBrowserLocalProject(requestedProject) || allLocal[0];
+          if (localProj) {
+            projectKeyRef.current = localProj.project_key;
+            setProjectKey(localProj.project_key);
+            window.localStorage.setItem('flowboard.activeProject', localProj.project_key);
+            applyLoadedProject(localProj);
+          }
+        }
+
+        const nowIso = new Date().toISOString();
+        setTodayIso(nowIso.slice(0, 10));
+        setCalendarMonthDate((prev) => prev || nowIso.slice(0, 7));
+        setLoadingProgress(100);
+        setIsAppLoading(false);
+        return;
+      }
+
+      setIsLocalMode(false);
+      const { data: { session }, error: authError } = await neon!.auth.getSession();
       if (cancelled) return;
       if (authError || !session) { router.replace('/login'); return; }
       userIdRef.current = session.user.id;
       setCurrentUserId(session.user.id);
       setUserName(session.user.email?.split('@')[0] || 'Pengguna');
-      const params = new URLSearchParams(window.location.search);
-      projectKeyRef.current = params.get('project') || 'default';
+      projectKeyRef.current = requestedProject;
       window.localStorage.setItem('flowboard.activeProject', projectKeyRef.current);
       setProjectKey(projectKeyRef.current);
-      const tokenStr = await neon.auth.getJWTToken(false);
-      const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
-        headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store',
-      });
-      if (cancelled) return;
-      const result = await response.json();
-      if (!response.ok) {
-        addToast('error', 'Gagal Memuat Proyek', result.error || 'Gagal memuat proyek.');
-      } else if (!result.project) {
-        router.replace('/dashboard'); return;
-      } else {
-        const data = result.project;
-        const nextBoard = {
-          columns: Array.isArray(data.data?.columns) ? data.data.columns : [],
-          cards: Array.isArray(data.data?.cards) ? data.data.cards : [],
-          history: Array.isArray(data.data?.history) ? data.data.history : [],
-          comments: Array.isArray(data.data?.comments) ? data.data.comments : [],
-        };
-        setProjectName(data.name || 'Proyek');
-        setUserRole(data.role || 'viewer');
-        boardRef.current = nextBoard;
-        revisionRef.current = data.revision;
-        itemRevisionsRef.current = data.itemRevisions || {};
-        setColumns(nextBoard.columns); setCards(nextBoard.cards);
-        setHistory(nextBoard.history); setComments(nextBoard.comments);
-        await Promise.all([
-          loadBugReports(projectKeyRef.current),
-          loadDesignLinks(projectKeyRef.current),
-          loadNotifications(),
-          fetch('/api/projects', { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
-            .then(async (res) => {
-              if (res.ok) {
-                const body = await res.json();
-                setProjectsList(Array.isArray(body.projects) ? body.projects : []);
-              }
+
+      try {
+        const tokenStr = await neon!.auth.getJWTToken(false);
+        const response = await fetch(`/api/board?project=${encodeURIComponent(projectKeyRef.current)}`, {
+          headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store',
+        });
+        if (cancelled) return;
+        const result = await response.json();
+        if (!response.ok) {
+          addToast('error', 'Gagal Memuat Proyek', result.error || 'Gagal memuat proyek.');
+        } else if (!result.project) {
+          router.replace('/dashboard'); return;
+        } else {
+          const data = result.project;
+          applyLoadedProject(data);
+          cacheCloudBoard(projectKeyRef.current, {
+            project_key: projectKeyRef.current,
+            name: data.name || 'Proyek',
+            role: 'admin',
+            revision: data.revision,
+            data: { schemaVersion: 2, ...boardRef.current },
+          });
+          await Promise.all([
+            loadBugReports(projectKeyRef.current),
+            loadDesignLinks(projectKeyRef.current),
+            loadNotifications(),
+            fetch('/api/projects', { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
+              .then(async (res) => {
+                if (res.ok) {
+                  const body = await res.json();
+                  const projs = Array.isArray(body.projects) ? body.projects : [];
+                  setProjectsList(projs);
+                  cacheCloudProjects(projs);
+                }
+              })
+              .catch(() => undefined),
+            fetch(`/api/git?project=${encodeURIComponent(projectKeyRef.current)}`, {
+              headers: { Authorization: `Bearer ${tokenStr}` },
+              cache: 'no-store',
             })
-            .catch(() => undefined),
-          fetch(`/api/git?project=${encodeURIComponent(projectKeyRef.current)}`, {
-            headers: { Authorization: `Bearer ${tokenStr}` },
-            cache: 'no-store',
-          })
-            .then(async (res) => {
-              if (res.ok) {
-                const body = await res.json();
-                setGitEvents(Array.isArray(body.events) ? body.events : []);
+              .then(async (res) => {
+                if (res.ok) {
+                  const body = await res.json();
+                  setGitEvents(Array.isArray(body.events) ? body.events : []);
+                }
+              })
+              .catch(() => undefined),
+            fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
+              if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
+            }).catch(() => undefined),
+            fetch(`/api/project-members?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
+              if (response.ok) {
+                const body = await response.json();
+                const members = Array.isArray(body.members) ? (body.members as Array<{ email?: string }>) : [];
+                const handles = members
+                  .map((m) => String(m.email || '').split('@')[0]?.trim())
+                  .filter(Boolean);
+                setMentionCandidates([...new Set(handles)]);
               }
-            })
-            .catch(() => undefined),
-          fetch(`/api/project-tools?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
-            if (response.ok) { const tools = await response.json(); setSavedFilters(Array.isArray(tools.filters) ? tools.filters : []); }
-          }).catch(() => undefined),
-          fetch(`/api/project-members?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' }).then(async (response) => {
-            if (response.ok) {
-              const body = await response.json();
-              const members = Array.isArray(body.members) ? (body.members as Array<{ email?: string }>) : [];
-              const handles = members
-                .map((m) => String(m.email || '').split('@')[0]?.trim())
-                .filter(Boolean);
-              setMentionCandidates([...new Set(handles)]);
-            }
-          }).catch(() => undefined),
-          fetch(`/api/operations?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
-            .then(async (res) => {
-              if (res.ok) {
-                const body = await res.json();
-                setOpsSummary({
-                  sprints: Array.isArray(body.sprints) ? body.sprints : [],
-                  testRuns: Array.isArray(body.testRuns) ? body.testRuns : [],
-                  testCases: Array.isArray(body.testCases) ? body.testCases : [],
-                  testResults: Array.isArray(body.testResults) ? body.testResults : [],
-                  projectItems: Array.isArray(body.projectItems) ? body.projectItems : [],
-                  traceability: Array.isArray(body.traceability) ? body.traceability : [],
-                  incidents: Array.isArray(body.incidents) ? body.incidents : [],
-                  openCriticalBugs: Number(body.openCriticalBugs || 0),
-                });
-              }
-            })
-            .catch(() => undefined),
-        ]);
-        const nowIso = new Date().toISOString();
-        setTodayIso(nowIso.slice(0, 10));
-        setCalendarMonthDate((prev) => prev || nowIso.slice(0, 7));
-        setLiveReady(true);
+            }).catch(() => undefined),
+            fetch(`/api/operations?project=${encodeURIComponent(projectKeyRef.current)}`, { headers: { Authorization: `Bearer ${tokenStr}` }, cache: 'no-store' })
+              .then(async (res) => {
+                if (res.ok) {
+                  const body = await res.json();
+                  setOpsSummary({
+                    sprints: Array.isArray(body.sprints) ? body.sprints : [],
+                    testRuns: Array.isArray(body.testRuns) ? body.testRuns : [],
+                    testCases: Array.isArray(body.testCases) ? body.testCases : [],
+                    testResults: Array.isArray(body.testResults) ? body.testResults : [],
+                    projectItems: Array.isArray(body.projectItems) ? body.projectItems : [],
+                    traceability: Array.isArray(body.traceability) ? body.traceability : [],
+                    incidents: Array.isArray(body.incidents) ? body.incidents : [],
+                    openCriticalBugs: Number(body.openCriticalBugs || 0),
+                  });
+                }
+              })
+              .catch(() => undefined),
+          ]);
+          const nowIso = new Date().toISOString();
+          setTodayIso(nowIso.slice(0, 10));
+          setCalendarMonthDate((prev) => prev || nowIso.slice(0, 7));
+          setLiveReady(true);
+        }
+      } catch (networkErr) {
+        const cached = getCachedCloudBoard(projectKeyRef.current);
+        if (cached && !cancelled) {
+          applyLoadedProject(cached);
+          const allCached = listAllCachedAndLocalProjects();
+          if (allCached.length > 0) {
+            setProjectsList(allCached.map((p) => ({ project_key: p.project_key, name: p.name })));
+          }
+          const nowIso = new Date().toISOString();
+          setTodayIso(nowIso.slice(0, 10));
+          setCalendarMonthDate((prev) => prev || nowIso.slice(0, 7));
+          addToast('info', t.localOfflineCacheNotice);
+        } else {
+          throw networkErr;
+        }
       }
       setLoadingProgress(100); setIsAppLoading(false);
     };
@@ -625,7 +864,7 @@ export default function BoardPage() {
       setLoadingProgress(100); setIsAppLoading(false);
     });
     return () => { cancelled = true; };
-  }, [router, loadBugReports, loadDesignLinks, loadNotifications, projectSwitchNonce, addToast]);
+  }, [router, loadBugReports, loadDesignLinks, loadNotifications, projectSwitchNonce, addToast, lang, t.defaultProject, t.localOfflineCacheNotice]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('flowboard.showKpiStrip');
@@ -650,7 +889,40 @@ export default function BoardPage() {
   }, [isFilterMenuOpen, isNotificationsOpen]);
 
   const refreshBoardFromServer = useCallback(async () => {
-    if (!neon || !projectKey || pendingSavesRef.current > 0) return;
+    if (pendingSavesRef.current > 0 || !projectKey) return;
+    if (isLocalMode || !neon) {
+      try {
+        const lanRes = await fetch(`/api/local/workspace?project=${encodeURIComponent(projectKey)}`, {
+          cache: 'no-store',
+        });
+        if (!lanRes.ok) return;
+        const body = await lanRes.json();
+        const data = body.project;
+        if (!data || Number(data.revision) <= revisionRef.current || pendingSavesRef.current > 0) return;
+        const nextBoard = {
+          columns: data.data?.columns || [],
+          cards: data.data?.cards || [],
+          history: data.data?.history || [],
+          comments: data.data?.comments || [],
+          labels: Array.isArray(data.data?.labels) && data.data.labels.length > 0 ? data.data.labels : DEFAULT_PROJECT_LABELS,
+          modules: Array.isArray(data.data?.modules) ? data.data.modules : [],
+          theme: data.data?.theme || DEFAULT_PROJECT_THEME,
+        };
+        boardRef.current = nextBoard;
+        revisionRef.current = Number(data.revision);
+        setColumns(nextBoard.columns);
+        setCards(nextBoard.cards);
+        setHistory(nextBoard.history);
+        setComments(nextBoard.comments);
+        setProjectLabels(nextBoard.labels);
+        setProjectModules(nextBoard.modules);
+        setProjectTheme(nextBoard.theme);
+      } catch {
+        // ignore transient LAN polling error
+      }
+      return;
+    }
+
     try {
       const response = await fetch(`/api/board?project=${encodeURIComponent(projectKey)}`, {
         headers: { Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` },
@@ -665,6 +937,9 @@ export default function BoardPage() {
         cards: data.data?.cards || [],
         history: data.data?.history || [],
         comments: data.data?.comments || [],
+        labels: Array.isArray(data.data?.labels) && data.data.labels.length > 0 ? data.data.labels : DEFAULT_PROJECT_LABELS,
+        modules: Array.isArray(data.data?.modules) ? data.data.modules : [],
+        theme: data.data?.theme || DEFAULT_PROJECT_THEME,
       };
       boardRef.current = nextBoard;
       revisionRef.current = Number(data.revision);
@@ -673,11 +948,58 @@ export default function BoardPage() {
       setCards(nextBoard.cards);
       setHistory(nextBoard.history);
       setComments(nextBoard.comments);
+      setProjectLabels(nextBoard.labels);
+      setProjectModules(nextBoard.modules);
+      setProjectTheme(nextBoard.theme);
+      cacheCloudBoard(projectKey, {
+        project_key: projectKey,
+        name: data.name || projectName,
+        role: 'admin',
+        revision: Number(data.revision),
+        data: { schemaVersion: 2, ...nextBoard },
+      });
       await Promise.all([loadBugReports(projectKey), loadDesignLinks(projectKey), loadNotifications()]);
     } catch {
       /* jaringan sementara tidak tersedia; percobaan berikutnya mencoba kembali */
     }
-  }, [projectKey, loadBugReports, loadDesignLinks, loadNotifications]);
+  }, [isLocalMode, projectKey, projectName, loadBugReports, loadDesignLinks, loadNotifications]);
+
+  useEffect(() => {
+    const onFlushQueue = async () => {
+      if (isLocalMode || !neon || !navigator.onLine) return;
+      const queue = getOfflineMutationQueue();
+      if (queue.length === 0) return;
+      let syncedCount = 0;
+      for (const item of queue) {
+        try {
+          const token = await neon.auth.getJWTToken(false);
+          const res = await fetch(`/api/board?project=${encodeURIComponent(item.projectKey)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({
+              data: item.data,
+              expectedRevision: item.expectedRevision,
+              changedCardIds: item.changedCardIds,
+              baseItemRevisions: item.baseItemRevisions,
+            }),
+          });
+          if (res.ok || res.status === 409) {
+            removeOfflineMutation(item.id);
+            if (res.ok) syncedCount += 1;
+          }
+        } catch {
+          // still offline
+          break;
+        }
+      }
+      if (syncedCount > 0) {
+        addToast('success', t.offlineSyncedTitle);
+        void refreshBoardFromServer();
+      }
+    };
+    window.addEventListener('flowboard:flush-offline-queue', onFlushQueue);
+    return () => window.removeEventListener('flowboard:flush-offline-queue', onFlushQueue);
+  }, [isLocalMode, addToast, t.offlineSyncedTitle, refreshBoardFromServer]);
 
   const { peers: livePeers, connected: liveConnected } = useProjectLive({
     projectKey,
@@ -703,9 +1025,12 @@ export default function BoardPage() {
   // Search, Filter & Role Lens State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPriority, setSelectedPriority] = useState<string>('all');
+  const [selectedWorkType, setSelectedWorkType] = useState<string>('all');
+  const [selectedLabelId, setSelectedLabelId] = useState<string>('all');
   const [selectedEpic, setSelectedEpic] = useState<string>('all');
   const [selectedAssignee, setSelectedAssignee] = useState<string>('all');
   const [onlyWithBugs, setOnlyWithBugs] = useState(false);
+  const [onlyPinned, setOnlyPinned] = useState(false);
   const [roleLens, setRoleLens] = useState<'all' | 'tech' | 'qa' | 'pm' | 'uiux' | 'security'>('all');
   const [swimlaneBy, setSwimlaneBy] = useState<'none' | 'assignee' | 'epic' | 'priority'>('none');
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
@@ -725,7 +1050,11 @@ export default function BoardPage() {
     userName: string;
     hasModalOpen: boolean;
     onOpenCard: (card: KanbanCard, tab: 'detail' | 'comments') => void;
+    onMovePrev: (card: KanbanCard) => void;
     onMoveNext: (card: KanbanCard) => void;
+    onMarkDone: (cardId: string) => void;
+    onToggleArchive: (cardId: string) => void;
+    onTogglePin: (cardId: string) => void;
     onToggleSelect: (cardId: string) => void;
     onAssignToMe: (cardId: string) => void;
     onSetPriority: (cardId: string, priority: Priority) => void;
@@ -737,7 +1066,11 @@ export default function BoardPage() {
     userName: '',
     hasModalOpen: false,
     onOpenCard: () => undefined,
+    onMovePrev: () => undefined,
     onMoveNext: () => undefined,
+    onMarkDone: () => undefined,
+    onToggleArchive: () => undefined,
+    onTogglePin: () => undefined,
     onToggleSelect: () => undefined,
     onAssignToMe: () => undefined,
     onSetPriority: () => undefined,
@@ -749,6 +1082,8 @@ export default function BoardPage() {
         setIsShortcutsModalOpen(false);
         setIsFilterMenuOpen(false);
         setIsNotificationsOpen(false);
+        setIsArchiveOpen(false);
+        setIsModulesOpen(false);
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -759,7 +1094,25 @@ export default function BoardPage() {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
       const ctx = keyboardCtxRef.current;
-      if (isTyping || event.metaKey || event.ctrlKey || event.altKey || ctx.hasModalOpen) return;
+      if (isTyping || event.altKey || ctx.hasModalOpen) return;
+
+      // Cmd/Ctrl shortcuts on focused card
+      if (event.metaKey || event.ctrlKey) {
+        if (!ctx.focusedCardId || ctx.userRole === 'viewer') return;
+        const focusedCard = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
+        if (!focusedCard) return;
+        if (event.key === '[') {
+          event.preventDefault();
+          ctx.onMovePrev(focusedCard);
+        } else if (event.key === ']') {
+          event.preventDefault();
+          ctx.onMoveNext(focusedCard);
+        } else if (event.key === 'Enter') {
+          event.preventDefault();
+          ctx.onMarkDone(focusedCard.id);
+        }
+        return;
+      }
 
       const key = event.key.toLowerCase();
       if (key === 'n' && ctx.userRole !== 'viewer') {
@@ -803,18 +1156,37 @@ export default function BoardPage() {
       } else if (key === 'x' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
         event.preventDefault();
         ctx.onToggleSelect(ctx.focusedCardId);
-      } else if (key === 's' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+      } else if ((key === 's' || event.key === ']') && ctx.focusedCardId && ctx.userRole !== 'viewer') {
         const card = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
         if (card) {
           event.preventDefault();
           ctx.onMoveNext(card);
         }
+      } else if (event.key === '[' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        const card = ctx.filteredCards.find((c) => c.id === ctx.focusedCardId);
+        if (card) {
+          event.preventDefault();
+          ctx.onMovePrev(card);
+        }
+      } else if (key === 'e' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        event.preventDefault();
+        ctx.onToggleArchive(ctx.focusedCardId);
+      } else if (key === 'p' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+        event.preventDefault();
+        ctx.onTogglePin(ctx.focusedCardId);
       } else if (key === 'i' && ctx.focusedCardId && ctx.userRole !== 'viewer') {
         event.preventDefault();
         ctx.onAssignToMe(ctx.focusedCardId);
-      } else if ((key === '1' || key === '2' || key === '3') && ctx.focusedCardId && ctx.userRole !== 'viewer') {
+      } else if ((key === '1' || key === '2' || key === '3' || key === '4' || key === '5') && ctx.focusedCardId && ctx.userRole !== 'viewer') {
         event.preventDefault();
-        ctx.onSetPriority(ctx.focusedCardId, key === '1' ? 'high' : key === '2' ? 'medium' : 'low');
+        const prioMap: Record<string, Priority> = {
+          '1': 'urgent',
+          '2': 'high',
+          '3': 'medium',
+          '4': 'low',
+          '5': 'none',
+        };
+        ctx.onSetPriority(ctx.focusedCardId, prioMap[key]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -826,7 +1198,7 @@ export default function BoardPage() {
   const [dragOverColumnId, setDragOverColumnId] = useState<string | null>(null);
   const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
 
-  // Persist a full snapshot so the CLI can pull and push the same board.
+  // Persist a full snapshot so CLI, offline cache, WiFi LAN, and DB stay consistent.
   const saveBoardPart = (patch: Partial<typeof boardRef.current>, changedCardIds: string[] = []) => {
     const baseItemRevisions = { ...itemRevisionsRef.current };
     const expectedRevision = revisionRef.current;
@@ -835,15 +1207,80 @@ export default function BoardPage() {
       cards: [...boardRef.current.cards],
       history: [...boardRef.current.history],
       comments: [...boardRef.current.comments],
+      labels: [...boardRef.current.labels],
+      modules: [...boardRef.current.modules],
+      theme: { ...boardRef.current.theme },
     };
-    pendingSavesRef.current += 1;
     const next = { ...boardRef.current, ...patch };
     boardRef.current = next;
-      const neonClient = neon;
-      if (!neonClient || !userIdRef.current) return;
-      if (userRole === 'viewer') return;
+    const nextSnapshot: BoardSnapshot = { schemaVersion: 2, ...next };
+    ensureDailyBackup(projectKeyRef.current, projectName, nextSnapshot);
+
+    if (userRole === 'viewer') return;
+
+    // Local / Zero-Account / WiFi LAN Workspace persistence
+    if (isLocalMode || !neon || !userIdRef.current) {
+      const nextRev = revisionRef.current + 1;
+      revisionRef.current = nextRev;
+      const localRecord: LocalProjectRecord = {
+        project_key: projectKeyRef.current,
+        name: projectName,
+        role: 'admin',
+        data: nextSnapshot,
+        revision: nextRev,
+        release_major: 1,
+        release_minor: 0,
+        release_patch: 0,
+        release_revision: nextRev,
+        updated_at: getNowIso(),
+      };
+      upsertBrowserLocalProject(localRecord);
+      syncQueueRef.current = syncQueueRef.current.then(async () => {
+        try {
+          const res = await fetch(`/api/local/workspace?project=${encodeURIComponent(projectKeyRef.current)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: nextSnapshot, expectedRevision }),
+          });
+          if (res.ok) {
+            const body = await res.json();
+            revisionRef.current = Number(body.revision || nextRev);
+          } else if (res.status === 409) {
+            const body = await res.json().catch(() => ({}));
+            addToast('warning', 'Konflik WiFi LAN', body.error || 'Perangkat lain memperbarui board.');
+          }
+        } catch {
+          // Offline in browser-only local mode — already saved to localStorage
+        }
+      });
+      return;
+    }
+
+    cacheCloudBoard(projectKeyRef.current, {
+      project_key: projectKeyRef.current,
+      name: projectName,
+      role: 'admin',
+      revision: expectedRevision,
+      data: nextSnapshot,
+    });
+
+    pendingSavesRef.current += 1;
+    const neonClient = neon;
 
     syncQueueRef.current = syncQueueRef.current.then(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        enqueueOfflineMutation({
+          projectKey: projectKeyRef.current,
+          data: nextSnapshot,
+          expectedRevision,
+          changedCardIds,
+          baseItemRevisions,
+        });
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+        addToast('info', t.offlineQueuedTitle, t.offlineQueuedMsg);
+        return;
+      }
+
       const { data: { session }, error } = await neonClient.auth.getSession();
       if (error || !session) {
         pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
@@ -856,7 +1293,7 @@ export default function BoardPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${await neonClient.auth.getJWTToken(false)}`,
         },
-        body: JSON.stringify({ data: next, expectedRevision, changedCardIds, baseItemRevisions }),
+        body: JSON.stringify({ data: nextSnapshot, expectedRevision, changedCardIds, baseItemRevisions }),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -867,6 +1304,9 @@ export default function BoardPage() {
         setCards(previousSnapshot.cards);
         setHistory(previousSnapshot.history);
         setComments(previousSnapshot.comments);
+        setProjectLabels(previousSnapshot.labels);
+        setProjectModules(previousSnapshot.modules);
+        setProjectTheme(previousSnapshot.theme);
         setActiveCardModal((open) =>
           open ? previousSnapshot.cards.find((c) => c.id === open.id) || null : null
         );
@@ -877,9 +1317,25 @@ export default function BoardPage() {
       if (result.itemRevisions) itemRevisionsRef.current = result.itemRevisions;
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
       if (pendingSavesRef.current === 0 && result.data) {
-        const latest = { columns: result.data.columns || [], cards: result.data.cards || [], history: result.data.history || [], comments: result.data.comments || [] };
+        const latest = {
+          columns: result.data.columns || [],
+          cards: result.data.cards || [],
+          history: result.data.history || [],
+          comments: result.data.comments || [],
+          labels: Array.isArray(result.data.labels) && result.data.labels.length > 0 ? result.data.labels : boardRef.current.labels,
+          modules: Array.isArray(result.data.modules) ? result.data.modules : boardRef.current.modules,
+          theme: result.data.theme || boardRef.current.theme,
+        };
         boardRef.current = latest;
         setColumns(latest.columns); setCards(latest.cards); setHistory(latest.history); setComments(latest.comments);
+        setProjectLabels(latest.labels); setProjectModules(latest.modules); setProjectTheme(latest.theme);
+        cacheCloudBoard(projectKeyRef.current, {
+          project_key: projectKeyRef.current,
+          name: projectName,
+          role: 'admin',
+          revision: result.revision,
+          data: { schemaVersion: 2, ...latest },
+        });
       }
       if (result.release && result.releasesCreated > 0) {
         const version = `${result.release.major}.${result.release.minor}.${result.release.patch}`;
@@ -887,6 +1343,17 @@ export default function BoardPage() {
       }
     }).catch((error: unknown) => {
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        enqueueOfflineMutation({
+          projectKey: projectKeyRef.current,
+          data: nextSnapshot,
+          expectedRevision,
+          changedCardIds,
+          baseItemRevisions,
+        });
+        addToast('info', t.offlineQueuedTitle, t.offlineQueuedMsg);
+        return;
+      }
       addToast('error', 'Sinkronisasi Gagal', error instanceof Error ? error.message : 'Gagal menyinkronkan board.');
     });
   };
@@ -911,6 +1378,11 @@ export default function BoardPage() {
         | 'title'
         | 'description'
         | 'priority'
+        | 'workType'
+        | 'labels'
+        | 'pinned'
+        | 'archived'
+        | 'archivedAt'
         | 'epic'
         | 'assignee'
         | 'startDate'
@@ -929,6 +1401,85 @@ export default function BoardPage() {
       const next = updated.find((c) => c.id === cardId);
       if (next) setActiveCardModal(next);
     }
+  };
+
+  const handleCreateProjectLabel = (label: CardLabel) => {
+    if (projectLabels.some((l) => l.name.toLowerCase() === label.name.toLowerCase())) return;
+    const next = [...projectLabels, label];
+    setProjectLabels(next);
+    saveBoardPart({ labels: next });
+  };
+
+  const handleUpdateProjectLabels = (labels: CardLabel[]) => {
+    setProjectLabels(labels);
+    saveBoardPart({ labels });
+  };
+
+  const handleUpdateProjectTheme = (theme: ProjectTheme) => {
+    setProjectTheme(theme);
+    saveBoardPart({ theme });
+  };
+
+  const handleArchiveCard = (cardId: string) => {
+    const now = getNowIso();
+    const updated = cards.map((c) =>
+      c.id === cardId ? { ...c, archived: true, archivedAt: now, pinned: false, updatedAt: now } : c
+    );
+    saveCards(updated);
+    if (activeCardModal?.id === cardId) setActiveCardModal(null);
+    addToast('info', t.cardArchivedToast);
+  };
+
+  const handleRestoreCard = (cardId: string) => {
+    const now = getNowIso();
+    const updated = cards.map((c) =>
+      c.id === cardId ? { ...c, archived: false, archivedAt: undefined, updatedAt: now } : c
+    );
+    saveCards(updated);
+    if (activeCardModal?.id === cardId) {
+      const next = updated.find((c) => c.id === cardId);
+      if (next) setActiveCardModal(next);
+    }
+    addToast('success', t.cardRestoredToast);
+  };
+
+  const handleTogglePin = (cardId: string) => {
+    const now = getNowIso();
+    const updated = cards.map((c) =>
+      c.id === cardId ? { ...c, pinned: !c.pinned, updatedAt: now } : c
+    );
+    saveCards(updated);
+    if (activeCardModal?.id === cardId) {
+      const next = updated.find((c) => c.id === cardId);
+      if (next) setActiveCardModal(next);
+    }
+    addToast('info', t.cardPinnedToast);
+  };
+
+  const handleAddProjectModule = (name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    if (projectModules.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return;
+    const next: ProjectModule[] = [
+      ...projectModules,
+      { id: generateId('mod'), name: clean, color: projectTheme.accentColor || '#5B55EA', pinned: false },
+    ];
+    setProjectModules(next);
+    saveBoardPart({ modules: next });
+  };
+
+  const handleToggleModulePin = (moduleName: string) => {
+    const existing = projectModules.find((m) => m.name.toLowerCase() === moduleName.toLowerCase());
+    const next = existing
+      ? projectModules.map((m) =>
+          m.name.toLowerCase() === moduleName.toLowerCase() ? { ...m, pinned: !m.pinned } : m
+        )
+      : [
+          ...projectModules,
+          { id: generateId('mod'), name: moduleName, color: projectTheme.accentColor || '#5B55EA', pinned: true },
+        ];
+    setProjectModules(next);
+    saveBoardPart({ modules: next });
   };
 
   const handleShiftCardSchedule = (targetCard: KanbanCard, deltaDays: number) => {
@@ -1103,11 +1654,6 @@ export default function BoardPage() {
     saveBoardPart({ history: newHistory });
   };
 
-  const saveComments = (newComments: CardComment[]) => {
-    setComments(newComments);
-    saveBoardPart({ comments: newComments });
-  };
-
   const saveBugReport = async (cardId: string, draft: CardBugDraft, image: File | null) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
     const form = new FormData();
@@ -1210,7 +1756,7 @@ export default function BoardPage() {
 
     // Check WIP limit on target column
     if (targetCol.wipLimit !== null) {
-      const currentCardsInTarget = cards.filter((c) => c.columnId === targetColId).length;
+      const currentCardsInTarget = cards.filter((c) => !c.archived && c.columnId === targetColId).length;
       if (currentCardsInTarget >= targetCol.wipLimit) {
         addToast(
           'warning',
@@ -1310,7 +1856,9 @@ export default function BoardPage() {
     title: string;
     description: string;
     epic: string;
+    workType: WorkType;
     priority: Priority;
+    labels: CardLabel[];
     columnId: string;
     assigneeName: string;
     dueDate: string;
@@ -1319,7 +1867,7 @@ export default function BoardPage() {
     // Check WIP limit on target column
     const targetCol = columns.find((c) => c.id === newCardData.columnId);
     if (targetCol && targetCol.wipLimit !== null) {
-      const currentCount = cards.filter((c) => c.columnId === newCardData.columnId).length;
+      const currentCount = cards.filter((c) => !c.archived && c.columnId === newCardData.columnId).length;
       if (currentCount >= targetCol.wipLimit) {
         addToast(
           'warning',
@@ -1336,7 +1884,9 @@ export default function BoardPage() {
       title: newCardData.title,
       description: newCardData.description,
       epic: newCardData.epic,
+      workType: newCardData.workType,
       priority: newCardData.priority,
+      labels: newCardData.labels,
       assignee: {
         name: newCardData.assigneeName,
         initials: newCardData.assigneeName
@@ -1543,7 +2093,7 @@ export default function BoardPage() {
     const targetColId = columns[0]?.id || sourceCard.columnId || 'backlog';
     const targetCol = columns.find((c) => c.id === targetColId);
     if (targetCol && targetCol.wipLimit !== null) {
-      const currentCount = cards.filter((c) => c.columnId === targetColId).length;
+      const currentCount = cards.filter((c) => !c.archived && c.columnId === targetColId).length;
       if (currentCount >= targetCol.wipLimit) {
         addToast(
           'warning',
@@ -1610,38 +2160,107 @@ export default function BoardPage() {
     addToast('success', 'WIP Limit Diperbarui', 'Konfigurasi batas kartu aktif tersimpan.');
   };
 
+  const handleMarkDone = (cardId: string) => {
+    const doneCol =
+      columns.find((c) => /done|selesai|complete/i.test(c.name)) || columns[columns.length - 1];
+    const target = cards.find((c) => c.id === cardId);
+    if (!doneCol || !target) return;
+    if (target.columnId !== doneCol.id) {
+      handleMoveCard(cardId, doneCol.id);
+    }
+    addToast('success', t.cardDoneToast, target.title);
+  };
+
   // --- BACKUP & RESET ---
   const handleExportData = () => {
-    const data = {
+    const data: BoardSnapshot = {
+      schemaVersion: 2,
       columns,
       cards,
       history,
       comments,
+      labels: projectLabels,
+      modules: projectModules,
+      theme: projectTheme,
       exportedAt: getNowIso(),
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `flowboard-backup.json`;
+    a.download = `flowboard-${projectKeyRef.current}-backup.json`;
     a.click();
     URL.revokeObjectURL(url);
     addToast('success', 'Data Diekspor', 'File JSON backup FlowBoard berhasil diunduh.');
   };
 
+  const applyImportedSnapshot = (nextSnap: BoardSnapshot) => {
+    const nextColumns = Array.isArray(nextSnap.columns) ? nextSnap.columns : columns;
+    const nextCards = Array.isArray(nextSnap.cards) ? nextSnap.cards : cards;
+    const nextHistory = Array.isArray(nextSnap.history) ? nextSnap.history : history;
+    const nextComments = Array.isArray(nextSnap.comments) ? nextSnap.comments : comments;
+    const nextLabels =
+      Array.isArray(nextSnap.labels) && nextSnap.labels.length > 0 ? nextSnap.labels : projectLabels;
+    const nextModules = Array.isArray(nextSnap.modules) ? nextSnap.modules : projectModules;
+    const nextTheme = nextSnap.theme || projectTheme;
+
+    setColumns(nextColumns);
+    setCards(nextCards);
+    setHistory(nextHistory);
+    setComments(nextComments);
+    setProjectLabels(nextLabels);
+    setProjectModules(nextModules);
+    setProjectTheme(nextTheme);
+    saveBoardPart({
+      columns: nextColumns,
+      cards: nextCards,
+      history: nextHistory,
+      comments: nextComments,
+      labels: nextLabels,
+      modules: nextModules,
+      theme: nextTheme,
+    });
+  };
+
   const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    handleImportDataWithMode(file, 'replace');
+  };
 
+  const handleImportDataWithMode = (file: File, mode: 'merge' | 'replace') => {
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const parsed = JSON.parse(event.target?.result as string);
+        const parsed = JSON.parse(event.target?.result as string) as Partial<BoardSnapshot>;
         if (parsed.cards && parsed.columns) {
-          saveCards(parsed.cards);
-          saveColumns(parsed.columns);
-          if (parsed.history) saveHistory(parsed.history);
-          if (parsed.comments) saveComments(parsed.comments);
+          if (mode === 'merge') {
+            const merged = mergeBoardSnapshots(
+              {
+                schemaVersion: 2,
+                columns,
+                cards,
+                history,
+                comments,
+                labels: projectLabels,
+                modules: projectModules,
+                theme: projectTheme,
+              },
+              parsed
+            ) as BoardSnapshot;
+            applyImportedSnapshot(merged);
+          } else {
+            applyImportedSnapshot({
+              schemaVersion: 2,
+              columns: parsed.columns,
+              cards: parsed.cards,
+              history: parsed.history || [],
+              comments: parsed.comments || [],
+              labels: parsed.labels || projectLabels,
+              modules: parsed.modules || [],
+              theme: parsed.theme || projectTheme,
+            });
+          }
           addToast('success', 'Data Berhasil Diimpor', 'Papan telah diperbarui dari file cadangan.');
         } else {
           addToast('error', 'Format File Tidak Valid', 'Struktur file JSON tidak sesuai.');
@@ -1653,14 +2272,63 @@ export default function BoardPage() {
     reader.readAsText(file);
   };
 
-  // Filtered Cards (supports smart Jira/Linear operators + itemKey matching)
+  const handleRestoreSnapshot = (snapshot: BoardSnapshot) => {
+    if (!snapshot || !Array.isArray(snapshot.cards) || !Array.isArray(snapshot.columns)) return;
+    applyImportedSnapshot(snapshot);
+    addToast('success', t.cardRestoredToast, 'Snapshot harian berhasil dipulihkan.');
+  };
+
+  // Separate active cards from archived cards (OpenBoard Archive Parity)
+  const activeCards = useMemo(() => cards.filter((c) => !c.archived), [cards]);
+  const archivedCards = useMemo(() => cards.filter((c) => Boolean(c.archived)), [cards]);
+  const pinnedCards = useMemo(() => activeCards.filter((c) => Boolean(c.pinned)), [activeCards]);
+
+  // Aggregate Modules / Epics with progress + pin state
+  const modulesSummary = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; total: number; done: number; pinned: boolean; color: string }
+    >();
+    for (const m of projectModules) {
+      map.set(m.name.toLowerCase(), {
+        name: m.name,
+        total: 0,
+        done: 0,
+        pinned: Boolean(m.pinned),
+        color: m.color || projectTheme.accentColor || '#5B55EA',
+      });
+    }
+    for (const card of activeCards) {
+      const epicName = (card.epic || '').trim();
+      if (!epicName) continue;
+      const key = epicName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          name: epicName,
+          total: 0,
+          done: 0,
+          pinned: false,
+          color: projectTheme.accentColor || '#5B55EA',
+        });
+      }
+      const entry = map.get(key)!;
+      entry.total += 1;
+      const colName = columns.find((col) => col.id === card.columnId)?.name || '';
+      if (/done|selesai|complete/i.test(colName)) entry.done += 1;
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => Number(b.pinned) - Number(a.pinned) || b.total - a.total || a.name.localeCompare(b.name)
+    );
+  }, [activeCards, projectModules, columns, projectTheme.accentColor]);
+
+  // Filtered Cards (supports smart Jira/Linear operators + itemKey + type + label + pin)
   const filteredCards = useMemo(() => {
     const savedQuery = savedFilters.find((filter) => filter.id === activeSavedFilter)?.query || {};
     const savedSearch = typeof savedQuery.search === 'string' ? savedQuery.search : '';
     const savedPriority = typeof savedQuery.priority === 'string' ? savedQuery.priority : '';
     const savedStatus = typeof savedQuery.status === 'string' ? savedQuery.status : '';
     const trimmedQ = searchQuery.trim().toLowerCase();
-    return cards.filter((card) => {
+    return activeCards.filter((card) => {
       const bugCount = bugReports[card.id]?.length || 0;
       const cardItemKey = itemKeyByCardId[card.id]?.toLowerCase() || '';
       const matchesKey = Boolean(trimmedQ && cardItemKey && cardItemKey.includes(trimmedQ));
@@ -1673,6 +2341,13 @@ export default function BoardPage() {
         (selectedPriority === 'all' || card.priority === selectedPriority) &&
         (!savedPriority || card.priority === savedPriority);
 
+      const matchesWorkType =
+        selectedWorkType === 'all' || (card.workType || 'task') === selectedWorkType;
+
+      const matchesLabel =
+        selectedLabelId === 'all' ||
+        Boolean(card.labels?.some((lbl) => lbl.id === selectedLabelId || lbl.name === selectedLabelId));
+
       const matchesEpic =
         (selectedEpic === 'all' || card.epic === selectedEpic) &&
         (!savedStatus || card.columnId === savedStatus);
@@ -1680,23 +2355,30 @@ export default function BoardPage() {
       const matchesAssignee =
         selectedAssignee === 'all' || card.assignee?.name === selectedAssignee;
       const matchesBug = !onlyWithBugs || bugCount > 0;
+      const matchesPinned = !onlyPinned || Boolean(card.pinned);
 
       return (
         matchesSearch &&
         matchesSavedSearch &&
         matchesPriority &&
+        matchesWorkType &&
+        matchesLabel &&
         matchesEpic &&
         matchesAssignee &&
-        matchesBug
+        matchesBug &&
+        matchesPinned
       );
     });
   }, [
-    cards,
+    activeCards,
     searchQuery,
     selectedPriority,
+    selectedWorkType,
+    selectedLabelId,
     selectedEpic,
     selectedAssignee,
     onlyWithBugs,
+    onlyPinned,
     bugReports,
     savedFilters,
     activeSavedFilter,
@@ -1706,46 +2388,51 @@ export default function BoardPage() {
 
   // Unique Epics, Assignees, Dependency Options & Column Counts
   const epics = useMemo(() => {
-    return Array.from(new Set(cards.map((c) => c.epic).filter(Boolean)));
-  }, [cards]);
+    return Array.from(
+      new Set([...projectModules.map((m) => m.name), ...activeCards.map((c) => c.epic)].filter(Boolean))
+    );
+  }, [activeCards, projectModules]);
   const assignees = useMemo(() => {
     return Array.from(
-      new Set(cards.map((c) => c.assignee?.name).filter((n): n is string => Boolean(n)))
+      new Set(activeCards.map((c) => c.assignee?.name).filter((n): n is string => Boolean(n)))
     );
-  }, [cards]);
+  }, [activeCards]);
   const assigneeOptions = useMemo(() => {
     return Array.from(new Set([...assignees, ...mentionCandidates, userName].filter(Boolean)));
   }, [assignees, mentionCandidates, userName]);
   const dependencyOptions = useMemo(() => {
-    return cards.map((c) => ({
+    return activeCards.map((c) => ({
       key: itemKeyByCardId[c.id] || c.id.slice(0, 8),
       title: c.title,
       cardId: c.id,
     }));
-  }, [cards, itemKeyByCardId]);
+  }, [activeCards, itemKeyByCardId]);
   const columnCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const card of cards) counts[card.columnId] = (counts[card.columnId] || 0) + 1;
+    for (const card of activeCards) counts[card.columnId] = (counts[card.columnId] || 0) + 1;
     return counts;
-  }, [cards]);
+  }, [activeCards]);
   const activeFilterCount =
     (selectedPriority !== 'all' ? 1 : 0) +
+    (selectedWorkType !== 'all' ? 1 : 0) +
+    (selectedLabelId !== 'all' ? 1 : 0) +
     (selectedEpic !== 'all' ? 1 : 0) +
     (selectedAssignee !== 'all' ? 1 : 0) +
     (onlyWithBugs ? 1 : 0) +
+    (onlyPinned ? 1 : 0) +
     (activeSavedFilter ? 1 : 0) +
     (swimlaneBy !== 'none' ? 1 : 0) +
     (roleLens !== 'all' ? 1 : 0);
   const hasActiveFilters = Boolean(searchQuery || activeFilterCount > 0);
-  const doneCount = cards.filter((card) =>
+  const doneCount = activeCards.filter((card) =>
     /done|selesai/i.test(columns.find((column) => column.id === card.columnId)?.name || '')
   ).length;
-  const inProgressCount = cards.filter((card) =>
+  const inProgressCount = activeCards.filter((card) =>
     /progress|dikerjakan|berjalan/i.test(
       columns.find((column) => column.id === card.columnId)?.name || ''
     )
   ).length;
-  const progressPercent = cards.length ? Math.round((doneCount / cards.length) * 100) : 0;
+  const progressPercent = activeCards.length ? Math.round((doneCount / activeCards.length) * 100) : 0;
 
   const swimlaneGroups = useMemo(() => {
     if (swimlaneBy === 'none') {
@@ -1757,17 +2444,26 @@ export default function BoardPage() {
       if (swimlaneBy === 'assignee') key = card.assignee?.name || 'Unassigned';
       else if (swimlaneBy === 'epic') key = card.epic || 'No Epic';
       else if (swimlaneBy === 'priority') {
-        key = card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow;
+        key =
+          card.priority === 'urgent'
+            ? t.prioUrgent
+            : card.priority === 'high'
+            ? t.prioHigh
+            : card.priority === 'medium'
+            ? t.prioMedium
+            : card.priority === 'low'
+            ? t.prioLow
+            : t.prioNone;
       }
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(card);
     }
     return Array.from(map.entries()).map(([key, list]) => ({ key, label: key, cards: list }));
-  }, [filteredCards, swimlaneBy, t.prioHigh, t.prioMedium, t.prioLow]);
+  }, [filteredCards, swimlaneBy, t.prioUrgent, t.prioHigh, t.prioMedium, t.prioLow, t.prioNone]);
 
   const prByCardId = useMemo(() => {
     const map: Record<string, { state: 'open' | 'merged'; count: number; url?: string | null }> = {};
-    if (!gitEvents.length || !cards.length) return map;
+    if (!gitEvents.length || !activeCards.length) return map;
     for (const ev of gitEvents) {
       const eventType = (ev.event_type || '').toLowerCase();
       if (!eventType.includes('pull') && !eventType.includes('pr') && !eventType.includes('merge')) continue;
@@ -1775,7 +2471,7 @@ export default function BoardPage() {
         (ev.status || '').toLowerCase() === 'merged' ||
         eventType.includes('merged') ||
         Boolean((ev.metadata as { merged?: unknown } | null)?.merged);
-      const matchedCard = cards.find((c) => {
+      const matchedCard = activeCards.find((c) => {
         if (ev.item_id && c.id === ev.item_id) return true;
         if (ev.item_key && c.id === ev.item_key) return true;
         if (ev.branch_name) {
@@ -1800,7 +2496,7 @@ export default function BoardPage() {
       };
     }
     return map;
-  }, [gitEvents, cards]);
+  }, [gitEvents, activeCards]);
 
   const opsCardSignals = useMemo(() => {
     const activeSprint =
@@ -1834,8 +2530,8 @@ export default function BoardPage() {
     }
 
     const qaByCardId: Record<string, { total: number; passed: number; failed: number; blocked: number }> = {};
-    if (opsSummary && opsSummary.testCases.length > 0 && cards.length > 0) {
-      for (const card of cards) {
+    if (opsSummary && opsSummary.testCases.length > 0 && activeCards.length > 0) {
+      for (const card of activeCards) {
         const linkedItem = itemByLegacyCard.get(card.id);
         const cardTitleLower = card.title.trim().toLowerCase();
         const cardIdLower = card.id.toLowerCase();
@@ -1882,7 +2578,7 @@ export default function BoardPage() {
       activeSprintCardIds,
       qaByCardId,
     };
-  }, [opsSummary, cards]);
+  }, [opsSummary, activeCards]);
 
   useEffect(() => {
     keyboardCtxRef.current = {
@@ -1892,12 +2588,24 @@ export default function BoardPage() {
       userRole,
       userName,
       hasModalOpen: Boolean(
-        activeCardModal || isNewCardModalOpen || isSettingsOpen || isShortcutsModalOpen
+        activeCardModal ||
+          isNewCardModalOpen ||
+          isSettingsOpen ||
+          isShortcutsModalOpen ||
+          isArchiveOpen ||
+          isModulesOpen ||
+          isDownloadLocalOpen
       ),
       onOpenCard: (card, tab) => {
         setModalInitialTab(tab);
         setActiveCardModal(card);
         void loadAttachmentsForCard(card.id);
+      },
+      onMovePrev: (card) => {
+        const colIdx = columns.findIndex((c) => c.id === card.columnId);
+        if (colIdx > 0) {
+          handleMoveCard(card.id, columns[colIdx - 1].id);
+        }
       },
       onMoveNext: (card) => {
         const colIdx = columns.findIndex((c) => c.id === card.columnId);
@@ -1905,6 +2613,13 @@ export default function BoardPage() {
           handleMoveCard(card.id, columns[colIdx + 1].id);
         }
       },
+      onMarkDone: handleMarkDone,
+      onToggleArchive: (cardId) => {
+        const target = cards.find((c) => c.id === cardId);
+        if (target?.archived) handleRestoreCard(cardId);
+        else handleArchiveCard(cardId);
+      },
+      onTogglePin: handleTogglePin,
       onToggleSelect: toggleCardSelection,
       onAssignToMe: (cardId) => {
         const initials = userName.slice(0, 2).toUpperCase() || 'ME';
@@ -1985,7 +2700,7 @@ export default function BoardPage() {
           isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
         }`}
       >
-        {/* Card Header: Selection, Key · Epic & Priority */}
+        {/* Card Header: Selection, Key · Epic, Pin & 5-Level Priority */}
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             {userRole !== 'viewer' && (
@@ -2000,27 +2715,99 @@ export default function BoardPage() {
                 }`}
               />
             )}
+            {card.pinned && <Pin className="h-3 w-3 text-amber-500 shrink-0" />}
             {cardKey && (
               <span className="font-mono text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
                 {cardKey}
               </span>
             )}
-            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[125px]">
+            <span className="font-medium text-slate-500 dark:text-slate-400 truncate max-w-[110px]">
               {cardKey ? `· ${card.epic}` : card.epic}
             </span>
           </div>
-          <span
-            className={`font-semibold shrink-0 ${
-              card.priority === 'high'
-                ? 'text-red-600 dark:text-red-400'
+          <div className="flex items-center gap-1.5 shrink-0">
+            {userRole !== 'viewer' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleTogglePin(card.id);
+                }}
+                title={card.pinned ? 'Unpin' : 'Pin'}
+                className={`p-0.5 rounded transition-opacity ${
+                  card.pinned
+                    ? 'text-amber-500 opacity-100'
+                    : 'text-slate-300 hover:text-amber-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+                }`}
+              >
+                <Pin className="h-3 w-3" />
+              </button>
+            )}
+            <span
+              className={`font-semibold shrink-0 ${
+                card.priority === 'urgent'
+                  ? 'text-rose-700 dark:text-rose-400'
+                  : card.priority === 'high'
+                  ? 'text-red-600 dark:text-red-400'
+                  : card.priority === 'medium'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : card.priority === 'low'
+                  ? 'text-slate-500 dark:text-slate-400'
+                  : 'text-slate-400 dark:text-slate-500'
+              }`}
+            >
+              {card.priority === 'urgent'
+                ? t.prioUrgent
+                : card.priority === 'high'
+                ? t.prioHigh
                 : card.priority === 'medium'
-                ? 'text-amber-600 dark:text-amber-400'
-                : 'text-slate-500 dark:text-slate-400'
-            }`}
-          >
-            {card.priority === 'high' ? t.prioHigh : card.priority === 'medium' ? t.prioMedium : t.prioLow}
-          </span>
+                ? t.prioMedium
+                : card.priority === 'low'
+                ? t.prioLow
+                : t.prioNone}
+            </span>
+          </div>
         </div>
+
+        {/* Work Type & Colored Multi-Labels */}
+        {(card.workType || (card.labels && card.labels.length > 0)) && (
+          <div className="flex flex-wrap items-center gap-1">
+            {card.workType && (
+              <span
+                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${
+                  card.workType === 'bug'
+                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                    : card.workType === 'feature'
+                    ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                    : card.workType === 'spike'
+                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                {t.workTypes[card.workType]}
+              </span>
+            )}
+            {(card.labels || []).slice(0, 3).map((lbl) => (
+              <span
+                key={lbl.id}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium border"
+                style={{
+                  borderColor: `${lbl.color}40`,
+                  backgroundColor: `${lbl.color}14`,
+                  color: lbl.color,
+                }}
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: lbl.color }} />
+                {lbl.name}
+              </span>
+            ))}
+            {(card.labels?.length || 0) > 3 && (
+              <span className="font-mono text-[10px] text-slate-400">
+                +{(card.labels?.length || 0) - 3}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Card Title */}
         <h3 className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-2">
@@ -2213,6 +3000,7 @@ export default function BoardPage() {
       <WorkspaceTopBar
         project={projectKey}
         projectName={projectName}
+        projectTheme={projectTheme}
         activeSection="board"
         lang={lang}
         onChangeLang={setLang}
@@ -2220,7 +3008,8 @@ export default function BoardPage() {
         projectsOverride={projectsList}
         onSwitchProject={(nextKey) => {
           window.localStorage.setItem('flowboard.activeProject', nextKey);
-          window.history.replaceState({}, '', `/board?project=${encodeURIComponent(nextKey)}`);
+          const localSuffix = isLocalMode ? '&local=1' : '';
+          window.history.replaceState({}, '', `/board?project=${encodeURIComponent(nextKey)}${localSuffix}`);
           deepLinkOpenedRef.current = '';
           setFocusedCardId(null);
           setActiveCardModal(null);
@@ -2231,6 +3020,52 @@ export default function BoardPage() {
         }}
         rightExtra={
           <div className="flex items-center gap-1.5">
+            {isLocalMode && (
+              <button
+                type="button"
+                onClick={() => setIsDownloadLocalOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                title={t.localBadge}
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>{t.localBadge}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsModulesOpen(true)}
+              title={t.modulesTitle}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Boxes className="h-4 w-4 text-indigo-500" />
+              <span className="hidden xl:inline">{t.modulesBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsArchiveOpen(true)}
+              title={t.archiveTitle}
+              className="relative inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <Archive className="h-4 w-4" />
+              <span className="hidden xl:inline">{t.archiveBtn}</span>
+              {archivedCards.length > 0 && (
+                <span className="rounded bg-slate-200 px-1 font-mono text-[10px] font-semibold text-slate-700 tabular-nums dark:bg-slate-700 dark:text-slate-200">
+                  {archivedCards.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsDownloadLocalOpen(true)}
+              title={lang === 'id' ? 'Instal Desktop & Server WiFi LAN' : 'Install Desktop & WiFi LAN'}
+              className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            >
+              <HardDrive className="h-4 w-4" />
+            </button>
+
             {liveConnected && activeTeammates.length > 0 && (
               <span
                 title={activeTeammates.map((p) => p.userName).join(', ')}
@@ -2464,14 +3299,47 @@ export default function BoardPage() {
                         className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       >
                         <option value="all">{t.allPriorities}</option>
+                        <option value="urgent">{t.prioUrgent}</option>
                         <option value="high">{t.prioHigh}</option>
                         <option value="medium">{t.prioMedium}</option>
                         <option value="low">{t.prioLow}</option>
+                        <option value="none">{t.prioNone}</option>
                       </select>
                     </label>
 
                     <label className="block text-[11px] font-medium text-slate-500">
-                      Epic
+                      {t.typeLabel}
+                      <select
+                        value={selectedWorkType}
+                        onChange={(e) => setSelectedWorkType(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="all">{t.allTypes}</option>
+                        <option value="feature">{t.workTypes.feature}</option>
+                        <option value="bug">{t.workTypes.bug}</option>
+                        <option value="task">{t.workTypes.task}</option>
+                        <option value="spike">{t.workTypes.spike}</option>
+                      </select>
+                    </label>
+
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      {t.labelFilter}
+                      <select
+                        value={selectedLabelId}
+                        onChange={(e) => setSelectedLabelId(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      >
+                        <option value="all">{t.allLabels}</option>
+                        {projectLabels.map((lbl) => (
+                          <option key={lbl.id} value={lbl.id}>
+                            {lbl.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block text-[11px] font-medium text-slate-500">
+                      Epic / Modul
                       <select
                         value={selectedEpic}
                         onChange={(e) => setSelectedEpic(e.target.value)}
@@ -2580,6 +3448,16 @@ export default function BoardPage() {
                     <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
                       <input
                         type="checkbox"
+                        checked={onlyPinned}
+                        onChange={(e) => setOnlyPinned(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-amber-500"
+                      />
+                      <span>{t.onlyPinnedToggle}</span>
+                    </label>
+
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
                         checked={showKpiStrip}
                         onChange={(e) => {
                           const next = e.target.checked;
@@ -2598,9 +3476,12 @@ export default function BoardPage() {
                       onClick={() => {
                         setSearchQuery('');
                         setSelectedPriority('all');
+                        setSelectedWorkType('all');
+                        setSelectedLabelId('all');
                         setSelectedEpic('all');
                         setSelectedAssignee('all');
                         setOnlyWithBugs(false);
+                        setOnlyPinned(false);
                         setActiveSavedFilter('');
                         setSwimlaneBy('none');
                         setRoleLens('all');
@@ -2627,11 +3508,51 @@ export default function BoardPage() {
           </div>
         </div>
 
+        {/* Pinned Quick Access Strip */}
+        {pinnedCards.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200/80 bg-amber-50/40 px-4 py-1.5 text-xs sm:px-6 dark:border-slate-800 dark:bg-amber-950/10 shrink-0 scrollbar-none">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+              <Pin className="h-3 w-3" />
+              {t.pinStripLabel}
+            </span>
+            {pinnedCards.map((pCard) => (
+              <div
+                key={pCard.id}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-2xs dark:border-amber-900/50 dark:bg-slate-900 dark:text-slate-200 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFocusedCardId(pCard.id);
+                    setModalInitialTab('detail');
+                    setActiveCardModal(pCard);
+                    void loadAttachmentsForCard(pCard.id);
+                  }}
+                  className="max-w-[160px] truncate hover:text-indigo-600 dark:hover:text-indigo-400"
+                >
+                  {itemKeyByCardId[pCard.id] ? `${itemKeyByCardId[pCard.id]} · ` : ''}
+                  {pCard.title}
+                </button>
+                {userRole !== 'viewer' && (
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePin(pCard.id)}
+                    aria-label="Unpin"
+                    className="text-slate-400 hover:text-amber-600"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Optional KPI Strip (Collapsed by default for maximum Kanban canvas height) */}
         {showKpiStrip && (
           <section className="grid grid-cols-2 xl:grid-cols-4 gap-3 px-4 sm:px-6 pt-4 pb-1 shrink-0">
             {[
-              { label: t.kpiTotal, value: cards.length, Icon: Layers },
+              { label: t.kpiTotal, value: activeCards.length, Icon: Layers },
               { label: t.kpiDoing, value: inProgressCount, Icon: CircleDashed },
               { label: t.kpiDone, value: doneCount, Icon: CircleCheck },
               { label: t.kpiProgress, value: `${progressPercent}%`, Icon: BarChart3 },
@@ -2681,9 +3602,11 @@ export default function BoardPage() {
                 className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
               >
                 <option value="">{t.bulkPriority}</option>
+                <option value="urgent">{t.prioUrgent}</option>
                 <option value="high">{t.prioHigh}</option>
                 <option value="medium">{t.prioMedium}</option>
                 <option value="low">{t.prioLow}</option>
+                <option value="none">{t.prioNone}</option>
               </select>
               <button
                 type="button"
@@ -2735,7 +3658,23 @@ export default function BoardPage() {
         {/* --- KANBAN COLUMNS CANVAS --- */}
         {boardView === 'board' ? (
           swimlaneBy === 'none' ? (
-            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden p-4 sm:p-6 bg-[#F8F9FB] dark:bg-slate-950">
+            <div
+              className={`flex-1 min-h-0 overflow-x-auto overflow-y-hidden p-4 sm:p-6 transition-colors ${
+                projectTheme.sidebarTone === 'dark'
+                  ? 'bg-slate-900/95'
+                  : 'bg-[#F8F9FB] dark:bg-slate-950'
+              }`}
+              style={{
+                backgroundColor:
+                  projectTheme.sidebarTone === 'tinted' && projectTheme.accentColor
+                    ? `${projectTheme.accentColor}0D`
+                    : undefined,
+                backgroundImage: projectTheme.grain
+                  ? 'radial-gradient(rgba(100,116,139,0.14) 1px, transparent 0)'
+                  : undefined,
+                backgroundSize: projectTheme.grain ? '18px 18px' : undefined,
+              }}
+            >
               <div className="perspective-deep flex gap-4 h-full items-start snap-x snap-mandatory sm:snap-none">
                 {columns.map((column) => {
                   const columnCards = filteredCards.filter((c) => c.columnId === column.id);
@@ -2927,11 +3866,15 @@ export default function BoardPage() {
                         {columns.find((column) => column.id === card.columnId)?.name || card.columnId}
                       </td>
                       <td className="p-3.5 capitalize">
-                        {card.priority === 'high'
-                          ? t.prioHigh
-                          : card.priority === 'medium'
-                            ? t.prioMedium
-                            : t.prioLow}
+                        {card.priority === 'urgent'
+                          ? t.prioUrgent
+                          : card.priority === 'high'
+                            ? t.prioHigh
+                            : card.priority === 'medium'
+                              ? t.prioMedium
+                              : card.priority === 'low'
+                                ? t.prioLow
+                                : t.prioNone}
                       </td>
                       <td className="p-3.5">{card.assignee?.name || '—'}</td>
                       <td className="p-3.5 font-mono tabular-nums">{card.dueDate || '—'}</td>
@@ -3239,11 +4182,13 @@ export default function BoardPage() {
                         )}
                         <span
                           className={`absolute top-0.5 h-4 rounded-full ${
-                            card.priority === 'high'
-                              ? 'bg-rose-500'
-                              : card.priority === 'medium'
-                                ? 'bg-indigo-600 dark:bg-indigo-500'
-                                : 'bg-slate-500'
+                            card.priority === 'urgent'
+                              ? 'bg-rose-700'
+                              : card.priority === 'high'
+                                ? 'bg-rose-500'
+                                : card.priority === 'medium'
+                                  ? 'bg-indigo-600 dark:bg-indigo-500'
+                                  : 'bg-slate-500'
                           }`}
                           style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                         />
@@ -3325,6 +4270,11 @@ export default function BoardPage() {
         projectKey={projectKey}
         itemKey={activeCardModal ? itemKeyByCardId[activeCardModal.id] : undefined}
         availableEpics={epics}
+        availableLabels={projectLabels}
+        onCreateProjectLabel={handleCreateProjectLabel}
+        onArchiveCard={handleArchiveCard}
+        onRestoreCard={handleRestoreCard}
+        onMarkDone={handleMarkDone}
         assigneeOptions={assigneeOptions}
         dependencyOptions={dependencyOptions}
       />
@@ -3334,6 +4284,7 @@ export default function BoardPage() {
         onClose={() => setIsNewCardModalOpen(false)}
         columns={columns}
         defaultColumnId={targetColumnForNewCard}
+        availableLabels={projectLabels}
         onAddCard={handleCreateCard}
       />
 
@@ -3345,7 +4296,18 @@ export default function BoardPage() {
         onUpdateWipLimit={handleUpdateWipLimit}
         onExportData={handleExportData}
         onImportData={handleImportData}
+        onImportDataWithMode={handleImportDataWithMode}
+        onRestoreSnapshot={handleRestoreSnapshot}
         projectKey={projectKey}
+        projectName={projectName}
+        projectTheme={projectTheme}
+        onUpdateProjectTheme={handleUpdateProjectTheme}
+        projectLabels={projectLabels}
+        onUpdateProjectLabels={handleUpdateProjectLabels}
+        onOpenLocalWifiModal={() => {
+          setIsSettingsOpen(false);
+          setIsDownloadLocalOpen(true);
+        }}
       />
 
       <HistoryDrawer
@@ -3359,6 +4321,238 @@ export default function BoardPage() {
             void loadAttachmentsForCard(found.id);
           }
         }}
+      />
+
+      {/* Modules / Epics Tracker Modal */}
+      {isModulesOpen && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsModulesOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Boxes className="h-4 w-4 text-indigo-600" />
+                  {t.modulesTitle}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.modulesDesc}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModulesOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {userRole !== 'viewer' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newModuleName.trim()) return;
+                  handleAddProjectModule(newModuleName);
+                  setNewModuleName('');
+                }}
+                className="mt-4 flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={newModuleName}
+                  onChange={(e) => setNewModuleName(e.target.value)}
+                  placeholder={t.moduleAddPlaceholder}
+                  className="flex-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  {t.moduleAddBtn}
+                </button>
+              </form>
+            )}
+
+            <div className="mt-4 max-h-80 space-y-2.5 overflow-y-auto">
+              {modulesSummary.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">{t.modulesEmpty}</p>
+              ) : (
+                modulesSummary.map((mod) => {
+                  const pct = mod.total > 0 ? Math.round((mod.done / mod.total) * 100) : 0;
+                  return (
+                    <div
+                      key={mod.name}
+                      className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: mod.color }}
+                          />
+                          <span className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+                            {mod.name}
+                          </span>
+                          <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                            {mod.done}/{mod.total} {t.moduleDoneSuffix} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {userRole !== 'viewer' && (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleModulePin(mod.name)}
+                              className={`rounded-md p-1 transition-colors ${
+                                mod.pinned
+                                  ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                                  : 'text-slate-400 hover:text-amber-500'
+                              }`}
+                              title={mod.pinned ? 'Unpin module' : 'Pin module'}
+                            >
+                              {mod.pinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEpic(mod.name);
+                              setIsModulesOpen(false);
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400"
+                          >
+                            {t.moduleFilterBtn}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{ width: `${pct}%`, backgroundColor: mod.color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Archive Drawer Modal (1-Click Restore / Permanent Delete) */}
+      {isArchiveOpen && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsArchiveOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div>
+                <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Archive className="h-4 w-4 text-indigo-600" />
+                  {t.archiveTitle} ({archivedCards.length})
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.archiveDesc}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsArchiveOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {archivedCards.length > 0 && (
+              <div className="mt-3 relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={archiveSearch}
+                  onChange={(e) => setArchiveSearch(e.target.value)}
+                  placeholder={t.archiveSearchPh}
+                  className="w-full rounded-lg border border-slate-200 bg-[#F8F9FB] py-1.5 pl-8 pr-3 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
+              </div>
+            )}
+
+            <div className="mt-4 max-h-80 space-y-2 overflow-y-auto">
+              {archivedCards.filter((c) => {
+                const q = archiveSearch.trim().toLowerCase();
+                return !q || c.title.toLowerCase().includes(q) || (c.epic || '').toLowerCase().includes(q);
+              }).length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">{t.archiveEmpty}</p>
+              ) : (
+                archivedCards
+                  .filter((c) => {
+                    const q = archiveSearch.trim().toLowerCase();
+                    return !q || c.title.toLowerCase().includes(q) || (c.epic || '').toLowerCase().includes(q);
+                  })
+                  .map((archCard) => (
+                    <div
+                      key={archCard.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-800/40"
+                    >
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsArchiveOpen(false);
+                            setActiveCardModal(archCard);
+                          }}
+                          className="block truncate text-left text-xs font-semibold text-slate-900 hover:text-indigo-600 dark:text-white dark:hover:text-indigo-400"
+                        >
+                          {archCard.title}
+                        </button>
+                        <p className="mt-0.5 text-[11px] text-slate-500">
+                          {archCard.epic || '—'} ·{' '}
+                          {columns.find((col) => col.id === archCard.columnId)?.name || archCard.columnId}
+                        </p>
+                      </div>
+                      {userRole !== 'viewer' && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreCard(archCard.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                          >
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                            <span>{t.restoreBtn}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCard(archCard.id)}
+                            title={t.deleteForeverBtn}
+                            className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:hover:bg-rose-950/40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <DownloadLocalModal
+        isOpen={isDownloadLocalOpen}
+        onClose={() => setIsDownloadLocalOpen(false)}
+        lang={lang}
       />
 
       {isShortcutsModalOpen && (

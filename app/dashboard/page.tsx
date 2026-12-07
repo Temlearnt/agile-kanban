@@ -24,6 +24,7 @@ import {
   FileUp,
   FolderKanban,
   GitMerge,
+  HardDrive,
   Kanban,
   KeyRound,
   Layers,
@@ -48,8 +49,23 @@ import { LanguageToggle } from '../../components/LanguageToggle';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { FlowBoardIcon } from '../../components/Logo';
 import { Modal } from '../../components/Modal';
+import { PWAInstallButton } from '../../components/PWAInstallButton';
+import { DownloadLocalModal } from '../../components/DownloadLocalModal';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import {
+  cacheCloudProjects,
+  createBrowserLocalProject,
+  deleteBrowserLocalProject,
+  getBrowserLocalProjects,
+  isLocalModeEnabled,
+  listAllCachedAndLocalProjects,
+  searchProjectsLocally,
+  setLocalModeEnabled,
+  upsertBrowserLocalProject,
+  type LocalProjectRecord,
+} from '../../lib/local-store';
+import type { ProjectTheme } from '../../lib/types';
 
 type ProjectRole = 'superadmin' | 'admin' | 'developer' | 'viewer';
 
@@ -59,6 +75,7 @@ type DashboardCard = {
   columnId?: string;
   priority?: string;
   epic?: string;
+  archived?: boolean;
   dueDate?: string;
   assignee?: { name?: string; initials?: string };
   checklist?: Array<{ id?: string; text?: string; completed?: boolean }>;
@@ -85,6 +102,7 @@ type Project = {
     cards?: DashboardCard[];
     columns?: Array<{ id: string; name?: string; color?: string }>;
     history?: DashboardHistory[];
+    theme?: ProjectTheme;
   };
   release_major: number;
   release_minor: number;
@@ -339,6 +357,9 @@ const COPY = {
     healthMigrationsPending: 'Ada tabel migrasi yang belum dijalankan',
     healthReady: 'Siap',
     healthNotSet: 'Belum diatur',
+    localBadge: 'Mode Lokal',
+    installDesktopBtn: 'Desktop & WiFi',
+    offlineCacheNotice: 'Menampilkan cache offline workspace karena server tidak terjangkau.',
   },
   en: {
     workspaceBrand: 'FlowBoard Workspace',
@@ -544,6 +565,9 @@ const COPY = {
     healthMigrationsPending: 'Some database migrations are pending',
     healthReady: 'Ready',
     healthNotSet: 'Not set',
+    localBadge: 'Local Mode',
+    installDesktopBtn: 'Desktop & WiFi',
+    offlineCacheNotice: 'Showing offline cached workspace because the server is unreachable.',
   },
 } as const;
 
@@ -613,62 +637,113 @@ export default function DashboardPage() {
   const [healthLoading, setHealthLoading] = useState(false);
   const [exportingAudit, setExportingAudit] = useState<'csv' | 'json' | null>(null);
   const [todayIso, setTodayIso] = useState('');
+  const [isLocalMode, setIsLocalMode] = useState(false);
+  const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
-    if (!neon || !isNeonConfigured) {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    if (params?.get('local') === '1') {
+      setLocalModeEnabled(true);
+    }
+    const localActive =
+      params?.get('local') === '1' || isLocalModeEnabled() || !neon || !isNeonConfigured;
+
+    if (localActive) {
+      setIsLocalMode(true);
+      setEmail(lang === 'id' ? 'lokal@perangkat' : 'local@device');
+      let list: Project[] = [];
+      try {
+        const res = await fetch('/api/local/workspace', { cache: 'no-store' });
+        if (res.ok) {
+          const body = await res.json();
+          if (Array.isArray(body.projects) && body.projects.length > 0) {
+            list = body.projects as Project[];
+          }
+        }
+      } catch {
+        // Fallback to browser localStorage
+      }
+      if (list.length === 0) {
+        list = getBrowserLocalProjects() as unknown as Project[];
+      }
+      setProjects(list);
+      setSelectedSidebarProject((prev) =>
+        prev && list.some((p) => p.project_key === prev) ? prev : list[0]?.project_key || ''
+      );
+      setError('');
+      setLoading(false);
+      return;
+    }
+
+    if (!neon) {
       setError(t.errNeon);
       setLoading(false);
       return;
     }
-    const {
-      data: { session },
-      error: sessionError,
-    } = await neon.auth.getSession();
-    if (sessionError || !session) {
-      router.replace('/login');
-      return;
-    }
-    setEmail(session.user.email || '');
-    localStorage.removeItem('flowboard.pendingRole');
-    const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
 
-    const [roleRes, projectsRes, notifRes] = await Promise.all([
-      fetch('/api/account/role', { headers: { Authorization: authHeader }, cache: 'no-store' }),
-      fetch('/api/projects', { headers: { Authorization: authHeader }, cache: 'no-store' }),
-      fetch('/api/notifications', { headers: { Authorization: authHeader }, cache: 'no-store' }).catch(
-        () => null
-      ),
-    ]);
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await neon.auth.getSession();
+      if (sessionError || !session) {
+        router.replace('/login');
+        return;
+      }
+      setEmail(session.user.email || '');
+      localStorage.removeItem('flowboard.pendingRole');
+      const authHeader = `Bearer ${await neon.auth.getJWTToken(false)}`;
 
-    if (roleRes.ok) {
-      const roleData = await roleRes.json();
-      setAccountRole(roleData.role);
-    }
+      const [roleRes, projectsRes, notifRes] = await Promise.all([
+        fetch('/api/account/role', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+        fetch('/api/projects', { headers: { Authorization: authHeader }, cache: 'no-store' }),
+        fetch('/api/notifications', { headers: { Authorization: authHeader }, cache: 'no-store' }).catch(
+          () => null
+        ),
+      ]);
 
-    const result = await projectsRes
-      .json()
-      .catch(() => ({ error: t.errInvalidServer(projectsRes.status) }));
-    if (!projectsRes.ok) {
-      setError(result.error || t.errLoadProjects);
-    } else {
-      const list: Project[] = result.projects || [];
-      setProjects(list);
-      setSelectedSidebarProject((prev) =>
-        prev && list.some((p) => p.project_key === prev)
-          ? prev
-          : list[0]?.project_key || ''
-      );
-      setError('');
-    }
+      if (roleRes.ok) {
+        const roleData = await roleRes.json();
+        setAccountRole(roleData.role);
+      }
 
-    if (notifRes && notifRes.ok) {
-      const notifBody = await notifRes.json();
-      setNotifications(Array.isArray(notifBody.notifications) ? notifBody.notifications : []);
-      setUnreadNotifications(Number(notifBody.unread) || 0);
+      const result = await projectsRes
+        .json()
+        .catch(() => ({ error: t.errInvalidServer(projectsRes.status) }));
+      if (!projectsRes.ok) {
+        setError(result.error || t.errLoadProjects);
+      } else {
+        const list: Project[] = result.projects || [];
+        setProjects(list);
+        cacheCloudProjects(list as unknown as LocalProjectRecord[]);
+        setSelectedSidebarProject((prev) =>
+          prev && list.some((p) => p.project_key === prev)
+            ? prev
+            : list[0]?.project_key || ''
+        );
+        setError('');
+      }
+
+      if (notifRes && notifRes.ok) {
+        const notifBody = await notifRes.json();
+        setNotifications(Array.isArray(notifBody.notifications) ? notifBody.notifications : []);
+        setUnreadNotifications(Number(notifBody.unread) || 0);
+      }
+    } catch {
+      const cached = listAllCachedAndLocalProjects() as unknown as Project[];
+      if (cached.length > 0) {
+        setProjects(cached);
+        setSelectedSidebarProject((prev) =>
+          prev && cached.some((p) => p.project_key === prev) ? prev : cached[0]?.project_key || ''
+        );
+        setError(t.offlineCacheNotice);
+      } else {
+        setError(t.errLoadProjects);
+      }
     }
 
     setLoading(false);
-  }, [router, t]);
+  }, [router, t, lang]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -680,12 +755,23 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const q = omniQuery.trim();
-    if (q.length < 2 || !neon) {
+    if (q.length < 2) {
       const clearTimer = window.setTimeout(() => {
         setOmniResults([]);
         setOmniLoading(false);
       }, 0);
       return () => window.clearTimeout(clearTimer);
+    }
+    if (isLocalMode || !neon) {
+      const localTimer = window.setTimeout(() => {
+        const localHits = searchProjectsLocally(projects as unknown as LocalProjectRecord[], q).map((item) => ({
+          ...item,
+          href: `${item.href}&local=1`,
+        }));
+        setOmniResults(localHits);
+        setOmniLoading(false);
+      }, 80);
+      return () => window.clearTimeout(localTimer);
     }
     let cancelled = false;
     const timer = window.setTimeout(async () => {
@@ -700,7 +786,10 @@ export default function DashboardPage() {
           setOmniResults(Array.isArray(body.results) ? body.results : []);
         }
       } catch {
-        // ignore transient search errors
+        // Fallback to cached local search when offline
+        if (!cancelled) {
+          setOmniResults(searchProjectsLocally(projects as unknown as LocalProjectRecord[], q));
+        }
       } finally {
         if (!cancelled) setOmniLoading(false);
       }
@@ -709,7 +798,7 @@ export default function DashboardPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [omniQuery]);
+  }, [omniQuery, isLocalMode, projects]);
 
   const loadSecurityData = useCallback(async () => {
     if (!neon) return;
@@ -848,10 +937,34 @@ export default function DashboardPage() {
 
   const createProject = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || !neon) return;
+    if (!name.trim()) return;
     setCreating(true);
     setError('');
     try {
+      if (isLocalMode || !neon) {
+        let created: LocalProjectRecord | null = null;
+        try {
+          const res = await fetch('/api/local/workspace', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name.trim(), template: projectTemplate }),
+          });
+          if (res.ok) {
+            const body = await res.json();
+            created = body.project as LocalProjectRecord;
+          }
+        } catch {
+          // fallback to browser storage
+        }
+        if (!created) {
+          created = createBrowserLocalProject(name.trim());
+        } else {
+          upsertBrowserLocalProject(created);
+        }
+        router.push(`/board?project=${encodeURIComponent(created.project_key)}&local=1`);
+        return;
+      }
+
       const {
         data: { session },
       } = await neon.auth.getSession();
@@ -879,10 +992,33 @@ export default function DashboardPage() {
 
   const saveProjectName = async (event: FormEvent, projectKey: string) => {
     event.preventDefault();
-    if (!neon || !editingProjectName.trim()) return;
+    if (!editingProjectName.trim()) return;
     setSavingProjectKey(projectKey);
     setError('');
     try {
+      if (isLocalMode || !neon) {
+        const cleanName = editingProjectName.trim();
+        try {
+          await fetch('/api/local/workspace', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectKey, name: cleanName }),
+          });
+        } catch {
+          // ignore
+        }
+        setProjects((items) =>
+          items.map((item) => {
+            if (item.project_key !== projectKey) return item;
+            const next = { ...item, name: cleanName, updated_at: new Date().toISOString() };
+            upsertBrowserLocalProject(next as unknown as LocalProjectRecord);
+            return next;
+          })
+        );
+        setEditingProjectKey(null);
+        return;
+      }
+
       const {
         data: { session },
       } = await neon.auth.getSession();
@@ -914,11 +1050,27 @@ export default function DashboardPage() {
   };
 
   const confirmDeleteProject = async () => {
-    if (!neon || !pendingDeleteProject) return;
+    if (!pendingDeleteProject) return;
     const target = pendingDeleteProject;
     setSavingProjectKey(target.project_key);
     setError('');
     try {
+      if (isLocalMode || !neon) {
+        try {
+          await fetch('/api/local/workspace', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectKey: target.project_key }),
+          });
+        } catch {
+          // ignore
+        }
+        deleteBrowserLocalProject(target.project_key);
+        setProjects((items) => items.filter((item) => item.project_key !== target.project_key));
+        setPendingDeleteProject(null);
+        return;
+      }
+
       const {
         data: { session },
       } = await neon.auth.getSession();
@@ -948,7 +1100,8 @@ export default function DashboardPage() {
   };
 
   const logout = async () => {
-    await neon?.auth.signOut();
+    setLocalModeEnabled(false);
+    await neon?.auth.signOut().catch(() => undefined);
     router.replace('/login');
   };
 
@@ -958,7 +1111,7 @@ export default function DashboardPage() {
   }, []);
 
   const allCards = useMemo(
-    () => projects.flatMap((project) => project.data?.cards || []),
+    () => projects.flatMap((project) => (project.data?.cards || []).filter((c) => !c.archived)),
     [projects]
   );
 
@@ -967,7 +1120,7 @@ export default function DashboardPage() {
       projects.reduce(
         (count, project) =>
           count +
-          (project.data?.cards || []).filter((card) => isCardComplete(card, project))
+          (project.data?.cards || []).filter((card) => !card.archived && isCardComplete(card, project))
             .length,
         0
       ),
@@ -982,7 +1135,7 @@ export default function DashboardPage() {
       (count, project) =>
         count +
         (project.data?.cards || []).filter(
-          (card) => !isCardComplete(card, project) && card.dueDate && card.dueDate < todayIso
+          (card) => !card.archived && !isCardComplete(card, project) && card.dueDate && card.dueDate < todayIso
         ).length,
       0
     );
@@ -1020,8 +1173,8 @@ export default function DashboardPage() {
         return a.name.localeCompare(b.name, locale);
       }
       if (sortBy === 'progress') {
-        const aCards = a.data?.cards || [];
-        const bCards = b.data?.cards || [];
+        const aCards = (a.data?.cards || []).filter((c) => !c.archived);
+        const bCards = (b.data?.cards || []).filter((c) => !c.archived);
         const aRatio = aCards.length
           ? aCards.filter((c) => isCardComplete(c, a)).length / aCards.length
           : 0;
@@ -1049,7 +1202,7 @@ export default function DashboardPage() {
       if (taskProjectFilter !== 'all' && proj.project_key !== taskProjectFilter) continue;
       const colMap = new Map((proj.data?.columns || []).map((c) => [c.id, c]));
       for (const card of proj.data?.cards || []) {
-        if (isCardComplete(card, proj)) continue;
+        if (card.archived || isCardComplete(card, proj)) continue;
         if (taskScope === 'mine') {
           const assigneeName = (card.assignee?.name || '').toLowerCase();
           if (!assigneeName || !assigneeName.includes(accountHandle)) continue;
@@ -1072,11 +1225,11 @@ export default function DashboardPage() {
       }
     }
 
-    const weight: Record<string, number> = { high: 0, urgent: 0, medium: 1, low: 2 };
+    const weight: Record<string, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
     return items.sort(
       (a, b) =>
-        (weight[a.card.priority || 'medium'] ?? 1) -
-        (weight[b.card.priority || 'medium'] ?? 1)
+        (weight[a.card.priority || 'medium'] ?? 2) -
+        (weight[b.card.priority || 'medium'] ?? 2)
     );
   }, [projects, taskProjectFilter, taskScope, taskSearch, accountHandle, isCardComplete]);
 
@@ -1229,7 +1382,7 @@ export default function DashboardPage() {
               <nav className="space-y-0.5 text-xs">
                 {[
                   {
-                    href: `/board?project=${encodeURIComponent(activeProject.project_key)}`,
+                    href: `/board?project=${encodeURIComponent(activeProject.project_key)}${isLocalMode ? '&local=1' : ''}`,
                     label: t.projBoard,
                     Icon: Kanban,
                   },
@@ -1432,6 +1585,25 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            {isLocalMode && (
+              <button
+                type="button"
+                onClick={() => setIsDownloadLocalOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>{t.localBadge}</span>
+              </button>
+            )}
+            <PWAInstallButton lang={lang} compact />
+            <button
+              type="button"
+              onClick={() => setIsDownloadLocalOpen(true)}
+              className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            >
+              <HardDrive className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>{t.installDesktopBtn}</span>
+            </button>
             <button
               type="button"
               onClick={() => setActiveSection('inbox')}
@@ -1521,7 +1693,7 @@ export default function DashboardPage() {
                   </select>
                   <button
                     type="submit"
-                    disabled={creating || !isNeonConfigured}
+                    disabled={creating || (!isLocalMode && !isNeonConfigured)}
                     className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 disabled:opacity-50"
                   >
                     {creating ? (
@@ -1775,7 +1947,7 @@ export default function DashboardPage() {
               ) : filteredProjects.length > 0 ? (
                 <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
                   {filteredProjects.map((project) => {
-                    const cards = project.data?.cards || [];
+                    const cards = (project.data?.cards || []).filter((c) => !c.archived);
                     const completed = cards.filter((card) =>
                       isCardComplete(card, project)
                     ).length;
@@ -1784,13 +1956,22 @@ export default function DashboardPage() {
                       : 0;
                     const canManage =
                       project.role === 'admin' || project.role === 'superadmin';
-                    const boardHref = `/board?project=${encodeURIComponent(project.project_key)}`;
+                    const boardHref = `/board?project=${encodeURIComponent(project.project_key)}${
+                      isLocalMode ? '&local=1' : ''
+                    }`;
+                    const pTheme = project.data?.theme;
+                    const accentColor = pTheme?.accentColor || '#5B55EA';
 
                     return (
                       <article
                         key={project.project_key}
-                        className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-indigo-500"
+                        className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-indigo-300 dark:border-slate-800 dark:bg-[#111827] dark:hover:border-indigo-500"
                       >
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-x-0 top-0 h-1"
+                          style={{ backgroundColor: accentColor }}
+                        />
                         <div>
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
@@ -1881,8 +2062,9 @@ export default function DashboardPage() {
                               href={boardHref}
                               className="mt-3 block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                             >
-                              <h2 className="font-display truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
-                                {project.name}
+                              <h2 className="font-display flex items-center gap-2 truncate text-base font-semibold text-slate-900 transition-colors group-hover:text-indigo-600 dark:text-white dark:group-hover:text-indigo-400">
+                                {pTheme?.icon && <span className="shrink-0">{pTheme.icon}</span>}
+                                <span className="truncate">{project.name}</span>
                               </h2>
                               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                                 <span className="tabular-nums">
@@ -2121,7 +2303,7 @@ export default function DashboardPage() {
                             <span className="hidden sm:inline">{card.assignee.name}</span>
                           )}
                           <Link
-                            href={`/board?project=${encodeURIComponent(projectKey)}`}
+                            href={`/board?project=${encodeURIComponent(projectKey)}${isLocalMode ? '&local=1' : ''}`}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-300 dark:hover:bg-indigo-950/60"
                           >
                             <span>{t.tasksOpenBoard}</span>
@@ -2694,6 +2876,12 @@ export default function DashboardPage() {
           </div>
         </div>
       </Modal>
+
+      <DownloadLocalModal
+        isOpen={isDownloadLocalOpen}
+        onClose={() => setIsDownloadLocalOpen(false)}
+        lang={lang}
+      />
     </main>
   );
 }

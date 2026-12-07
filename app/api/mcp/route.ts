@@ -7,16 +7,32 @@ import { can, visibleItemIds } from '../../../lib/permissions';
 const validProject = (value: unknown) =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(value) ? value : null;
 
+const VALID_PRIORITIES = new Set(['urgent', 'high', 'medium', 'low', 'none']);
+const VALID_WORK_TYPES = new Set(['feature', 'bug', 'task', 'spike']);
+
+function toDbPriority(p: string) {
+  if (p === 'urgent') return 'critical';
+  if (p === 'high' || p === 'medium' || p === 'low') return p;
+  return 'low';
+}
+
+function toDbType(t: string) {
+  if (t === 'feature') return 'story';
+  if (t === 'bug') return 'bug';
+  return 'task';
+}
+
 const MCP_TOOLS = [
   {
     name: 'list_tasks',
-    description: 'Daftar tugas/bug/item proyek FlowBoard (dapat difilter status atau priority).',
+    description: 'Daftar tugas/bug/item proyek FlowBoard (dapat difilter status, priority, atau includeArchived).',
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string' },
         status: { type: 'string' },
         priority: { type: 'string' },
+        includeArchived: { type: 'boolean' },
         limit: { type: 'number' },
       },
       required: ['project'],
@@ -35,6 +51,43 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'create_task',
+    description: 'Buat kartu/tugas baru di papan proyek FlowBoard.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        columnId: { type: 'string' },
+        priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
+        workType: { type: 'string', enum: ['feature', 'bug', 'task', 'spike'] },
+        epic: { type: 'string' },
+        dueDate: { type: 'string' },
+      },
+      required: ['project', 'title'],
+    },
+  },
+  {
+    name: 'edit_task',
+    description: 'Ubah judul, deskripsi, prioritas, tipe pekerjaan, epic/modul, status pinned, atau tenggat waktu kartu.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        itemKey: { type: 'string' },
+        title: { type: 'string' },
+        description: { type: 'string' },
+        priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low', 'none'] },
+        workType: { type: 'string', enum: ['feature', 'bug', 'task', 'spike'] },
+        epic: { type: 'string' },
+        dueDate: { type: 'string' },
+        pinned: { type: 'boolean' },
+      },
+      required: ['project', 'itemKey'],
+    },
+  },
+  {
     name: 'move_task',
     description: 'Pindahkan kartu ke kolom/status baru sesuai izin pengguna.',
     inputSchema: {
@@ -48,6 +101,30 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: 'archive_task',
+    description: 'Arsipkan kartu agar tidak memenuhi papan aktif tanpa menghapus riwayatnya.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        itemKey: { type: 'string' },
+      },
+      required: ['project', 'itemKey'],
+    },
+  },
+  {
+    name: 'restore_task',
+    description: 'Pulihkan kartu yang sebelumnya diarsipkan ke papan aktif.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        itemKey: { type: 'string' },
+      },
+      required: ['project', 'itemKey'],
+    },
+  },
+  {
     name: 'add_comment',
     description: 'Tambahkan komentar progres atau temuan pada item.',
     inputSchema: {
@@ -58,6 +135,15 @@ const MCP_TOOLS = [
         text: { type: 'string' },
       },
       required: ['project', 'itemKey', 'text'],
+    },
+  },
+  {
+    name: 'list_modules',
+    description: 'Lihat daftar modul/epic proyek beserta jumlah item dan progres penyelesaian.',
+    inputSchema: {
+      type: 'object',
+      properties: { project: { type: 'string' } },
+      required: ['project'],
     },
   },
   {
@@ -116,7 +202,7 @@ export async function POST(request: Request) {
   if (method === 'initialize') {
     return rpcResult(rpc.id, {
       protocolVersion: '2024-11-05',
-      serverInfo: { name: 'flowboard-mcp', version: '1.0.0' },
+      serverInfo: { name: 'flowboard-mcp', version: '1.1.0' },
       capabilities: { tools: {} },
     });
   }
@@ -138,8 +224,9 @@ export async function POST(request: Request) {
 
     if (toolName === 'list_tasks') {
       const limit = Math.min(50, Math.max(1, Number(args.limit) || 25));
+      const includeArchived = Boolean(args.includeArchived);
       const rows = await sql`
-        SELECT id, item_key, type, title, status, priority, due_date, updated_at
+        SELECT id, item_key, type, title, status, priority, due_date, updated_at, attributes
         FROM flowboard_items
         WHERE project_key = ${project} AND deleted_at IS NULL
         ORDER BY updated_at DESC
@@ -150,8 +237,21 @@ export async function POST(request: Request) {
       const prioFilter = typeof args.priority === 'string' ? args.priority.trim().toLowerCase() : '';
       const filtered = rows
         .filter((r) => allowed.has(String(r.id)))
+        .filter((r) => includeArchived || !Boolean((r.attributes as { archived?: boolean } | null)?.archived))
         .filter((r) => (!statusFilter || String(r.status).toLowerCase() === statusFilter))
         .filter((r) => (!prioFilter || String(r.priority).toLowerCase() === prioFilter))
+        .map((r) => ({
+          id: r.id,
+          item_key: r.item_key,
+          type: (r.attributes as { workType?: string } | null)?.workType || r.type,
+          title: r.title,
+          status: r.status,
+          priority: (r.attributes as { priority?: string } | null)?.priority || r.priority,
+          due_date: r.due_date,
+          archived: Boolean((r.attributes as { archived?: boolean } | null)?.archived),
+          pinned: Boolean((r.attributes as { pinned?: boolean } | null)?.pinned),
+          updated_at: r.updated_at,
+        }))
         .slice(0, limit);
       return rpcResult(rpc.id, {
         content: [{ type: 'text', text: JSON.stringify(filtered, null, 2) }],
@@ -189,6 +289,149 @@ export async function POST(request: Request) {
             text: JSON.stringify({ item, comments, designLinks, designTokens: tokens, linkedApiSpecs: apiSpecs }, null, 2),
           },
         ],
+      });
+    }
+
+    if (toolName === 'create_task') {
+      if (!(await can(authRes.auth, project, 'item.create'))) {
+        return rpcError(rpc.id, -32001, 'Tidak memiliki izin untuk membuat kartu di proyek ini.');
+      }
+      const title = String(args.title || '').trim().slice(0, 300);
+      if (!title) return rpcError(rpc.id, -32602, 'title wajib diisi.');
+      const [projRow] = await sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`;
+      if (!projRow) return rpcError(rpc.id, -32004, 'Proyek tidak ditemukan.');
+      const board = normalizeBoardSnapshot(projRow.data);
+      const colId =
+        typeof args.columnId === 'string' && board.columns.some((c) => c.id === args.columnId)
+          ? args.columnId
+          : board.columns[0]?.id || 'backlog';
+      const priority =
+        typeof args.priority === 'string' && VALID_PRIORITIES.has(args.priority)
+          ? args.priority
+          : 'medium';
+      const workType =
+        typeof args.workType === 'string' && VALID_WORK_TYPES.has(args.workType)
+          ? args.workType
+          : 'task';
+      const epic = typeof args.epic === 'string' && args.epic.trim() ? args.epic.trim().slice(0, 80) : 'General';
+      const dueDate =
+        typeof args.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.dueDate) ? args.dueDate : '';
+      const description = typeof args.description === 'string' ? args.description.slice(0, 10_000) : '';
+      const now = new Date().toISOString();
+      const cardId = `card-${randomUUID().slice(0, 8)}`;
+      const author = authRes.auth.email?.split('@')[0] || 'MCP Agent';
+      const newCard = {
+        id: cardId,
+        columnId: colId,
+        title,
+        description,
+        epic,
+        workType,
+        priority,
+        visibility: 'internal',
+        assignee: { name: author, initials: author.slice(0, 2).toUpperCase() || 'MC' },
+        ...(dueDate ? { dueDate } : {}),
+        checklist: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextBoard = { ...board, cards: [newCard, ...board.cards] };
+      await sql`UPDATE flowboard_projects SET data = ${JSON.stringify(nextBoard)}::jsonb, revision = revision + 1, updated_at = now() WHERE project_key = ${project}`;
+      await sql`INSERT INTO flowboard_item_counters (project_key, next_number) VALUES (${project}, 1) ON CONFLICT (project_key) DO NOTHING`;
+      const [created] = await sql`
+        WITH allocated AS (
+          UPDATE flowboard_item_counters SET next_number = next_number + 1
+          WHERE project_key = ${project}
+          RETURNING next_number - 1 AS item_number
+        )
+        INSERT INTO flowboard_items (id, project_key, item_key, legacy_card_id, type, title, description, status, priority, due_date, visibility, attributes, created_by)
+        SELECT ${randomUUID()}, ${project},
+          upper(COALESCE(NULLIF(left(regexp_replace(${project}, '[^a-zA-Z0-9]', '', 'g'), 3), ''), 'FB')) || '-' || allocated.item_number,
+          ${cardId}, ${toDbType(workType)}, ${title}, ${description}, ${colId}, ${toDbPriority(priority)}, flowboard_try_date(${dueDate || null}), 'internal', ${JSON.stringify(newCard)}::jsonb, ${authRes.auth.userId}
+        FROM allocated
+        RETURNING item_key
+      `;
+      return rpcResult(rpc.id, {
+        content: [{ type: 'text', text: `Kartu baru ${created?.item_key || cardId} ("${title}") berhasil dibuat di ${colId}.` }],
+      });
+    }
+
+    if (toolName === 'edit_task') {
+      const itemKey = String(args.itemKey || '').trim().toUpperCase();
+      if (!itemKey) return rpcError(rpc.id, -32602, 'itemKey wajib diisi.');
+      const [item] = await sql`
+        SELECT id, item_key, legacy_card_id, title, description, priority, due_date, attributes
+        FROM flowboard_items
+        WHERE project_key = ${project} AND UPPER(item_key) = ${itemKey} AND deleted_at IS NULL
+      `;
+      if (!item || !(await can(authRes.auth, project, 'item.edit', String(item.id)))) {
+        return rpcError(rpc.id, -32001, 'Item tidak ditemukan atau tidak berhak mengubah.');
+      }
+      const [projRow] = await sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`;
+      if (!projRow) return rpcError(rpc.id, -32004, 'Proyek tidak ditemukan.');
+      const board = normalizeBoardSnapshot(projRow.data);
+      const now = new Date().toISOString();
+      let updatedCard: Record<string, unknown> | null = null;
+      const nextCards = board.cards.map((raw) => {
+        const c = raw as unknown as Record<string, unknown>;
+        if (String(c.id) !== String(item.legacy_card_id)) return c;
+        const patch: Record<string, unknown> = { updatedAt: now };
+        if (typeof args.title === 'string' && args.title.trim()) patch.title = args.title.trim().slice(0, 300);
+        if (typeof args.description === 'string') patch.description = args.description.slice(0, 10_000);
+        if (typeof args.priority === 'string' && VALID_PRIORITIES.has(args.priority)) patch.priority = args.priority;
+        if (typeof args.workType === 'string' && VALID_WORK_TYPES.has(args.workType)) patch.workType = args.workType;
+        if (typeof args.epic === 'string' && args.epic.trim()) patch.epic = args.epic.trim().slice(0, 80);
+        if (typeof args.dueDate === 'string') patch.dueDate = args.dueDate;
+        if (typeof args.pinned === 'boolean') patch.pinned = args.pinned;
+        updatedCard = { ...c, ...patch };
+        return updatedCard;
+      });
+      if (!updatedCard) return rpcError(rpc.id, -32004, 'Kartu tidak ditemukan pada snapshot papan.');
+      const nextPrio = String((updatedCard as Record<string, unknown>).priority || item.priority || 'medium');
+      const nextWorkType = String((updatedCard as Record<string, unknown>).workType || 'task');
+      const nextTitle = String((updatedCard as Record<string, unknown>).title || item.title);
+      const nextDesc = String((updatedCard as Record<string, unknown>).description || item.description);
+      const nextDue = String((updatedCard as Record<string, unknown>).dueDate || '');
+      await sql`UPDATE flowboard_projects SET data = ${JSON.stringify({ ...board, cards: nextCards })}::jsonb, revision = revision + 1, updated_at = now() WHERE project_key = ${project}`;
+      await sql`UPDATE flowboard_items SET type = ${toDbType(nextWorkType)}, title = ${nextTitle}, description = ${nextDesc}, priority = ${toDbPriority(nextPrio)}, due_date = flowboard_try_date(${nextDue || null}), attributes = ${JSON.stringify(updatedCard)}::jsonb, revision = revision + 1, updated_at = now() WHERE id = ${item.id}`;
+      return rpcResult(rpc.id, {
+        content: [{ type: 'text', text: `${itemKey} berhasil diperbarui.` }],
+      });
+    }
+
+    if (toolName === 'archive_task' || toolName === 'restore_task') {
+      const archiveFlag = toolName === 'archive_task';
+      const itemKey = String(args.itemKey || '').trim().toUpperCase();
+      if (!itemKey) return rpcError(rpc.id, -32602, 'itemKey wajib diisi.');
+      const [item] = await sql`
+        SELECT id, item_key, legacy_card_id FROM flowboard_items
+        WHERE project_key = ${project} AND UPPER(item_key) = ${itemKey} AND deleted_at IS NULL
+      `;
+      if (!item || !(await can(authRes.auth, project, 'item.edit', String(item.id)))) {
+        return rpcError(rpc.id, -32001, 'Item tidak ditemukan atau tidak berhak mengubah.');
+      }
+      const [projRow] = await sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`;
+      if (!projRow) return rpcError(rpc.id, -32004, 'Proyek tidak ditemukan.');
+      const board = normalizeBoardSnapshot(projRow.data);
+      const now = new Date().toISOString();
+      let updatedAttr: Record<string, unknown> | null = null;
+      const nextCards = board.cards.map((raw) => {
+        const c = raw as unknown as Record<string, unknown>;
+        if (String(c.id) !== String(item.legacy_card_id)) return c;
+        updatedAttr = {
+          ...c,
+          archived: archiveFlag,
+          archivedAt: archiveFlag ? now : undefined,
+          updatedAt: now,
+        };
+        return updatedAttr;
+      });
+      await sql`UPDATE flowboard_projects SET data = ${JSON.stringify({ ...board, cards: nextCards })}::jsonb, revision = revision + 1, updated_at = now() WHERE project_key = ${project}`;
+      if (updatedAttr) {
+        await sql`UPDATE flowboard_items SET attributes = ${JSON.stringify(updatedAttr)}::jsonb, revision = revision + 1, updated_at = now() WHERE id = ${item.id}`;
+      }
+      return rpcResult(rpc.id, {
+        content: [{ type: 'text', text: `${itemKey} ${archiveFlag ? 'diarsipkan' : 'dipulihkan ke papan aktif'}.` }],
       });
     }
 
@@ -236,6 +479,29 @@ export async function POST(request: Request) {
       return rpcResult(rpc.id, {
         content: [{ type: 'text', text: `Komentar ditambahkan ke ${itemKey}.` }],
       });
+    }
+
+    if (toolName === 'list_modules') {
+      const [projRow] = await sql`SELECT data FROM flowboard_projects WHERE project_key = ${project}`;
+      if (!projRow) return rpcError(rpc.id, -32004, 'Proyek tidak ditemukan.');
+      const board = normalizeBoardSnapshot(projRow.data);
+      const doneCols = new Set(
+        board.columns.filter((c) => /done|complete|selesai|verified|launched/i.test(`${c.id} ${c.name}`)).map((c) => c.id)
+      );
+      const stats = new Map<string, { name: string; total: number; done: number }>();
+      for (const c of board.cards) {
+        if (c.archived) continue;
+        const mod = c.epic || 'General';
+        const cur = stats.get(mod) || { name: mod, total: 0, done: 0 };
+        cur.total += 1;
+        if (doneCols.has(c.columnId)) cur.done += 1;
+        stats.set(mod, cur);
+      }
+      const list = Array.from(stats.values()).map((s) => ({
+        ...s,
+        progressPercent: s.total ? Math.round((s.done / s.total) * 100) : 0,
+      }));
+      return rpcResult(rpc.id, { content: [{ type: 'text', text: JSON.stringify(list, null, 2) }] });
     }
 
     if (toolName === 'list_design_tokens') {

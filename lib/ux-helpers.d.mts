@@ -18,7 +18,10 @@ export function matchesSmartBoardQuery(
     title?: string;
     description?: string;
     epic?: string;
+    workType?: string;
     priority?: string;
+    pinned?: boolean;
+    labels?: Array<{ id?: string; name?: string; color?: string }>;
     dueDate?: string;
     assignee?: { name?: string; initials?: string };
   },
@@ -26,3 +29,8 @@ export function matchesSmartBoardQuery(
   bugCount?: number,
   todayIso?: string
 ): boolean;
+
+export function mergeBoardSnapshots<T extends Record<string, unknown>>(
+  current: T,
+  incoming: Partial<T>
+): T;

@@ -20,6 +20,7 @@ import {
   Code2,
   ExternalLink,
   GitBranch,
+  HardDrive,
   Layers3,
   ShieldCheck,
   Terminal,
@@ -29,6 +30,8 @@ import { useLanguage, type Lang } from '../lib/i18n';
 import { LanguageToggle } from './LanguageToggle';
 import { ThemeToggle } from './ThemeToggle';
 import { FlowBoardIcon } from './Logo';
+import { PWAInstallButton } from './PWAInstallButton';
+import { DownloadLocalModal } from './DownloadLocalModal';
 
 type StageMode = 'board' | 'cli' | 'roles';
 type CliCommand = 'pull' | 'context' | 'push';
@@ -104,6 +107,7 @@ const CONTENT = {
       subtitle:
         'Papan Kanban dengan pembatasan akses per peran dan sinkronisasi snapshot lokal lewat CLI serta ekstensi VS Code. Source code Anda tetap di komputer sendiri.',
       primaryCta: 'Buka Workspace',
+      localCta: 'Unduh / Mode Lokal & WiFi',
       secondaryCta: 'Cara kerjanya',
     },
     stage: {
@@ -422,6 +426,7 @@ const CONTENT = {
       subtitle:
         'A Kanban workspace with role-scoped item visibility and local snapshot sync via CLI and VS Code extension. Your source code never leaves your machine.',
       primaryCta: 'Open Workspace',
+      localCta: 'Download / Local & WiFi',
       secondaryCta: 'How it works',
     },
     stage: {
@@ -897,6 +902,7 @@ export function LandingPageClient() {
   const selectedCard = cards.find((c) => c.id === selectedCardId) || cards[0];
   const currentRoleProfile =
     t.roles.profiles.find((role) => role.key === activeRole) || t.roles.profiles[0];
+  const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
 
   return (
     <div className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
@@ -944,6 +950,7 @@ export function LandingPageClient() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2.5">
+            <PWAInstallButton lang={lang} compact />
             <ThemeToggle lang={lang} />
             <LanguageToggle lang={lang} onChange={setLang} />
             <Link
@@ -973,7 +980,7 @@ export function LandingPageClient() {
               {t.hero.subtitle}
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
               <Link
                 href="/login"
                 className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
@@ -981,6 +988,14 @@ export function LandingPageClient() {
                 {t.hero.primaryCta}
                 <ArrowRight className="h-4 w-4" />
               </Link>
+              <button
+                type="button"
+                onClick={() => setIsDownloadLocalOpen(true)}
+                className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-indigo-500"
+              >
+                <HardDrive className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <span>{t.hero.localCta}</span>
+              </button>
               <a
                 href="#alur-kerja"
                 className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -1647,6 +1662,12 @@ export function LandingPageClient() {
           </div>
         </div>
       </footer>
+
+      <DownloadLocalModal
+        isOpen={isDownloadLocalOpen}
+        onClose={() => setIsDownloadLocalOpen(false)}
+        lang={lang}
+      />
     </div>
   );
 }

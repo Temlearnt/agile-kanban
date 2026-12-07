@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  HardDrive,
   Loader2,
   LockKeyhole,
   Mail,
@@ -19,7 +20,9 @@ import {
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { FlowBoardIcon } from '../../components/Logo';
+import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { useLanguage } from '../../lib/i18n';
+import { getBrowserLocalProjects, setLocalModeEnabled } from '../../lib/local-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
 const COPY = {
@@ -71,6 +74,10 @@ const COPY = {
     msgResetSent:
       'Tautan pemulihan kata sandi dikirim jika alamat email tersebut terdaftar.',
     privacyNote: 'Autentikasi terenkripsi via Neon Managed Better Auth',
+    localTitle: 'Atau pakai langsung tanpa akun (Mode Lokal / Offline)',
+    localDesc:
+      'Semua papan Kanban, catatan Markdown, label, dan backup JSON harian disimpan aman di perangkat ini atau dibagikan lewat WiFi lokal.',
+    localCta: 'Mulai Lokal Tanpa Akun',
   },
   en: {
     backHome: 'Home',
@@ -120,6 +127,10 @@ const COPY = {
     msgResetSent:
       'A password recovery link has been sent if that email is registered.',
     privacyNote: 'Encrypted authentication via Neon Managed Better Auth',
+    localTitle: 'Or start immediately without an account (Local / Offline Mode)',
+    localDesc:
+      'All Kanban boards, Markdown notes, labels, and daily JSON backups stay stored directly on this device or shared via local WiFi.',
+    localCta: 'Start Local Without Account',
   },
 } as const;
 
@@ -307,6 +318,7 @@ export default function LoginPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <PWAInstallButton lang={lang} compact />
             <ThemeToggle lang={lang} />
             <LanguageToggle lang={lang} onChange={setLang} />
           </div>
@@ -511,6 +523,36 @@ export default function LoginPage() {
                 </p>
               </motion.div>
             </AnimatePresence>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#111827]">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
+                <HardDrive className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  {t.localTitle}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  {t.localDesc}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalModeEnabled(true);
+                    const projects = getBrowserLocalProjects();
+                    const firstKey = projects[0]?.project_key || 'local-workspace';
+                    router.push(`/board?project=${encodeURIComponent(firstKey)}&local=1`);
+                  }}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70"
+                >
+                  <HardDrive className="h-3.5 w-3.5" />
+                  <span>{t.localCta}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
 
           <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">

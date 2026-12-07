@@ -8,7 +8,30 @@ export interface User {
   avatarUrl?: string;
 }
 
-export type Priority = 'low' | 'medium' | 'high';
+export type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
+export type WorkType = 'feature' | 'bug' | 'task' | 'spike';
+
+export interface CardLabel {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ProjectModule {
+  id: string;
+  name: string;
+  color?: string;
+  description?: string;
+  pinned?: boolean;
+}
+
+export interface ProjectTheme {
+  icon: string;
+  accentColor: string;
+  secondaryColor?: string;
+  sidebarTone?: 'light' | 'dark' | 'tinted';
+  grain?: boolean;
+}
 
 export interface ChecklistItem {
   id: string;
@@ -43,7 +66,12 @@ export interface KanbanCard {
   title: string;
   description: string;
   epic: string;
+  workType?: WorkType;
   priority: Priority;
+  labels?: CardLabel[];
+  pinned?: boolean;
+  archived?: boolean;
+  archivedAt?: string;
   visibility?: 'internal' | 'shared' | 'confidential';
   assignee: {
     name: string;
@@ -167,5 +195,8 @@ export interface BoardSnapshot {
   cards: KanbanCard[];
   history: CardHistoryItem[];
   comments: CardComment[];
+  labels?: CardLabel[];
+  modules?: ProjectModule[];
+  theme?: ProjectTheme;
   [key: string]: unknown;
 }

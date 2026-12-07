@@ -1,8 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { FeedbackWidget } from "../components/FeedbackWidget";
 import { GlobalCommandPalette } from "../components/GlobalCommandPalette";
+import { OfflineIndicator } from "../components/OfflineIndicator";
 import { PWARegister } from "../components/PWARegister";
 import "./globals.css";
 
@@ -21,12 +22,33 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#5b55ea" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0f19" },
+  ],
+};
+
 export const metadata: Metadata = {
   title: "FlowBoard | Backlog Proyek & Sinkronisasi CLI",
-  description: "Kelola backlog proyek Kanban bersama tim dan sinkronkan snapshot ke folder kode lokal lewat CLI FlowBoard.",
+  description: "Kelola backlog proyek Kanban bersama tim, jalankan di desktop/lokal/WiFi, dan sinkronkan ke kode lokal lewat CLI.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "FlowBoard",
+  },
+  icons: {
+    icon: [
+      { url: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
   openGraph: {
     title: "FlowBoard | Backlog Proyek & Sinkronisasi CLI",
-    description: "Kelola backlog proyek Kanban bersama tim dan sinkronkan snapshot ke folder kode lokal lewat CLI FlowBoard.",
+    description: "Kelola backlog proyek Kanban bersama tim, jalankan di desktop/lokal/WiFi, dan sinkronkan ke kode lokal lewat CLI.",
   },
 };
 
@@ -44,7 +66,7 @@ export default function RootLayout({
       <head>
         <script id="flowboard-theme-init">{`(function(){try{var t=localStorage.getItem('flowboard.theme');if(t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`}</script>
       </head>
-      <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors"><PWARegister />{children}<Suspense fallback={null}><GlobalCommandPalette /></Suspense><FeedbackWidget /></body>
+      <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors"><PWARegister /><OfflineIndicator />{children}<Suspense fallback={null}><GlobalCommandPalette /></Suspense><FeedbackWidget /></body>
     </html>
   );
 }

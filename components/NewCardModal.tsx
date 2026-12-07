@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
-import { KanbanColumn, Priority } from '../lib/types';
+import { DEFAULT_PROJECT_LABELS } from '../lib/local-store';
+import { CardLabel, KanbanColumn, Priority, WorkType } from '../lib/types';
 import { Modal } from './Modal';
 
 interface NewCardModalProps {
@@ -11,11 +12,14 @@ interface NewCardModalProps {
   onClose: () => void;
   columns: KanbanColumn[];
   defaultColumnId?: string;
+  availableLabels?: CardLabel[];
   onAddCard: (card: {
     title: string;
     description: string;
     epic: string;
+    workType: WorkType;
     priority: Priority;
+    labels: CardLabel[];
     columnId: string;
     assigneeName: string;
     dueDate: string;
@@ -26,17 +30,29 @@ interface NewCardModalProps {
 const COPY = {
   id: {
     modalTitle: 'Buat Kartu Baru',
-    modalDesc: 'Tambahkan tugas baru ke backlog proyek',
+    modalDesc: 'Tambahkan tugas baru ke backlog proyek (mendukung Markdown & label)',
     titleLabel: 'Judul Tugas',
     titlePlaceholder: 'Misal: Redesain Halaman Utama',
-    descLabel: 'Deskripsi Tugas',
-    descPlaceholder: 'Jelaskan detail kebutuhan dan kriteria penyelesaian...',
-    epicLabel: 'Epic / Kategori',
-    epicPlaceholder: 'Kategori (opsional)',
+    descLabel: 'Catatan / Deskripsi (Markdown)',
+    descPlaceholder: 'Tulis spesifikasi, - [ ] checklist, atau ```kode```...',
+    epicLabel: 'Modul / Epic',
+    epicPlaceholder: 'Nama modul (opsional)',
+    workTypeLabel: 'Tipe Pekerjaan',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike / Riset',
+    },
     priorityLabel: 'Prioritas',
-    priorityLow: 'Rendah (Low)',
-    priorityMedium: 'Sedang (Medium)',
-    priorityHigh: 'Tinggi (High)',
+    priorities: {
+      urgent: 'Urgent (Kritis)',
+      high: 'Tinggi (High)',
+      medium: 'Sedang (Medium)',
+      low: 'Rendah (Low)',
+      none: 'Tanpa Prioritas',
+    },
+    labelsLabel: 'Label',
     columnLabel: 'Kolom Target',
     assigneeLabel: 'Penanggung Jawab',
     assigneePlaceholder: 'Nama penanggung jawab (opsional)',
@@ -49,17 +65,29 @@ const COPY = {
   },
   en: {
     modalTitle: 'Create New Card',
-    modalDesc: 'Add a new task item to the project backlog',
+    modalDesc: 'Add a new item to the project backlog (supports Markdown & labels)',
     titleLabel: 'Task Title',
     titlePlaceholder: 'Example: Redesign Workspace Overview',
-    descLabel: 'Task Description',
-    descPlaceholder: 'Describe requirements and acceptance criteria...',
-    epicLabel: 'Epic / Category',
-    epicPlaceholder: 'Category (optional)',
+    descLabel: 'Notes / Description (Markdown)',
+    descPlaceholder: 'Write specs, - [ ] checklists, or ```code``` snippets...',
+    epicLabel: 'Module / Epic',
+    epicPlaceholder: 'Module name (optional)',
+    workTypeLabel: 'Work Type',
+    workTypes: {
+      feature: 'Feature',
+      bug: 'Bug',
+      task: 'Task',
+      spike: 'Spike / Research',
+    },
     priorityLabel: 'Priority',
-    priorityLow: 'Low',
-    priorityMedium: 'Medium',
-    priorityHigh: 'High',
+    priorities: {
+      urgent: 'Urgent',
+      high: 'High',
+      medium: 'Medium',
+      low: 'Low',
+      none: 'No Priority',
+    },
+    labelsLabel: 'Labels',
     columnLabel: 'Target Column',
     assigneeLabel: 'Assignee',
     assigneePlaceholder: 'Assignee name (optional)',
@@ -77,6 +105,7 @@ export function NewCardModal({
   onClose,
   columns,
   defaultColumnId = 'backlog',
+  availableLabels = DEFAULT_PROJECT_LABELS,
   onAddCard,
 }: NewCardModalProps) {
   const { lang } = useLanguage();
@@ -85,7 +114,9 @@ export function NewCardModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [epic, setEpic] = useState('');
+  const [workType, setWorkType] = useState<WorkType>('task');
   const [priority, setPriority] = useState<Priority>('medium');
+  const [selectedLabels, setSelectedLabels] = useState<CardLabel[]>([]);
   const [columnId, setColumnId] = useState(defaultColumnId);
   const [assigneeName, setAssigneeName] = useState('');
   const [dueDate, setDueDate] = useState('');
@@ -97,6 +128,14 @@ export function NewCardModal({
     const timer = window.setTimeout(() => setColumnId(defaultColumnId), 0);
     return () => window.clearTimeout(timer);
   }, [defaultColumnId, isOpen]);
+
+  const toggleLabel = (label: CardLabel) => {
+    setSelectedLabels((prev) =>
+      prev.some((l) => l.id === label.id)
+        ? prev.filter((l) => l.id !== label.id)
+        : [...prev, label]
+    );
+  };
 
   const handleAddSubtask = () => {
     if (!newSubtask.trim()) return;
@@ -116,7 +155,9 @@ export function NewCardModal({
       title: title.trim(),
       description: description.trim(),
       epic: epic.trim() || 'General',
+      workType,
       priority,
+      labels: selectedLabels,
       columnId,
       assigneeName,
       dueDate,
@@ -126,6 +167,9 @@ export function NewCardModal({
     setTitle('');
     setDescription('');
     setEpic('');
+    setWorkType('task');
+    setPriority('medium');
+    setSelectedLabels([]);
     setSubtasks([]);
     setNewSubtask('');
     onClose();
@@ -140,7 +184,6 @@ export function NewCardModal({
       maxWidth="lg"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {/* Title */}
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {t.titleLabel} <span className="text-red-500">*</span>
@@ -155,7 +198,6 @@ export function NewCardModal({
           />
         </div>
 
-        {/* Description */}
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {t.descLabel}
@@ -165,12 +207,44 @@ export function NewCardModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={t.descPlaceholder}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
           />
         </div>
 
-        {/* 2-Column Row: Epic & Priority */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {t.workTypeLabel}
+            </label>
+            <select
+              value={workType}
+              onChange={(e) => setWorkType(e.target.value as WorkType)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="feature">{t.workTypes.feature}</option>
+              <option value="bug">{t.workTypes.bug}</option>
+              <option value="task">{t.workTypes.task}</option>
+              <option value="spike">{t.workTypes.spike}</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {t.priorityLabel}
+            </label>
+            <select
+              value={priority}
+              onChange={(e) => setPriority(e.target.value as Priority)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            >
+              <option value="urgent">{t.priorities.urgent}</option>
+              <option value="high">{t.priorities.high}</option>
+              <option value="medium">{t.priorities.medium}</option>
+              <option value="low">{t.priorities.low}</option>
+              <option value="none">{t.priorities.none}</option>
+            </select>
+          </div>
+
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t.epicLabel}
@@ -183,25 +257,40 @@ export function NewCardModal({
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
             />
           </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              {t.priorityLabel}
-            </label>
-            <select
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as Priority)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-            >
-              <option value="low">{t.priorityLow}</option>
-              <option value="medium">{t.priorityMedium}</option>
-              <option value="high">{t.priorityHigh}</option>
-            </select>
-          </div>
         </div>
 
-        {/* 2-Column Row: Column & Assignee */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {availableLabels.length > 0 && (
+          <div>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {t.labelsLabel}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {availableLabels.map((lbl) => {
+                const active = selectedLabels.some((s) => s.id === lbl.id);
+                return (
+                  <button
+                    key={lbl.id}
+                    type="button"
+                    onClick={() => toggleLabel(lbl)}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-500 dark:bg-indigo-950/60 dark:text-indigo-200'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: lbl.color }}
+                    />
+                    <span>{lbl.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               {t.columnLabel}
@@ -232,22 +321,20 @@ export function NewCardModal({
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
             />
           </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {t.dueDateLabel}
+            </label>
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            />
+          </div>
         </div>
 
-        {/* Due Date */}
-        <div>
-          <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-            {t.dueDateLabel}
-          </label>
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-          />
-        </div>
-
-        {/* Checklist items */}
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
             {t.checklistLabel}{' '}
@@ -297,7 +384,6 @@ export function NewCardModal({
           </div>
         </div>
 
-        {/* Actions */}
         <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
           <button
             type="button"

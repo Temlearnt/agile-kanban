@@ -63,7 +63,8 @@ export async function GET(request: Request) {
           SELECT id, item_key, case_key, legacy_card_id, type, title, status
           FROM flowboard_items
           WHERE project_key = ${pk} AND deleted_at IS NULL
-            AND (title ILIKE ${pattern} OR item_key ILIKE ${pattern} OR COALESCE(case_key,'') ILIKE ${pattern} OR description ILIKE ${pattern})
+            AND COALESCE((attributes->>'archived')::boolean, false) = false
+            AND (title ILIKE ${pattern} OR item_key ILIKE ${pattern} OR COALESCE(case_key,'') ILIKE ${pattern} OR description ILIKE ${pattern} OR attributes::text ILIKE ${pattern})
           ORDER BY updated_at DESC LIMIT 12
         `,
         sql`
