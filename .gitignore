@@ -56,3 +56,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .neon
+/desktop/src-tauri/target/
+/.flowboard-local/

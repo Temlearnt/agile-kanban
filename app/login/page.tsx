@@ -22,7 +22,7 @@ import { ThemeToggle } from '../../components/ThemeToggle';
 import { FlowBoardIcon } from '../../components/Logo';
 import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { useLanguage } from '../../lib/i18n';
-import { getBrowserLocalProjects, setLocalModeEnabled } from '../../lib/local-store';
+import { getBrowserLocalProjects, setConnectionMode } from '../../lib/local-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 
 const COPY = {
@@ -540,7 +540,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setLocalModeEnabled(true);
+                    setConnectionMode('offline', { syncCloudSnapshotToLocal: true });
                     const projects = getBrowserLocalProjects();
                     const firstKey = projects[0]?.project_key || 'local-workspace';
                     router.push(`/board?project=${encodeURIComponent(firstKey)}&local=1`);

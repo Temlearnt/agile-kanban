@@ -51,6 +51,7 @@ import { FlowBoardIcon } from '../../components/Logo';
 import { Modal } from '../../components/Modal';
 import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { DownloadLocalModal } from '../../components/DownloadLocalModal';
+import { ConnectionModeControl } from '../../components/ConnectionModeControl';
 import { useLanguage } from '../../lib/i18n';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import {
@@ -58,6 +59,7 @@ import {
   createBrowserLocalProject,
   deleteBrowserLocalProject,
   getBrowserLocalProjects,
+  hydrateLocalStoreFromDesktop,
   isLocalModeEnabled,
   listAllCachedAndLocalProjects,
   searchProjectsLocally,
@@ -641,6 +643,7 @@ export default function DashboardPage() {
   const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
 
   const loadWorkspace = useCallback(async () => {
+    await hydrateLocalStoreFromDesktop();
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
     if (params?.get('local') === '1') {
       setLocalModeEnabled(true);
@@ -750,7 +753,15 @@ export default function DashboardPage() {
       setTodayIso(new Date().toISOString().slice(0, 10));
       void loadWorkspace();
     }, 0);
-    return () => window.clearTimeout(timer);
+    const onModeChange = () => {
+      setLoading(true);
+      void loadWorkspace();
+    };
+    window.addEventListener('flowboard:connection-mode-changed', onModeChange);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('flowboard:connection-mode-changed', onModeChange);
+    };
   }, [loadWorkspace]);
 
   useEffect(() => {
@@ -1585,16 +1596,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2.5">
-            {isLocalMode && (
-              <button
-                type="button"
-                onClick={() => setIsDownloadLocalOpen(true)}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-                <span>{t.localBadge}</span>
-              </button>
-            )}
+            <ConnectionModeControl lang={lang} compact />
             <PWAInstallButton lang={lang} compact />
             <button
               type="button"

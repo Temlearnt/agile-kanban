@@ -4,7 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Check,
+  Cloud,
   Copy,
+  Cpu,
   Download,
   HardDrive,
   Laptop,
@@ -17,7 +19,10 @@ import type { Lang } from '../lib/i18n';
 import {
   buildStarterLocalProject,
   getBrowserLocalProjects,
-  setLocalModeEnabled,
+  getConnectionMode,
+  setConnectionMode,
+  syncCachedCloudProjectsToLocal,
+  type ConnectionMode,
 } from '../lib/local-store';
 import { Modal } from './Modal';
 
@@ -31,65 +36,87 @@ interface NetworkInfoResponse {
 
 const COPY = {
   id: {
-    title: 'Unduh, Jalankan Lokal & Berbagi via WiFi',
-    desc: 'Pasang FlowBoard di laptop/PC sebagai aplikasi desktop, pakai secara lokal tanpa akun, atau jalankan server WiFi LAN untuk tim sekantor/serumah.',
-    tabApp: 'Instal Desktop (PWA)',
-    tabLan: 'Server Lokal & WiFi',
-    tabOffline: 'Mode Lokal Tanpa Akun',
-    installNow: 'Instal Aplikasi ke Laptop / PC',
+    title: 'Unduh Aplikasi PC/Laptop, Rust Desktop & Mode Lokal',
+    desc: 'Pasang versi ringan untuk Windows/macOS/Linux (PWA atau Rust Tauri v2), atur Mode Online vs Offline Lokal, atau bagikan lewat WiFi LAN.',
+    tabApp: 'Aplikasi PC / Laptop',
+    tabOffline: 'Mode Online / Offline',
+    tabLan: 'Server WiFi LAN',
+    pwaSectionTitle: '1. Instalasi Cepat Desktop (PWA — 1 Klik)',
+    installNow: 'Instal Aplikasi ke Laptop / PC Sekarang',
     alreadyInstalled: 'FlowBoard sudah berjalan sebagai aplikasi desktop terpasang.',
     installFallback:
-      'Gunakan menu browser (ikon + di address bar Chrome/Edge, atau Safari Mac: File → Add to Dock) untuk memasang FlowBoard menjadi aplikasi jendela mandiri.',
-    appBenefits: [
-      'Berjalan di jendela aplikasi sendiri tanpa tab browser yang mengganggu',
-      'Menyimpan cache papan & backup JSON harian otomatis secara lokal',
-      'Mendukung edit offline saat koneksi terputus lalu sinkron ulang saat online',
+      'Klik ikon Instal (+) di address bar Chrome/Edge, atau di Safari macOS pilih File → Add to Dock untuk menjalankan FlowBoard di jendela mandiri.',
+    rustTitle: '2. Aplikasi Native Ringan dengan Rust (Tauri v2 · ~8 MB)',
+    rustDesc:
+      'Menggunakan WebView bawaan OS tanpa membundel Chromium penuh sehingga hemat RAM (~40–60 MB), cepat dibuka offline, dan menyimpan workspace lokal secara atomik langsung ke disk.',
+    rustBenefits: [
+      'Binary installer ringkas untuk Windows (.exe/.msi), macOS (.dmg), dan Linux (.AppImage/.deb)',
+      'Punya pengaturan Mode Online (Cloud/LAN) & Mode Offline (100% Lokal di SSD)',
+      'Menyimpan workspace.json & backup harian 7 hari terakhir secara aman di komputer Anda',
     ],
+    rustCmdLabel: 'Kompilasi & Jalankan dari Terminal (membutuhkan Node.js + Rust Cargo):',
+    dlRustSh: 'Unduh Installer Mac/Linux (.sh)',
+    dlRustBat: 'Unduh Installer Windows (.bat)',
+    modeHeadline: 'Pengaturan Mode Online vs Offline (Lokal)',
+    modeSub:
+      'Pilih cara FlowBoard menyimpan data. Dalam Mode Offline, aplikasi bekerja 100% lokal di laptop/PC tanpa internet atau akun.',
+    modeOnlineBtn: 'Mode Online (Cloud & Tim)',
+    modeOfflineBtn: 'Mode Offline (100% Lokal)',
+    modeCurrent: (m: ConnectionMode) =>
+      m === 'offline' ? 'Status saat ini: Mode Offline (Lokal)' : 'Status saat ini: Mode Online (Cloud)',
+    enterLocalBtn: 'Buka Board Lokal Sekarang',
+    exportLocalJson: 'Ekspor Semua Workspace Lokal (.json)',
     lanHeadline: 'Akses dari HP atau Laptop Lain lewat WiFi yang Sama',
     lanStepDesc:
-      'Unduh skrip peluncur atau jalankan perintah terminal di folder FlowBoard pada laptop host, lalu buka alamat WiFi LAN di perangkat lain:',
+      'Jalankan skrip di komputer host agar seluruh tim pada WiFi yang sama bisa membuka FlowBoard langsung lewat alamat IP lokal:',
     lanUrlsTitle: 'Alamat WiFi LAN Aktif Saat Ini',
     lanEmpty: 'Menjalankan FlowBoard di laptop lokal akan menampilkan IP WiFi aktif (mis. http://192.168.1.x:3000) di sini.',
-    dlSh: 'Unduh Skrip Mac/Linux (.sh)',
-    dlBat: 'Unduh Skrip Windows (.bat)',
+    dlSh: 'Unduh Peluncur WiFi Mac/Linux (.sh)',
+    dlBat: 'Unduh Peluncur WiFi Windows (.bat)',
     copy: 'Salin',
     copied: 'Tersalin',
-    localModeTitle: 'Pakai Langsung di Perangkat Ini (Tanpa Akun & Tanpa Internet)',
-    localModeDesc:
-      'Semua proyek, kartu Kanban, catatan Markdown, label, tema proyek, serta backup JSON harian otomatis disimpan langsung di penyimpanan lokal perangkat Anda.',
-    enterLocalBtn: 'Buka Workspace Lokal Sekarang',
-    exportLocalJson: 'Ekspor Semua Workspace Lokal (.json)',
     refreshLan: 'Cek ulang IP WiFi',
   },
   en: {
-    title: 'Download App, Run Locally & Share via WiFi',
-    desc: 'Install FlowBoard as a desktop app, use zero-account local mode offline, or host a local WiFi LAN server for teammates.',
-    tabApp: 'Desktop App (PWA)',
-    tabLan: 'Local & WiFi LAN',
-    tabOffline: 'Zero-Account Local',
-    installNow: 'Install App to Laptop / PC',
+    title: 'Download PC/Laptop App, Rust Desktop & Offline Mode',
+    desc: 'Install lightweight desktop builds for Windows/macOS/Linux (PWA or Rust Tauri v2), switch between Online and Offline Local mode, or host over WiFi LAN.',
+    tabApp: 'PC / Laptop App',
+    tabOffline: 'Online / Offline Mode',
+    tabLan: 'WiFi LAN Server',
+    pwaSectionTitle: '1. Instant Desktop Install (PWA — 1 Click)',
+    installNow: 'Install App to Laptop / PC Now',
     alreadyInstalled: 'FlowBoard is already running as an installed standalone desktop app.',
     installFallback:
-      'Use your browser menu (the install icon in Chrome/Edge address bar, or macOS Safari: File → Add to Dock) to install FlowBoard as a standalone window.',
-    appBenefits: [
-      'Runs in its own dedicated desktop/dock window outside browser tabs',
-      'Caches boards locally with automatic daily JSON backup snapshots',
-      'Queues offline edits when WiFi drops and syncs automatically on reconnect',
+      'Click the Install icon (+) in the Chrome/Edge address bar, or in macOS Safari choose File → Add to Dock to run FlowBoard in its own window.',
+    rustTitle: '2. Lightweight Native Desktop Built with Rust (Tauri v2 · ~8 MB)',
+    rustDesc:
+      'Uses the OS native WebView instead of bundling Chromium—keeping RAM usage ultra-low (~40–60 MB) with atomic Rust SSD persistence and instant offline boot.',
+    rustBenefits: [
+      'Compact native installers for Windows (.exe/.msi), macOS (.dmg), and Linux (.AppImage/.deb)',
+      'Built-in Online (Cloud/LAN) & Offline (100% Local SSD) mode switcher',
+      'Atomic workspace.json saves + 7-day rolling daily JSON backups on your PC/laptop',
     ],
-    lanHeadline: 'Open from Phones or Other Laptops on the Same WiFi',
-    lanStepDesc:
-      'Download a launcher script or run the terminal command inside your FlowBoard folder on the host PC, then open the WiFi LAN URL on any device:',
-    lanUrlsTitle: 'Active WiFi LAN Addresses',
-    lanEmpty: 'Run FlowBoard locally on your PC to detect active WiFi LAN URLs (e.g. http://192.168.1.x:3000).',
-    dlSh: 'Download Mac/Linux Script (.sh)',
-    dlBat: 'Download Windows Script (.bat)',
-    copy: 'Copy',
-    copied: 'Copied',
-    localModeTitle: 'Use Directly on This Device (Zero Account & Offline Ready)',
-    localModeDesc:
-      'All projects, Kanban cards, Markdown notes, labels, project themes, and automatic daily JSON backups are saved directly on your device.',
+    rustCmdLabel: 'Build Native Desktop Installer (requires Node.js + Rust Cargo):',
+    dlRustSh: 'Download Mac/Linux Builder (.sh)',
+    dlRustBat: 'Download Windows Builder (.bat)',
+    modeHeadline: 'Online vs Offline (Local) Mode Setting',
+    modeSub:
+      'Choose how FlowBoard stores your boards. In Offline Mode, everything runs 100% locally on your PC/laptop with zero internet or login required.',
+    modeOnlineBtn: 'Online Mode (Cloud & Team)',
+    modeOfflineBtn: 'Offline Mode (100% Local)',
+    modeCurrent: (m: ConnectionMode) =>
+      m === 'offline' ? 'Current mode: Offline (Local)' : 'Current mode: Online (Cloud)',
     enterLocalBtn: 'Open Local Workspace Now',
     exportLocalJson: 'Export All Local Workspaces (.json)',
+    lanHeadline: 'Open from Phones or Other Laptops on the Same WiFi',
+    lanStepDesc:
+      'Run the launcher script inside the FlowBoard folder on the host PC so teammates on the same WiFi can collaborate immediately:',
+    lanUrlsTitle: 'Active WiFi LAN Addresses',
+    lanEmpty: 'Run FlowBoard locally on your PC to detect active WiFi LAN URLs (e.g. http://192.168.1.x:3000).',
+    dlSh: 'Download WiFi Launcher Mac/Linux (.sh)',
+    dlBat: 'Download WiFi Launcher Windows (.bat)',
+    copy: 'Copy',
+    copied: 'Copied',
     refreshLan: 'Refresh WiFi IP',
   },
 } as const;
@@ -106,10 +133,11 @@ export function DownloadLocalModal({
   const t = COPY[lang];
   const router = useRouter();
   const { isInstallable, isInstalled, install } = usePWAInstall();
-  const [tab, setTab] = useState<'app' | 'lan' | 'offline'>('app');
+  const [tab, setTab] = useState<'app' | 'offline' | 'lan'>('app');
   const [netInfo, setNetInfo] = useState<NetworkInfoResponse | null>(null);
   const [loadingNet, setLoadingNet] = useState(false);
   const [copiedId, setCopiedId] = useState('');
+  const [mode, setMode] = useState<ConnectionMode>('online');
 
   const loadNet = async () => {
     setLoadingNet(true);
@@ -129,7 +157,10 @@ export function DownloadLocalModal({
     if (!isOpen) return;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      if (!cancelled) setLoadingNet(true);
+      if (!cancelled) {
+        setMode(getConnectionMode());
+        setLoadingNet(true);
+      }
       try {
         const res = await fetch('/api/network-info', { cache: 'no-store' });
         if (res.ok && !cancelled) {
@@ -187,7 +218,55 @@ call npm run start:lan
 pause
 `;
 
+  const rustShScript = `#!/usr/bin/env bash
+set -e
+echo "Membangun FlowBoard Desktop Ringan (Rust + Tauri v2)..."
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Rust (cargo) belum terpasang. Pasang dari https://rustup.rs"
+  exit 1
+fi
+npm --prefix desktop install
+npm --prefix desktop run build
+echo "Selesai! Installer tersedia di desktop/src-tauri/target/release/bundle/"
+`;
+
+  const rustBatScript = `@echo off
+echo Membangun FlowBoard Desktop Ringan (Rust + Tauri v2)...
+where cargo >nul 2>nul
+if %errorlevel% neq 0 (
+  echo Rust / Cargo belum terpasang. Silakan install dari https://rustup.rs
+  pause
+  exit /b 1
+)
+call npm --prefix desktop install
+call npm --prefix desktop run build
+echo Selesai! Installer (.exe / .msi) tersedia di desktop\\src-tauri\\target\\release\\bundle\\
+pause
+`;
+
+  const rustBuildCommand = 'npm --prefix desktop install && npm run desktop:build';
   const lanCommand = 'npm install && npm run build && npm run start:lan';
+
+  const handleSwitchMode = (nextMode: ConnectionMode) => {
+    if (nextMode === 'offline') {
+      syncCachedCloudProjectsToLocal();
+      setConnectionMode('offline', { syncCloudSnapshotToLocal: true });
+      setMode('offline');
+      const existing = getBrowserLocalProjects();
+      const first = existing[0] || buildStarterLocalProject();
+      onClose();
+      router.push(`/board?local=1&project=${encodeURIComponent(first.project_key)}`);
+      return;
+    }
+    setConnectionMode('online');
+    setMode('online');
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('local');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    }
+    window.dispatchEvent(new CustomEvent('flowboard:flush-offline-queue'));
+  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={t.title} description={t.desc} maxWidth="xl">
@@ -195,8 +274,8 @@ pause
         <div className="inline-flex w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
           {([
             ['app', t.tabApp, Laptop],
-            ['lan', t.tabLan, Wifi],
             ['offline', t.tabOffline, HardDrive],
+            ['lan', t.tabLan, Wifi],
           ] as const).map(([key, label, Icon]) => (
             <button
               key={key}
@@ -217,6 +296,9 @@ pause
         {tab === 'app' && (
           <div className="space-y-4">
             <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+              <p className="mb-2 text-xs font-semibold text-slate-900 dark:text-white">
+                {t.pwaSectionTitle}
+              </p>
               {isInstalled ? (
                 <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                   {t.alreadyInstalled}
@@ -237,14 +319,142 @@ pause
               )}
             </div>
 
-            <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
-              {t.appBenefits.map((benefit) => (
-                <li key={benefit} className="flex items-start gap-2">
-                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  <span>{benefit}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 space-y-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex items-center gap-2">
+                <Cpu className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  {t.rustTitle}
+                </h4>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {t.rustDesc}
+              </p>
+              <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                {t.rustBenefits.map((benefit) => (
+                  <li key={benefit} className="flex items-start gap-2">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>{benefit}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {t.rustCmdLabel}
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-3 py-2">
+                  <code className="flex items-center gap-2 overflow-x-auto font-mono text-[11px] text-slate-100">
+                    <Terminal className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                    <span>{rustBuildCommand}</span>
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void copyText('rust-cmd', rustBuildCommand)}
+                    className="shrink-0 rounded bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+                  >
+                    {copiedId === 'rust-cmd' ? t.copied : t.copy}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => downloadFile('flowboard-rust-desktop.sh', rustShScript)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t.dlRustSh}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadFile('flowboard-rust-desktop.bat', rustBatScript)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{t.dlRustBat}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'offline' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  {t.modeHeadline}
+                </h4>
+                <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                  {t.modeCurrent(mode)}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {t.modeSub}
+              </p>
+
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('online')}
+                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-colors ${
+                    mode === 'online'
+                      ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-indigo-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Cloud className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <span>{t.modeOnlineBtn}</span>
+                  </span>
+                  {mode === 'online' && <Check className="h-4 w-4 text-indigo-600" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSwitchMode('offline')}
+                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-colors ${
+                    mode === 'offline'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <HardDrive className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>{t.modeOfflineBtn}</span>
+                  </span>
+                  {mode === 'offline' && <Check className="h-4 w-4 text-emerald-600" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleSwitchMode('offline')}
+                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <HardDrive className="h-3.5 w-3.5" />
+                <span>{t.enterLocalBtn}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const list = getBrowserLocalProjects();
+                  downloadFile(
+                    `flowboard-local-workspace-${new Date().toISOString().slice(0, 10)}.json`,
+                    JSON.stringify({ exportedAt: new Date().toISOString(), projects: list }, null, 2),
+                    'application/json'
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>{t.exportLocalJson}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -342,52 +552,6 @@ pause
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>{t.dlBat}</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {tab === 'offline' && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/40">
-              <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
-                {t.localModeTitle}
-              </h4>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                {t.localModeDesc}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalModeEnabled(true);
-                  const existing = getBrowserLocalProjects();
-                  const first = existing[0] || buildStarterLocalProject();
-                  onClose();
-                  router.push(`/board?local=1&project=${encodeURIComponent(first.project_key)}`);
-                }}
-                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-                <span>{t.enterLocalBtn}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const list = getBrowserLocalProjects();
-                  downloadFile(
-                    `flowboard-local-workspace-${new Date().toISOString().slice(0, 10)}.json`,
-                    JSON.stringify({ exportedAt: new Date().toISOString(), projects: list }, null, 2),
-                    'application/json'
-                  );
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{t.exportLocalJson}</span>
               </button>
             </div>
           </div>

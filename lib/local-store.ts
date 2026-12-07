@@ -32,6 +32,26 @@ export interface OfflineMutationRecord {
   queuedAt: string;
 }
 
+import {
+  desktopGetConfig,
+  desktopReadWorkspace,
+  desktopSetConfig,
+  desktopWriteDailyBackup,
+  desktopWriteWorkspace,
+  isTauriDesktop,
+} from './desktop-bridge';
+
+export type ConnectionMode = 'online' | 'offline';
+
+export interface ConnectionSettings {
+  mode: ConnectionMode;
+  autoSync: boolean;
+  offlineFallbackCache: boolean;
+  customServerUrl: string;
+}
+
+const CONNECTION_MODE_KEY = 'flowboard.connectionMode';
+const CONNECTION_SETTINGS_KEY = 'flowboard.connectionSettings';
 const LOCAL_MODE_KEY = 'flowboard.localMode';
 const LOCAL_PROJECTS_KEY = 'flowboard.localProjects';
 const CACHE_PROJECTS_KEY = 'flowboard.cache.projects';
@@ -83,10 +103,109 @@ function safeWriteJson(key: string, value: unknown) {
   }
 }
 
+export function getConnectionSettings(): ConnectionSettings {
+  const stored = safeReadJson<Partial<ConnectionSettings>>(CONNECTION_SETTINGS_KEY, {});
+  const explicitMode =
+    typeof window !== 'undefined' ? window.localStorage.getItem(CONNECTION_MODE_KEY) : null;
+  const legacyLocal =
+    typeof window !== 'undefined' ? window.localStorage.getItem(LOCAL_MODE_KEY) === '1' : false;
+  const resolvedMode: ConnectionMode =
+    explicitMode === 'offline' || explicitMode === 'online'
+      ? explicitMode
+      : legacyLocal
+        ? 'offline'
+        : 'online';
+
+  return {
+    mode: resolvedMode,
+    autoSync: stored.autoSync ?? true,
+    offlineFallbackCache: stored.offlineFallbackCache ?? true,
+    customServerUrl: typeof stored.customServerUrl === 'string' ? stored.customServerUrl : '',
+  };
+}
+
+export function saveConnectionSettings(patch: Partial<ConnectionSettings>): ConnectionSettings {
+  const cur = getConnectionSettings();
+  const next: ConnectionSettings = {
+    mode: patch.mode ?? cur.mode,
+    autoSync: patch.autoSync ?? cur.autoSync,
+    offlineFallbackCache: patch.offlineFallbackCache ?? cur.offlineFallbackCache,
+    customServerUrl: patch.customServerUrl ?? cur.customServerUrl,
+  };
+  safeWriteJson(CONNECTION_SETTINGS_KEY, next);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CONNECTION_MODE_KEY, next.mode);
+      if (next.mode === 'offline') {
+        window.localStorage.setItem(LOCAL_MODE_KEY, '1');
+      } else {
+        window.localStorage.removeItem(LOCAL_MODE_KEY);
+      }
+      window.dispatchEvent(
+        new CustomEvent('flowboard:connection-mode-changed', { detail: { settings: next } })
+      );
+    } catch {
+      // ignore
+    }
+  }
+  if (isTauriDesktop()) {
+    void desktopSetConfig({
+      mode: next.mode,
+      serverUrl: next.customServerUrl || (typeof window !== 'undefined' ? window.location.origin : ''),
+      autoSync: next.autoSync,
+      offlineFallbackCache: next.offlineFallbackCache,
+      lanShare: false,
+    });
+  }
+  return next;
+}
+
+export function getConnectionMode(): ConnectionMode {
+  return getConnectionSettings().mode;
+}
+
+export function syncCachedCloudProjectsToLocal(): LocalProjectRecord[] {
+  if (typeof window === 'undefined') return [];
+  const cached = getCachedCloudProjects();
+  if (cached.length === 0) return getBrowserLocalProjects();
+  const existing = safeReadJson<LocalProjectRecord[]>(LOCAL_PROJECTS_KEY, []);
+  const mergedMap = new Map<string, LocalProjectRecord>();
+
+  for (const item of existing) {
+    if (item?.project_key) mergedMap.set(item.project_key, item);
+  }
+  for (const cloudItem of cached) {
+    if (!cloudItem?.project_key) continue;
+    const localMatch = mergedMap.get(cloudItem.project_key);
+    if (!localMatch || Number(cloudItem.revision || 0) >= Number(localMatch.revision || 0)) {
+      mergedMap.set(cloudItem.project_key, {
+        ...cloudItem,
+        role: 'admin',
+      });
+    }
+  }
+  const merged = Array.from(mergedMap.values());
+  saveBrowserLocalProjects(merged);
+  return merged;
+}
+
+export function setConnectionMode(
+  mode: ConnectionMode,
+  options?: { syncCloudSnapshotToLocal?: boolean }
+): ConnectionSettings {
+  if (mode === 'offline' && options?.syncCloudSnapshotToLocal !== false) {
+    syncCachedCloudProjectsToLocal();
+  }
+  return saveConnectionSettings({ mode });
+}
+
 export function isLocalModeEnabled(): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    return window.localStorage.getItem(LOCAL_MODE_KEY) === '1';
+    return (
+      window.localStorage.getItem(CONNECTION_MODE_KEY) === 'offline' ||
+      window.localStorage.getItem(LOCAL_MODE_KEY) === '1'
+    );
   } catch {
     return false;
   }
@@ -95,14 +214,65 @@ export function isLocalModeEnabled(): boolean {
 export function setLocalModeEnabled(enabled: boolean) {
   if (typeof window === 'undefined') return;
   try {
+    window.localStorage.setItem(CONNECTION_MODE_KEY, enabled ? 'offline' : 'online');
     if (enabled) {
       window.localStorage.setItem(LOCAL_MODE_KEY, '1');
     } else {
       window.localStorage.removeItem(LOCAL_MODE_KEY);
     }
+    if (isTauriDesktop()) {
+      const settings = getConnectionSettings();
+      void desktopSetConfig({
+        mode: enabled ? 'offline' : 'online',
+        serverUrl: settings.customServerUrl || window.location.origin,
+        autoSync: settings.autoSync,
+        offlineFallbackCache: settings.offlineFallbackCache,
+        lanShare: false,
+      });
+    }
   } catch {
     // ignore
   }
+}
+
+export async function hydrateLocalStoreFromDesktop(): Promise<boolean> {
+  if (typeof window === 'undefined' || !isTauriDesktop()) return false;
+  let hydrated = false;
+  try {
+    const [cfg, diskProjects] = await Promise.all([
+      desktopGetConfig(),
+      desktopReadWorkspace<LocalProjectRecord[]>(),
+    ]);
+    if (cfg && (cfg.mode === 'online' || cfg.mode === 'offline')) {
+      saveConnectionSettings({
+        mode: cfg.mode,
+        autoSync: cfg.autoSync,
+        offlineFallbackCache: cfg.offlineFallbackCache,
+        customServerUrl: cfg.serverUrl || '',
+      });
+      hydrated = true;
+    }
+    if (Array.isArray(diskProjects) && diskProjects.length > 0) {
+      const browserList = safeReadJson<LocalProjectRecord[]>(LOCAL_PROJECTS_KEY, []);
+      if (browserList.length === 0) {
+        safeWriteJson(LOCAL_PROJECTS_KEY, diskProjects);
+      } else {
+        const merged = new Map<string, LocalProjectRecord>();
+        for (const p of browserList) merged.set(p.project_key, p);
+        for (const p of diskProjects) {
+          const cur = merged.get(p.project_key);
+          if (!cur || Number(p.revision || 0) > Number(cur.revision || 0)) {
+            merged.set(p.project_key, p);
+          }
+        }
+        safeWriteJson(LOCAL_PROJECTS_KEY, Array.from(merged.values()));
+      }
+      hydrated = true;
+    }
+  } catch {
+    // ignore
+  }
+  return hydrated;
 }
 
 export function buildStarterLocalProject(): LocalProjectRecord {
@@ -203,6 +373,9 @@ export function getBrowserLocalProjects(): LocalProjectRecord[] {
 
 export function saveBrowserLocalProjects(projects: LocalProjectRecord[]) {
   safeWriteJson(LOCAL_PROJECTS_KEY, projects);
+  if (isTauriDesktop()) {
+    void desktopWriteWorkspace(projects);
+  }
 }
 
 export function getBrowserLocalProject(key: string): LocalProjectRecord | null {
@@ -349,6 +522,9 @@ export function ensureDailyBackup(projectKey: string, projectName: string, snaps
   const filtered = list.filter((b) => b.date !== today);
   const updated = [nextEntry, ...filtered].slice(0, 7);
   safeWriteJson(key, updated);
+  if (isTauriDesktop()) {
+    void desktopWriteDailyBackup(nextEntry);
+  }
 }
 
 export function listDailyBackups(projectKey: string): DailyBackupRecord[] {

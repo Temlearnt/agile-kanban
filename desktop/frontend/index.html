@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowBoard Desktop (Rust)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8f9fb;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #5b55ea;
+      --accent-soft: #eef2ff;
+      --ok: #059669;
+      --ok-soft: #ecfdf5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f19;
+        --card: #111827;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1e293b;
+        --accent: #6366f1;
+        --accent-soft: #1e1b4b;
+        --ok: #10b981;
+        --ok-soft: #064e3b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+      margin-top: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h2 {
+      margin: 0 0 6px;
+      font-size: 15px;
+    }
+    .card p {
+      margin: 0 0 12px;
+      font-size: 12.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn.ok {
+      background: var(--ok);
+      border-color: var(--ok);
+      color: #fff;
+    }
+    .kanban {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .col {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .task {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      font-size: 12.5px;
+    }
+    .task-meta {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .meta-note {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 8px;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <span>FlowBoard Desktop</span>
+        <span class="badge" id="runtimeBadge">Rust / Tauri v2</span>
+      </div>
+      <div class="row" style="margin-top:0">
+        <button class="btn" id="exportBtn">Ekspor Backup (.json)</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Mode Online (Cloud & Tim)</h2>
+        <p>Hubungkan aplikasi desktop ke server FlowBoard Cloud atau WiFi LAN Anda.</p>
+        <input id="serverUrlInput" class="input" type="url" placeholder="https://flowboard.example.com atau http://192.168.1.10:3000" />
+        <div class="row">
+          <button class="btn primary" id="openOnlineBtn">Buka Mode Online</button>
+          <button class="btn" id="checkHealthBtn">Cek Koneksi</button>
+        </div>
+        <div class="meta-note" id="onlineStatus"></div>
+      </div>
+
+      <div class="card">
+        <h2>Mode Offline (100% Lokal di Laptop/PC)</h2>
+        <p>Semua proyek dan kartu disimpan aman ke SSD lokal melalui mesin Rust tanpa internet.</p>
+        <div class="row">
+          <button class="btn ok" id="saveOfflineBtn">Aktifkan Mode Offline Lokal</button>
+          <button class="btn" id="openLocalServerBtn">Buka Server Lokal (:3000)</button>
+        </div>
+        <div class="meta-note" id="dataDirNote"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top: 18px;">
+      <div class="topbar" style="padding-bottom: 12px;">
+        <div>
+          <h2 style="margin:0;">Workspace Kanban Lokal (Siap Offline Tanpa Server)</h2>
+          <p style="margin:4px 0 0;">Data tersimpan otomatis ke file workspace.json desktop Anda.</p>
+        </div>
+        <div class="row" style="margin-top:0;">
+          <input id="newTaskTitle" class="input" style="width:240px" placeholder="Judul tugas baru..." />
+          <button class="btn primary" id="addTaskBtn">+ Tambah Tugas</button>
+        </div>
+      </div>
+      <div class="kanban" id="kanbanBoard"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const invoke =
+        (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke) ||
+        (window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke) ||
+        null;
+
+      const serverUrlInput = document.getElementById('serverUrlInput');
+      const onlineStatus = document.getElementById('onlineStatus');
+      const dataDirNote = document.getElementById('dataDirNote');
+      const kanbanBoard = document.getElementById('kanbanBoard');
+      const newTaskTitle = document.getElementById('newTaskTitle');
+
+      let workspaceProjects = [];
+
+      function starterProject() {
+        const now = new Date().toISOString();
+        return {
+          project_key: 'local-workspace',
+          name: 'Proyek Lokal Saya',
+          role: 'admin',
+          revision: 1,
+          updated_at: now,
+          data: {
+            schemaVersion: 2,
+            columns: [
+              { id: 'todo', name: 'To Do', color: '#0284C7' },
+              { id: 'in_progress', name: 'In Progress', color: '#D97706' },
+              { id: 'done', name: 'Done', color: '#10B981' },
+            ],
+            cards: [
+              {
+                id: 'rust-card-1',
+                columnId: 'todo',
+                title: 'Mulai tugas offline pertama Anda di FlowBoard Rust Desktop',
+                description: 'Tersimpan lokal di perangkat Anda.',
+                priority: 'medium',
+                createdAt: now,
+                updatedAt: now,
+              },
+            ],
+            history: [],
+            comments: [],
+          },
+        };
+      }
+
+      async function saveWorkspace() {
+        if (invoke) {
+          await invoke('desktop_write_workspace', { projects: workspaceProjects });
+        } else {
+          localStorage.setItem('flowboard.localProjects', JSON.stringify(workspaceProjects));
+        }
+      }
+
+      async function loadWorkspace() {
+        let data = [];
+        if (invoke) {
+          const loaded = await invoke('desktop_read_workspace');
+          if (Array.isArray(loaded)) data = loaded;
+        } else {
+          try {
+            data = JSON.parse(localStorage.getItem('flowboard.localProjects') || '[]');
+          } catch {
+            data = [];
+          }
+        }
+        if (!Array.isArray(data) || data.length === 0) {
+          data = [starterProject()];
+          workspaceProjects = data;
+          await saveWorkspace();
+        } else {
+          workspaceProjects = data;
+        }
+        renderBoard();
+      }
+
+      function renderBoard() {
+        kanbanBoard.textContent = '';
+        const proj = workspaceProjects[0];
+        if (!proj || !proj.data) return;
+        const cols = Array.isArray(proj.data.columns) ? proj.data.columns : [];
+        const cards = Array.isArray(proj.data.cards) ? proj.data.cards.filter((c) => !c.archived) : [];
+
+        cols.forEach((col, colIdx) => {
+          const colEl = document.createElement('div');
+          colEl.className = 'col';
+
+          const head = document.createElement('div');
+          head.className = 'col-head';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = col.name || col.id;
+          const colCards = cards.filter((c) => c.columnId === col.id);
+          const countSpan = document.createElement('span');
+          countSpan.textContent = String(colCards.length);
+          head.appendChild(nameSpan);
+          head.appendChild(countSpan);
+          colEl.appendChild(head);
+
+          colCards.forEach((card) => {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'task';
+            const titleEl = document.createElement('div');
+            titleEl.textContent = card.title || 'Untitled';
+            cardEl.appendChild(titleEl);
+
+            const meta = document.createElement('div');
+            meta.className = 'task-meta';
+            const prioSpan = document.createElement('span');
+            prioSpan.textContent = card.priority || 'medium';
+            meta.appendChild(prioSpan);
+
+            if (colIdx < cols.length - 1) {
+              const nextBtn = document.createElement('button');
+              nextBtn.className = 'btn';
+              nextBtn.style.padding = '3px 7px';
+              nextBtn.style.fontSize = '11px';
+              nextBtn.textContent = 'Pindah →';
+              nextBtn.onclick = async () => {
+                card.columnId = cols[colIdx + 1].id;
+                card.updatedAt = new Date().toISOString();
+                proj.revision = Number(proj.revision || 1) + 1;
+                await saveWorkspace();
+                renderBoard();
+              };
+              meta.appendChild(nextBtn);
+            }
+            cardEl.appendChild(meta);
+            colEl.appendChild(cardEl);
+          });
+
+          kanbanBoard.appendChild(colEl);
+        });
+      }
+
+      document.getElementById('addTaskBtn').onclick = async () => {
+        const title = (newTaskTitle.value || '').trim();
+        if (!title || !workspaceProjects[0]) return;
+        const proj = workspaceProjects[0];
+        const firstCol = proj.data.columns[0]?.id || 'todo';
+        const now = new Date().toISOString();
+        proj.data.cards.unshift({
+          id: 'rust-' + Date.now(),
+          columnId: firstCol,
+          title,
+          description: '',
+          priority: 'medium',
+          createdAt: now,
+          updatedAt: now,
+        });
+        proj.revision = Number(proj.revision || 1) + 1;
+        newTaskTitle.value = '';
+        await saveWorkspace();
+        renderBoard();
+      };
+
+      document.getElementById('exportBtn').onclick = () => {
+        const blob = new Blob(
+          [JSON.stringify({ exportedAt: new Date().toISOString(), projects: workspaceProjects }, null, 2)],
+          { type: 'application/json' }
+        );
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'flowboard-desktop-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+
+      document.getElementById('checkHealthBtn').onclick = async () => {
+        const target = (serverUrlInput.value || '').trim();
+        if (!target) {
+          onlineStatus.textContent = 'Masukkan URL server FlowBoard terlebih dahulu.';
+          return;
+        }
+        onlineStatus.textContent = 'Memeriksa koneksi...';
+        const ok = invoke ? await invoke('desktop_check_server_health', { url: target }) : navigator.onLine;
+        onlineStatus.textContent = ok
+          ? 'Server terhubung dan siap untuk Mode Online.'
+          : 'Server belum terjangkau. Tetap aman bekerja dalam Mode Offline Lokal.';
+      };
+
+      document.getElementById('openOnlineBtn').onclick = async () => {
+        const target = (serverUrlInput.value || '').trim().replace(/\/+$/, '');
+        if (!target || !(target.startsWith('http://') || target.startsWith('https://'))) {
+          onlineStatus.textContent = 'URL harus diawali http:// atau https://';
+          return;
+        }
+        if (invoke) {
+          await invoke('desktop_set_config', {
+            config: {
+              mode: 'online',
+              serverUrl: target,
+              autoSync: true,
+              offlineFallbackCache: true,
+              lanShare: false,
+            },
+          });
+          const ok = await invoke('desktop_check_server_health', { url: target });
+          if (!ok) {
+            onlineStatus.textContent = 'Server belum merespons. Gunakan Mode Offline Lokal di bawah.';
+            return;
+          }
+        }
+        window.location.href = target + '/dashboard';
+      };
+
+      document.getElementById('saveOfflineBtn').onclick = async () => {
+        if (invoke) {
+          await invoke('desktop_set_config', {
+            config: {
+              mode: 'offline',
+              serverUrl: (serverUrlInput.value || 'http://localhost:3000').trim(),
+              autoSync: true,
+              offlineFallbackCache: true,
+              lanShare: false,
+            },
+          });
+        }
+        dataDirNote.textContent = 'Mode Offline Lokal aktif. Semua perubahan disimpan ke disk lokal.';
+      };
+
+      document.getElementById('openLocalServerBtn').onclick = async () => {
+        const target = 'http://localhost:3000';
+        const ok = invoke ? await invoke('desktop_check_server_health', { url: target }) : false;
+        if (!ok) {
+          dataDirNote.textContent = 'Server Next.js lokal (:3000) tidak berjalan. Anda tetap bisa langsung pakai papan offline di bawah ini.';
+          return;
+        }
+        window.location.href = target + '/board?local=1';
+      };
+
+      async function boot() {
+        if (invoke) {
+          const [info, cfg] = await Promise.all([
+            invoke('desktop_get_info'),
+            invoke('desktop_get_config'),
+          ]);
+          if (info) {
+            document.getElementById('runtimeBadge').textContent =
+              info.engine + ' · ' + info.platform + '/' + info.arch;
+            dataDirNote.textContent = 'Folder data lokal: ' + info.dataDir;
+          }
+          if (cfg) {
+            serverUrlInput.value = cfg.serverUrl || 'http://localhost:3000';
+            if (cfg.mode === 'online' && cfg.serverUrl) {
+              const reachable = await invoke('desktop_check_server_health', { url: cfg.serverUrl });
+              if (reachable) {
+                window.location.href = cfg.serverUrl.replace(/\/+$/, '') + '/dashboard';
+                return;
+              }
+              onlineStatus.textContent = 'Server online tidak terjangkau saat ini — beralih ke tampilan lokal offline.';
+            }
+          }
+        } else {
+          serverUrlInput.value = 'http://localhost:3000';
+        }
+        await loadWorkspace();
+      }
+
+      void boot();
+    })();
+  </script>
+</body>
+</html>

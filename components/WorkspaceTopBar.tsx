@@ -29,6 +29,7 @@ import { FlowBoardIcon } from './Logo';
 import { LanguageToggle } from './LanguageToggle';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
+import { ConnectionModeControl } from './ConnectionModeControl';
 import type { Lang } from '../lib/i18n';
 import { isLocalModeEnabled, listAllCachedAndLocalProjects } from '../lib/local-store';
 import { isNeonConfigured, neon } from '../lib/neon';
@@ -461,6 +462,7 @@ export function WorkspaceTopBar({
               ⌘K
             </kbd>
           </button>
+          <ConnectionModeControl lang={lang} projectKey={project} compact />
           <PWAInstallButton lang={lang} compact />
           <ThemeToggle lang={lang} />
           <LanguageToggle lang={lang} onChange={onChangeLang} />

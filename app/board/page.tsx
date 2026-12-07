@@ -38,6 +38,7 @@ import {
   getBrowserLocalProjects,
   getCachedCloudBoard,
   getOfflineMutationQueue,
+  hydrateLocalStoreFromDesktop,
   isLocalModeEnabled,
   listAllCachedAndLocalProjects,
   removeOfflineMutation,
@@ -688,6 +689,7 @@ export default function BoardPage() {
 
     const loadBoard = async () => {
       setLoadingProgress(55);
+      await hydrateLocalStoreFromDesktop();
       const params = new URLSearchParams(window.location.search);
       const requestedProject = params.get('project') || 'default';
       if (params.get('local') === '1') {
@@ -997,8 +999,15 @@ export default function BoardPage() {
         void refreshBoardFromServer();
       }
     };
+    const onConnectionModeChanged = () => {
+      setProjectSwitchNonce((n) => n + 1);
+    };
     window.addEventListener('flowboard:flush-offline-queue', onFlushQueue);
-    return () => window.removeEventListener('flowboard:flush-offline-queue', onFlushQueue);
+    window.addEventListener('flowboard:connection-mode-changed', onConnectionModeChanged);
+    return () => {
+      window.removeEventListener('flowboard:flush-offline-queue', onFlushQueue);
+      window.removeEventListener('flowboard:connection-mode-changed', onConnectionModeChanged);
+    };
   }, [isLocalMode, addToast, t.offlineSyncedTitle, refreshBoardFromServer]);
 
   const { peers: livePeers, connected: liveConnected } = useProjectLive({
