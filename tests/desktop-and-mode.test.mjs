@@ -236,15 +236,26 @@ test('Laravel-style module documentation portal includes bilingual catalog and r
   assert.match(docsPageSrc, /onThisPage/);
 });
 
-test('board-schema and UI components safely normalize and guard missing card checklist and assignee fields', () => {
+test('board-schema and UI components safely normalize and guard missing or shorthand card/module/label fields', () => {
   const schemaSrc = readFileSync(path.join(root, 'lib', 'board-schema.ts'), 'utf8');
   assert.match(schemaSrc, /export function normalizeKanbanCard/);
+  assert.match(schemaSrc, /export function normalizeCardLabel/);
+  assert.match(schemaSrc, /export function normalizeProjectModule/);
   assert.match(schemaSrc, /export function normalizeBoardSnapshot/);
   assert.match(schemaSrc, /checklist:\s*ChecklistItem\[\]\s*=\s*Array\.isArray\(value\.checklist\)/);
+  assert.match(schemaSrc, /typeof value\.assignee === 'string'/);
+  assert.match(schemaSrc, /typeof value\.module === 'string'/);
+  assert.match(schemaSrc, /normalizeWorkType/);
 
   const boardSrc = readFileSync(path.join(root, 'app', 'board', 'page.tsx'), 'utf8');
   assert.match(boardSrc, /normalizeBoardSnapshot/);
   assert.match(boardSrc, /Array\.isArray\(card\.checklist\)/);
+  assert.match(boardSrc, /typeof m === 'string' \? m : m\?\.name/);
+  assert.equal(
+    boardSrc.includes('map.set(m.name.toLowerCase()'),
+    false,
+    'modulesSummary must guard string or malformed projectModules entries before calling .toLowerCase()'
+  );
 
   const modalSrc = readFileSync(path.join(root, 'components', 'CardDetailModal.tsx'), 'utf8');
   assert.match(modalSrc, /Array\.isArray\(card\.checklist\)/);
@@ -257,6 +268,9 @@ test('board-schema and UI components safely normalize and guard missing card che
   const toolsSrc = readFileSync(path.join(root, 'app', 'project-tools', 'page.tsx'), 'utf8');
   assert.match(toolsSrc, /normalizeBoardSnapshot/);
   assert.match(toolsSrc, /Array\.isArray\(card\.checklist\)/);
+
+  const apiBoardSrc = readFileSync(path.join(root, 'app', 'api', 'board', 'route.ts'), 'utf8');
+  assert.match(apiBoardSrc, /filterBoardSnapshot\(normalizeBoardSnapshot\(project\.data\)/);
 });
 
 test('connection mode stays sticky across pages until explicitly changed', () => {

@@ -17,6 +17,55 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const DEFAULT_LABEL_COLORS: Record<string, string> = {
+  docs: '#0284C7',
+  documentation: '#0284C7',
+  api: '#5B55EA',
+  'ui/ux': '#EC4899',
+  ui: '#EC4899',
+  ux: '#EC4899',
+  security: '#DC2626',
+  performance: '#D97706',
+  bug: '#EF4444',
+  feature: '#10B981',
+  backend: '#4F46E5',
+  frontend: '#0EA5E9',
+  database: '#7C3AED',
+  qa: '#0D9488',
+  deployment: '#EA580C',
+};
+
+const PALETTE_SWATCHES = [
+  '#5B55EA',
+  '#0284C7',
+  '#0D9488',
+  '#D97706',
+  '#7C3AED',
+  '#059669',
+  '#DB2777',
+  '#4F46E5',
+];
+
+function slugifyToken(value: string): string {
+  return (
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'item'
+  );
+}
+
+function pickPaletteColor(name: string, index = 0): string {
+  const lower = name.trim().toLowerCase();
+  if (DEFAULT_LABEL_COLORS[lower]) return DEFAULT_LABEL_COLORS[lower];
+  let hash = index;
+  for (let i = 0; i < lower.length; i += 1) {
+    hash = (hash * 31 + lower.charCodeAt(i)) >>> 0;
+  }
+  return PALETTE_SWATCHES[hash % PALETTE_SWATCHES.length];
+}
+
 function deriveInitials(name: string): string {
   const cleaned = name
     .trim()
@@ -26,6 +75,82 @@ function deriveInitials(name: string): string {
     .map((part) => part[0]?.toUpperCase() || '')
     .join('');
   return cleaned || 'UN';
+}
+
+function normalizeWorkType(value: unknown): KanbanCard['workType'] {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const lower = value.trim().toLowerCase();
+  if (lower === 'feature' || lower === 'story' || lower === 'epic') return 'feature';
+  if (lower === 'bug' || lower === 'defect' || lower === 'hotfix') return 'bug';
+  if (lower === 'spike' || lower === 'research') return 'spike';
+  return 'task';
+}
+
+export function normalizeCardLabel(value: unknown, idx = 0): CardLabel | null {
+  if (typeof value === 'string') {
+    const name = value.trim();
+    if (!name) return null;
+    return {
+      id: `lbl-${slugifyToken(name)}`,
+      name,
+      color: pickPaletteColor(name, idx),
+    };
+  }
+  if (!isRecord(value)) return null;
+  const name =
+    typeof value.name === 'string' && value.name.trim()
+      ? value.name.trim()
+      : typeof value.label === 'string' && value.label.trim()
+        ? value.label.trim()
+        : '';
+  if (!name) return null;
+  const id =
+    typeof value.id === 'string' && value.id.trim()
+      ? value.id.trim()
+      : `lbl-${slugifyToken(name)}`;
+  const color =
+    typeof value.color === 'string' && value.color.trim()
+      ? value.color.trim()
+      : pickPaletteColor(name, idx);
+  return { id, name, color };
+}
+
+export function normalizeProjectModule(value: unknown, idx = 0): ProjectModule | null {
+  if (typeof value === 'string') {
+    const name = value.trim();
+    if (!name) return null;
+    return {
+      id: `mod-${slugifyToken(name)}`,
+      name,
+      color: pickPaletteColor(name, idx),
+      description: '',
+      pinned: false,
+    };
+  }
+  if (!isRecord(value)) return null;
+  const name =
+    typeof value.name === 'string' && value.name.trim()
+      ? value.name.trim()
+      : typeof value.title === 'string' && value.title.trim()
+        ? value.title.trim()
+        : '';
+  if (!name) return null;
+  const id =
+    typeof value.id === 'string' && value.id.trim()
+      ? value.id.trim()
+      : `mod-${slugifyToken(name)}`;
+  const color =
+    typeof value.color === 'string' && value.color.trim()
+      ? value.color.trim()
+      : pickPaletteColor(name, idx);
+  return {
+    ...(value as unknown as ProjectModule),
+    id,
+    name,
+    color,
+    description: typeof value.description === 'string' ? value.description : '',
+    pinned: Boolean(value.pinned),
+  };
 }
 
 function normalizeChecklistItem(value: unknown, idx: number): ChecklistItem | null {
@@ -52,7 +177,14 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
 
   const title = typeof value.title === 'string' ? value.title : 'Untitled task';
   const description = typeof value.description === 'string' ? value.description : '';
-  const epic = typeof value.epic === 'string' ? value.epic : '';
+  const epic =
+    typeof value.epic === 'string' && value.epic.trim()
+      ? value.epic.trim()
+      : typeof value.module === 'string' && value.module.trim()
+        ? value.module.trim()
+        : '';
+
+  const workType = normalizeWorkType(value.workType);
 
   const rawPriority = typeof value.priority === 'string' ? value.priority.toLowerCase() : '';
   const priority: Priority = VALID_PRIORITIES.has(rawPriority as Priority)
@@ -64,11 +196,13 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
   const rawAssignee = isRecord(value.assignee) ? value.assignee : null;
   const assigneeName =
     rawAssignee && typeof rawAssignee.name === 'string' && rawAssignee.name.trim()
-      ? rawAssignee.name
-      : 'Unassigned';
+      ? rawAssignee.name.trim()
+      : typeof value.assignee === 'string' && value.assignee.trim()
+        ? value.assignee.trim()
+        : 'Unassigned';
   const assigneeInitials =
     rawAssignee && typeof rawAssignee.initials === 'string' && rawAssignee.initials.trim()
-      ? rawAssignee.initials
+      ? rawAssignee.initials.trim()
       : deriveInitials(assigneeName);
 
   const checklist: ChecklistItem[] = Array.isArray(value.checklist)
@@ -77,12 +211,18 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
         .filter((item): item is ChecklistItem => item !== null)
     : [];
 
-  const labels: CardLabel[] = Array.isArray(value.labels)
-    ? value.labels.filter(
-        (lbl): lbl is CardLabel =>
-          isRecord(lbl) && typeof lbl.id === 'string' && typeof lbl.name === 'string'
-      )
-    : [];
+  const seenLabels = new Set<string>();
+  const labels: CardLabel[] = [];
+  if (Array.isArray(value.labels)) {
+    value.labels.forEach((entry, idx) => {
+      const normalized = normalizeCardLabel(entry, idx);
+      if (!normalized) return;
+      const key = normalized.name.toLowerCase();
+      if (seenLabels.has(key)) return;
+      seenLabels.add(key);
+      labels.push(normalized);
+    });
+  }
 
   const blockedBy = Array.isArray(value.blockedBy)
     ? value.blockedBy.filter((entry): entry is string => typeof entry === 'string')
@@ -102,6 +242,7 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
     title,
     description,
     epic,
+    ...(workType ? { workType } : {}),
     priority,
     labels,
     assignee: {
@@ -161,8 +302,37 @@ export function normalizeBoardSnapshot(value: unknown): BoardSnapshot {
     ? (source.comments.filter(isRecord) as unknown as BoardSnapshot['comments'])
     : [];
 
-  const labels = Array.isArray(source.labels) ? (source.labels as CardLabel[]) : undefined;
-  const modules = Array.isArray(source.modules) ? (source.modules as ProjectModule[]) : undefined;
+  const labelMap = new Map<string, CardLabel>();
+  if (Array.isArray(source.labels)) {
+    source.labels.forEach((entry, idx) => {
+      const normalized = normalizeCardLabel(entry, idx);
+      if (normalized && !labelMap.has(normalized.name.toLowerCase())) {
+        labelMap.set(normalized.name.toLowerCase(), normalized);
+      }
+    });
+  }
+  for (const card of cards) {
+    for (const lbl of card.labels || []) {
+      const key = lbl.name.toLowerCase();
+      if (!labelMap.has(key)) {
+        labelMap.set(key, lbl);
+      }
+    }
+  }
+  const labels = labelMap.size > 0 ? Array.from(labelMap.values()) : undefined;
+
+  let modules: ProjectModule[] | undefined;
+  if (Array.isArray(source.modules)) {
+    const modMap = new Map<string, ProjectModule>();
+    source.modules.forEach((entry, idx) => {
+      const normalized = normalizeProjectModule(entry, idx);
+      if (normalized && !modMap.has(normalized.name.toLowerCase())) {
+        modMap.set(normalized.name.toLowerCase(), normalized);
+      }
+    });
+    modules = Array.from(modMap.values());
+  }
+
   const theme = isRecord(source.theme) ? (source.theme as unknown as ProjectTheme) : undefined;
 
   return {

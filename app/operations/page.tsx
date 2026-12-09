@@ -41,6 +41,7 @@ import {
   mutateLocalModuleProject,
 } from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import { normalizeBoardSnapshot } from '../../lib/board-schema';
 import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
 
@@ -579,9 +580,10 @@ export default function OperationsPage() {
         try {
           const { project: localProj, extra, myRole } = await loadLocalModuleProject(key);
           setProjectName(localProj.name || key);
-          const cols = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
+          const normalizedBoard = normalizeBoardSnapshot(localProj.data);
+          const cols = normalizedBoard.columns;
           const colMap = new Map<string, string>(cols.map((c) => [c.id, c.name || c.id]));
-          const cards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          const cards = normalizedBoard.cards;
           const boardCards: BoardSummaryCard[] = cards.map((c) => ({
             id: c.id,
             title: c.title,

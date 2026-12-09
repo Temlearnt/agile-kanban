@@ -214,7 +214,7 @@ export async function PUT(request: Request) {
   const snapshot = body?.data;
   const revision = body?.expectedRevision;
   const expectedRevision = revision as number;
-  if (!snapshot || !['columns', 'cards', 'history', 'comments'].every((k) => Array.isArray(snapshot[k as keyof Snapshot])) || !Number.isSafeInteger(revision) || (revision as number) < 0) return json({ error: 'Format snapshot atau revision tidak valid.' }, 400);
+  if (!snapshot || !Array.isArray(snapshot.columns) || !Array.isArray(snapshot.cards) || !Number.isSafeInteger(revision) || (revision as number) < 0) return json({ error: 'Format snapshot atau revision tidak valid.' }, 400);
   const [current] = await sql`SELECT owner_id, revision, data, release_major, release_minor, release_patch, release_revision FROM flowboard_projects WHERE project_key = ${key}`;
   if ((revision !== 0 && !current) || (revision === 0 && current)) return json({ error: current ? 'Board sudah ada. Muat ulang halaman.' : 'Proyek tidak ditemukan atau Anda tidak memiliki akses.' }, current ? 409 : 404);
   if (current && current.owner_id !== result.auth.userId && !await can(result.auth, key, 'item.edit')) return json({ error: 'Akses proyek ini tidak mengizinkan perubahan item.' }, 403);

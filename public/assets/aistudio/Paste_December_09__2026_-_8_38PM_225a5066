@@ -1,0 +1,2034 @@
+{
+  "format": "flowboard-backlog/v1",
+  "project": {
+    "key": "primepay-20560515",
+    "name": "Primepay"
+  },
+  "revision": 6,
+  "pulledAt": "2026-12-09T12:44:13.757Z",
+  "baseBoard": {
+    "cards": [
+      {
+        "id": "PP-001",
+        "title": "Siapkan workspace dan konfigurasi proyek",
+        "description": "Workspace npm, TypeScript, contoh environment tanpa secret, serta petunjuk menjalankan frontend dan backend.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "fondasi",
+          "frontend"
+        ],
+        "module": "Fondasi & Database",
+        "workType": "Task",
+        "startDate": "2026-09-11",
+        "dueDate": "2026-09-16"
+      },
+      {
+        "id": "PP-002",
+        "title": "Rancang skema akun, sesi, dan database",
+        "description": "Model user, profil UMKM, role, session, token verifikasi/reset, dan relasi data aplikasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "fondasi",
+          "database",
+          "backend"
+        ],
+        "module": "Fondasi & Database",
+        "workType": "Task",
+        "startDate": "2026-09-11",
+        "dueDate": "2026-09-16"
+      },
+      {
+        "id": "PP-003",
+        "title": "Bangun registrasi UMKM dan verifikasi email",
+        "description": "Hash password; token verifikasi memiliki masa berlaku dan hanya dapat digunakan sekali.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-004",
+        "title": "Buat form registrasi dan validasi password",
+        "description": "Form registrasi, syarat password, validasi input, serta pesan email terdaftar/data tidak valid.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-005",
+        "title": "Bangun login, sesi, logout, dan proteksi akun",
+        "description": "Tolak akun belum terverifikasi/disetujui atau diblokir; pemeriksaan sesi dan logout membatalkan sesi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-006",
+        "title": "Buat UI login dan pemulihan akses",
+        "description": "Login, lupa/reset password, kirim ulang verifikasi, dan state berhasil/gagal.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-007",
+        "title": "Tambahkan MFA untuk login admin",
+        "description": "Challenge OTP email/TOTP dengan batas waktu dan percobaan; sesi baru dibuat setelah verifikasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-008",
+        "title": "Buat UI OTP dan authenticator admin",
+        "description": "Alur challenge dan setup TOTP; tangani OTP salah, kedaluwarsa, dan pilihan metode.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-009",
+        "title": "Terapkan role, permission, dan CSRF",
+        "description": "Otorisasi per role/permission, CSRF untuk mutasi berbasis cookie, dan isolasi data UMKM.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-010",
+        "title": "Bangun halaman profil dan pengaturan UMKM",
+        "description": "UMKM dapat melihat dan memperbarui profil usaha serta data rekening administratif.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "umkm",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-011",
+        "title": "Simpan dan validasi profil UMKM",
+        "description": "Validasi sisi server dan batasi akses ke pemilik; rekening profil tidak berarti settlement Midtrans individual.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "umkm",
+          "backend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-012",
+        "title": "Bangun CRUD produk UMKM",
+        "description": "Tambah/ubah/nonaktifkan produk dan kategori; produk nonaktif tidak dapat dipakai pada transaksi baru.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "produk",
+          "backend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-013",
+        "title": "Buat halaman manajemen produk",
+        "description": "Daftar, form harga/kategori, status aktif, state kosong, dan pesan kesalahan.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "produk",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-014",
+        "title": "Buat katalog publik/menu UMKM",
+        "description": "Tampilkan produk aktif; tangani menu kosong dan tautan UMKM yang tidak valid.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "menu",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-015",
+        "title": "Bangun API transaksi POS dan validasi item",
+        "description": "Dukung mode kalkulator/produk; validasi pemilik produk, kuantitas, nominal, dan batas total.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "transaksi",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-016",
+        "title": "Hitung subtotal, diskon, pajak, biaya, dan pembulatan",
+        "description": "Pusatkan perhitungan di backend; validasi nominal/persentase dan cegah manipulasi total klien.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "pricing",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-017",
+        "title": "Bangun kasir POS dan keranjang",
+        "description": "Pilih produk/kuantitas atau mode kalkulator; tampilkan subtotal, diskon, biaya, dan total.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "pos",
+          "frontend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-018",
+        "title": "Buat transaksi idempotent",
+        "description": "Key dan payload sama tidak menggandakan transaksi; key sama dengan payload berbeda ditolak.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "security",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-019",
+        "title": "Integrasikan pembuatan QRIS Midtrans",
+        "description": "Gunakan kredensial platform, simpan relasi payment/masa berlaku/referensi, rahasiakan server key.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "midtrans",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-020",
+        "title": "Tampilkan QRIS dan status pembayaran",
+        "description": "QR, countdown, status menunggu, serta instruksi saat QR tidak dapat dimuat.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "pembayaran",
+          "frontend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-021",
+        "title": "Amankan endpoint data QR",
+        "description": "Hanya pemilik/admin berizin dapat membaca QR; cegah cache publik.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "security",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-022",
+        "title": "Validasi webhook Midtrans",
+        "description": "Periksa signature, order, nominal, dan status; notifikasi duplikat tidak menggandakan mutasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "webhook",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-023",
+        "title": "Buat pemrosesan webhook tahan retry",
+        "description": "Simpan event idempotent, proses ulang kegagalan dengan backoff, dan pertahankan payload untuk investigasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "reliability",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-024",
+        "title": "Kirim notifikasi pembayaran dan email",
+        "description": "Notifikasi in-app dan email sukses bila tersedia; kegagalan email tidak membatalkan pembayaran.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "notifikasi",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-025",
+        "title": "Buat riwayat transaksi dan filter tanggal",
+        "description": "Data terbaru dan filter tanggal; UMKM hanya dapat membaca transaksi miliknya.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "transaksi",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-026",
+        "title": "Bangun halaman riwayat, detail, dan struk",
+        "description": "Pencarian/filter, detail, status pembayaran, struk, dan state data kosong.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "transaksi",
+          "frontend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-027",
+        "title": "Bangun API dashboard metrik admin",
+        "description": "Agregat akun, transaksi, akun menunggu, pendapatan, dan tren harian dengan akses terotorisasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "admin",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-028",
+        "title": "Buat UI dashboard admin",
+        "description": "Ringkasan metrik dan grafik tren dengan state loading/error serta periode yang jelas.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-029",
+        "title": "Implementasikan manajemen akun dan persetujuan",
+        "description": "Admin berizin dapat meninjau/menyetujui/memblokir/menghapus akun; cegah hapus akun sendiri.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "admin",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-030",
+        "title": "Buat UI manajemen pengguna admin",
+        "description": "Daftar, pencarian, detail, persetujuan, dan tindakan sesuai permission.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-031",
+        "title": "Bangun pengaturan platform dan biaya",
+        "description": "Biaya tetap/persentase, validasi nilai, enkripsi secret, dan masking secret pada response.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "admin",
+          "settings",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-032",
+        "title": "Buat UI pengaturan platform",
+        "description": "Pengaturan biaya/integrasi; secret tersimpan tidak pernah ditampilkan utuh.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-033",
+        "title": "Catat activity log admin",
+        "description": "Catat tindakan administratif berhasil; filter dan pagination sesuai permission.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "admin",
+          "audit",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-034",
+        "title": "Buat UI activity log dan transaksi admin",
+        "description": "Tinjau log/transaksi sesuai hak akses; akun super admin tersembunyi dari admin biasa.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-035",
+        "title": "Tambahkan health check, OpenAPI, dan metrik",
+        "description": "Health endpoint, dokumentasi endpoint, dan metrik tanpa token/payload sensitif.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "operasional",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-036",
+        "title": "Siapkan keamanan request dan rate limit",
+        "description": "Validasi konfigurasi, limit endpoint sensitif, header keamanan, serta fallback Redis terkonfigurasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "security",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-037",
+        "title": "Hubungkan state sesi frontend dengan API",
+        "description": "Tangani sesi habis, 401/403, CSRF, dan jaringan gagal dengan jalur pemulihan jelas.",
+        "columnId": "review",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "integrasi",
+          "frontend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-27",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-038",
+        "title": "Verifikasi kontrak API alur utama",
+        "description": "Cocokkan auth, produk, transaksi, pembayaran, admin, dan error dengan UI serta OpenAPI.",
+        "columnId": "review",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "integrasi",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-27",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-039",
+        "title": "Uji skenario transaksi QRIS end-to-end",
+        "description": "Uji sukses, webhook duplikat, signature/nominal salah, gagal/kedaluwarsa, dan provider timeout.",
+        "columnId": "todo",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "qa",
+          "pembayaran",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-040",
+        "title": "Uji role dan isolasi data",
+        "description": "Uji akses lintas UMKM, permission admin, penolakan CSRF, dan akun belum aktif.",
+        "columnId": "todo",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "qa",
+          "security",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-041",
+        "title": "Uji UI responsive dan state kegagalan",
+        "description": "Periksa auth, kasir, QRIS, riwayat, admin di mobile/desktop, termasuk loading/kosong/error.",
+        "columnId": "todo",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "qa",
+          "frontend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-042",
+        "title": "Siapkan environment dan secret deployment",
+        "description": "Dokumentasikan URL, Neon, SMTP, Midtrans, Cloudinary, Redis opsional, dan rotasi secret production.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "configuration"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-043",
+        "title": "Siapkan build image dan orkestrasi",
+        "description": "Pastikan Dockerfile/Compose membangun aplikasi; database/Redis terkelola disiapkan terpisah.",
+        "columnId": "done",
+        "assignee": "Muhammad Taqi",
+        "priority": "medium",
+        "labels": [
+          "Docs",
+          "deployment",
+          "docker"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-044",
+        "title": "Rilis ke staging",
+        "description": "Konfigurasi URL publik, HTTPS, CORS/cookie, webhook, dan provider sandbox; cek health endpoint.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "staging"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-045",
+        "title": "Smoke test staging dan persetujuan rilis",
+        "description": "Verifikasi login, transaksi, QRIS sandbox, webhook, riwayat, dashboard; catat rollback point.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "qa"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-046",
+        "title": "Rilis production dan pantau pascarilis",
+        "description": "Aktifkan kredensial production setelah persetujuan; pantau error, latensi, pembayaran awal, dan rollback.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "production"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-047",
+        "title": "Evaluasi settlement multi-merchant",
+        "description": "Validasi kebutuhan dan dukungan provider sebelum merancang settlement per UMKM; belum termasuk integrasi saat ini.",
+        "columnId": "backlog",
+        "assignee": "I Putu Sutha",
+        "priority": "low",
+        "labels": [
+          "Docs",
+          "roadmap",
+          "pembayaran"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-048",
+        "title": "Tinjau privasi dan retensi data",
+        "description": "Petakan data akun/transaksi/log, sepakati retensi/penghapusan, dan dokumentasikan prosedur.",
+        "columnId": "backlog",
+        "assignee": "I Putu Sutha",
+        "priority": "low",
+        "labels": [
+          "Docs",
+          "roadmap",
+          "security"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-IOT-001",
+        "title": "Rakit prototype kalkulator IoT di breadboard",
+        "description": "Rakit proof-of-concept lokal memakai MCU, keypad/tombol, display, dan sumber daya dasar. Fokus pada bentuk alat dan wiring; belum menghubungkan perangkat ke aplikasi PrimePay atau layanan pembayaran.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Performance",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-20",
+        "dueDate": "2026-10-24"
+      },
+      {
+        "id": "PP-IOT-002",
+        "title": "Uji input, display, dan kestabilan prototype",
+        "description": "Uji tombol/keypad, keterbacaan display, respons input, kestabilan daya, dan penggunaan berulang. Catat kondisi gagal serta hasil pengukuran sederhana. Pengujian tetap lokal tanpa integrasi cloud/API.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Performance",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-24",
+        "dueDate": "2026-10-28"
+      },
+      {
+        "id": "PP-IOT-003",
+        "title": "Validasi alur hitung lokal pada alat",
+        "description": "Jalankan skenario angka bulat/desimal, hapus input, reset, dan nominal batas pada firmware demo lokal; bandingkan hasil display dengan kalkulasi acuan. Catat temuan untuk desain arsitektur.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Security",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-10-31"
+      },
+      {
+        "id": "PP-IOT-004",
+        "title": "Dokumentasikan hasil uji dan revisi prototype",
+        "description": "Susun catatan wiring, komponen yang gagal/stabil, foto/sketsa, hasil tiap skenario, serta perubahan kecil yang diperlukan sebelum rancangan arsitektur dibakukan.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-31",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-IOT-005",
+        "title": "Rancang blok arsitektur perangkat kalkulator",
+        "description": "Gambarkan hubungan MCU, keypad/input, display, catu daya, firmware kalkulator, dan casing. Pisahkan lapisan perangkat; belum merancang integrasi ke backend atau frontend PrimePay.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-03",
+        "dueDate": "2026-11-06"
+      },
+      {
+        "id": "PP-IOT-006",
+        "title": "Tentukan arsitektur firmware lokal",
+        "description": "Definisikan modul pembacaan input, state kalkulator, validasi angka, dan render display serta antarmuka antar-modul agar dapat diuji terpisah di perangkat prototype.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "API",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-IOT-007",
+        "title": "Evaluasi opsi daya, konektivitas, dan casing",
+        "description": "Bandingkan opsi daya, kebutuhan konektivitas perangkat, penempatan komponen, dan perlindungan casing berdasarkan uji prototype. Catat risiko dan keputusan; belum membuat koneksi layanan atau pembayaran.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Security",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-07",
+        "dueDate": "2026-11-10"
+      },
+      {
+        "id": "PP-IOT-008",
+        "title": "Tetapkan arsitektur perangkat v1 dan rencana iterasi",
+        "description": "Bekukan diagram arsitektur awal, daftar komponen (BOM), keputusan firmware/perangkat, hasil uji, dan backlog iterasi prototype berikutnya. Batas pekerjaan tetap pada arsitektur alat IoT.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-09",
+        "dueDate": "2026-11-11"
+      }
+    ],
+    "columns": [
+      {
+        "id": "backlog",
+        "name": "Backlog",
+        "color": "#64748B",
+        "wipLimit": null,
+        "description": "Daftar kebutuhan & ide masuk"
+      },
+      {
+        "id": "todo",
+        "name": "To Do",
+        "color": "#0284C7",
+        "wipLimit": 6,
+        "description": "Siap dikerjakan di sprint aktif"
+      },
+      {
+        "id": "in_progress",
+        "name": "In Progress",
+        "color": "#D97706",
+        "wipLimit": 4,
+        "description": "Sedang dikerjakan oleh tim"
+      },
+      {
+        "id": "review",
+        "name": "Review & QA",
+        "color": "#7C3AED",
+        "wipLimit": 4,
+        "description": "Code review dan verifikasi QA"
+      },
+      {
+        "id": "done",
+        "name": "Done",
+        "color": "#10B981",
+        "wipLimit": null,
+        "description": "Selesai dan tervalidasi"
+      }
+    ],
+    "history": [],
+    "comments": [],
+    "schemaVersion": 2,
+    "modules": [
+      "Fondasi & Database",
+      "Autentikasi & Keamanan",
+      "Profil UMKM & Katalog",
+      "Kasir POS",
+      "Pembayaran QRIS",
+      "Admin & Operasional",
+      "QA & Rilis",
+      "Kalkulator IoT - Arsitektur Perangkat"
+    ]
+  },
+  "board": {
+    "cards": [
+      {
+        "id": "PP-001",
+        "title": "Siapkan workspace dan konfigurasi proyek",
+        "description": "Workspace npm, TypeScript, contoh environment tanpa secret, serta petunjuk menjalankan frontend dan backend.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "fondasi",
+          "frontend"
+        ],
+        "module": "Fondasi & Database",
+        "workType": "Task",
+        "startDate": "2026-09-11",
+        "dueDate": "2026-09-16"
+      },
+      {
+        "id": "PP-002",
+        "title": "Rancang skema akun, sesi, dan database",
+        "description": "Model user, profil UMKM, role, session, token verifikasi/reset, dan relasi data aplikasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "fondasi",
+          "database",
+          "backend"
+        ],
+        "module": "Fondasi & Database",
+        "workType": "Task",
+        "startDate": "2026-09-11",
+        "dueDate": "2026-09-16"
+      },
+      {
+        "id": "PP-003",
+        "title": "Bangun registrasi UMKM dan verifikasi email",
+        "description": "Hash password; token verifikasi memiliki masa berlaku dan hanya dapat digunakan sekali.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-004",
+        "title": "Buat form registrasi dan validasi password",
+        "description": "Form registrasi, syarat password, validasi input, serta pesan email terdaftar/data tidak valid.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-005",
+        "title": "Bangun login, sesi, logout, dan proteksi akun",
+        "description": "Tolak akun belum terverifikasi/disetujui atau diblokir; pemeriksaan sesi dan logout membatalkan sesi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-006",
+        "title": "Buat UI login dan pemulihan akses",
+        "description": "Login, lupa/reset password, kirim ulang verifikasi, dan state berhasil/gagal.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-25"
+      },
+      {
+        "id": "PP-007",
+        "title": "Tambahkan MFA untuk login admin",
+        "description": "Challenge OTP email/TOTP dengan batas waktu dan percobaan; sesi baru dibuat setelah verifikasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "auth",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-008",
+        "title": "Buat UI OTP dan authenticator admin",
+        "description": "Alur challenge dan setup TOTP; tangani OTP salah, kedaluwarsa, dan pilihan metode.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "auth",
+          "frontend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-009",
+        "title": "Terapkan role, permission, dan CSRF",
+        "description": "Otorisasi per role/permission, CSRF untuk mutasi berbasis cookie, dan isolasi data UMKM.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "security",
+          "backend"
+        ],
+        "module": "Autentikasi & Keamanan",
+        "workType": "Task",
+        "startDate": "2026-09-14",
+        "dueDate": "2026-09-29"
+      },
+      {
+        "id": "PP-010",
+        "title": "Bangun halaman profil dan pengaturan UMKM",
+        "description": "UMKM dapat melihat dan memperbarui profil usaha serta data rekening administratif.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "umkm",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-011",
+        "title": "Simpan dan validasi profil UMKM",
+        "description": "Validasi sisi server dan batasi akses ke pemilik; rekening profil tidak berarti settlement Midtrans individual.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "umkm",
+          "backend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-012",
+        "title": "Bangun CRUD produk UMKM",
+        "description": "Tambah/ubah/nonaktifkan produk dan kategori; produk nonaktif tidak dapat dipakai pada transaksi baru.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "produk",
+          "backend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-013",
+        "title": "Buat halaman manajemen produk",
+        "description": "Daftar, form harga/kategori, status aktif, state kosong, dan pesan kesalahan.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "produk",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-014",
+        "title": "Buat katalog publik/menu UMKM",
+        "description": "Tampilkan produk aktif; tangani menu kosong dan tautan UMKM yang tidak valid.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "menu",
+          "frontend"
+        ],
+        "module": "Profil UMKM & Katalog",
+        "workType": "Task",
+        "startDate": "2026-09-22",
+        "dueDate": "2026-10-03"
+      },
+      {
+        "id": "PP-015",
+        "title": "Bangun API transaksi POS dan validasi item",
+        "description": "Dukung mode kalkulator/produk; validasi pemilik produk, kuantitas, nominal, dan batas total.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "transaksi",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-016",
+        "title": "Hitung subtotal, diskon, pajak, biaya, dan pembulatan",
+        "description": "Pusatkan perhitungan di backend; validasi nominal/persentase dan cegah manipulasi total klien.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "pricing",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-017",
+        "title": "Bangun kasir POS dan keranjang",
+        "description": "Pilih produk/kuantitas atau mode kalkulator; tampilkan subtotal, diskon, biaya, dan total.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "pos",
+          "frontend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-018",
+        "title": "Buat transaksi idempotent",
+        "description": "Key dan payload sama tidak menggandakan transaksi; key sama dengan payload berbeda ditolak.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pos",
+          "security",
+          "backend"
+        ],
+        "module": "Kasir POS",
+        "workType": "Task",
+        "startDate": "2026-09-29",
+        "dueDate": "2026-10-13"
+      },
+      {
+        "id": "PP-019",
+        "title": "Integrasikan pembuatan QRIS Midtrans",
+        "description": "Gunakan kredensial platform, simpan relasi payment/masa berlaku/referensi, rahasiakan server key.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "midtrans",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-020",
+        "title": "Tampilkan QRIS dan status pembayaran",
+        "description": "QR, countdown, status menunggu, serta instruksi saat QR tidak dapat dimuat.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "pembayaran",
+          "frontend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-021",
+        "title": "Amankan endpoint data QR",
+        "description": "Hanya pemilik/admin berizin dapat membaca QR; cegah cache publik.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "security",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-022",
+        "title": "Validasi webhook Midtrans",
+        "description": "Periksa signature, order, nominal, dan status; notifikasi duplikat tidak menggandakan mutasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "webhook",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-023",
+        "title": "Buat pemrosesan webhook tahan retry",
+        "description": "Simpan event idempotent, proses ulang kegagalan dengan backoff, dan pertahankan payload untuk investigasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "pembayaran",
+          "reliability",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-024",
+        "title": "Kirim notifikasi pembayaran dan email",
+        "description": "Notifikasi in-app dan email sukses bila tersedia; kegagalan email tidak membatalkan pembayaran.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "notifikasi",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-025",
+        "title": "Buat riwayat transaksi dan filter tanggal",
+        "description": "Data terbaru dan filter tanggal; UMKM hanya dapat membaca transaksi miliknya.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "transaksi",
+          "backend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-026",
+        "title": "Bangun halaman riwayat, detail, dan struk",
+        "description": "Pencarian/filter, detail, status pembayaran, struk, dan state data kosong.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "transaksi",
+          "frontend"
+        ],
+        "module": "Pembayaran QRIS",
+        "workType": "Task",
+        "startDate": "2026-10-06",
+        "dueDate": "2026-10-23"
+      },
+      {
+        "id": "PP-027",
+        "title": "Bangun API dashboard metrik admin",
+        "description": "Agregat akun, transaksi, akun menunggu, pendapatan, dan tren harian dengan akses terotorisasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "admin",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-028",
+        "title": "Buat UI dashboard admin",
+        "description": "Ringkasan metrik dan grafik tren dengan state loading/error serta periode yang jelas.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-029",
+        "title": "Implementasikan manajemen akun dan persetujuan",
+        "description": "Admin berizin dapat meninjau/menyetujui/memblokir/menghapus akun; cegah hapus akun sendiri.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "admin",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-030",
+        "title": "Buat UI manajemen pengguna admin",
+        "description": "Daftar, pencarian, detail, persetujuan, dan tindakan sesuai permission.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-031",
+        "title": "Bangun pengaturan platform dan biaya",
+        "description": "Biaya tetap/persentase, validasi nilai, enkripsi secret, dan masking secret pada response.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "admin",
+          "settings",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-032",
+        "title": "Buat UI pengaturan platform",
+        "description": "Pengaturan biaya/integrasi; secret tersimpan tidak pernah ditampilkan utuh.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-033",
+        "title": "Catat activity log admin",
+        "description": "Catat tindakan administratif berhasil; filter dan pagination sesuai permission.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "admin",
+          "audit",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-034",
+        "title": "Buat UI activity log dan transaksi admin",
+        "description": "Tinjau log/transaksi sesuai hak akses; akun super admin tersembunyi dari admin biasa.",
+        "columnId": "done",
+        "assignee": "Muhammad Fathir",
+        "priority": "medium",
+        "labels": [
+          "UI/UX",
+          "admin",
+          "frontend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-035",
+        "title": "Tambahkan health check, OpenAPI, dan metrik",
+        "description": "Health endpoint, dokumentasi endpoint, dan metrik tanpa token/payload sensitif.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "medium",
+        "labels": [
+          "API",
+          "operasional",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-036",
+        "title": "Siapkan keamanan request dan rate limit",
+        "description": "Validasi konfigurasi, limit endpoint sensitif, header keamanan, serta fallback Redis terkonfigurasi.",
+        "columnId": "done",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "security",
+          "backend"
+        ],
+        "module": "Admin & Operasional",
+        "workType": "Task",
+        "startDate": "2026-10-09",
+        "dueDate": "2026-10-29"
+      },
+      {
+        "id": "PP-037",
+        "title": "Hubungkan state sesi frontend dengan API",
+        "description": "Tangani sesi habis, 401/403, CSRF, dan jaringan gagal dengan jalur pemulihan jelas.",
+        "columnId": "review",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "integrasi",
+          "frontend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-27",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-038",
+        "title": "Verifikasi kontrak API alur utama",
+        "description": "Cocokkan auth, produk, transaksi, pembayaran, admin, dan error dengan UI serta OpenAPI.",
+        "columnId": "review",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "API",
+          "integrasi",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-27",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-039",
+        "title": "Uji skenario transaksi QRIS end-to-end",
+        "description": "Uji sukses, webhook duplikat, signature/nominal salah, gagal/kedaluwarsa, dan provider timeout.",
+        "columnId": "todo",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "qa",
+          "pembayaran",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-040",
+        "title": "Uji role dan isolasi data",
+        "description": "Uji akses lintas UMKM, permission admin, penolakan CSRF, dan akun belum aktif.",
+        "columnId": "todo",
+        "assignee": "I Putu Sutha",
+        "priority": "high",
+        "labels": [
+          "Security",
+          "qa",
+          "security",
+          "backend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-041",
+        "title": "Uji UI responsive dan state kegagalan",
+        "description": "Periksa auth, kasir, QRIS, riwayat, admin di mobile/desktop, termasuk loading/kosong/error.",
+        "columnId": "todo",
+        "assignee": "Muhammad Fathir",
+        "priority": "high",
+        "labels": [
+          "UI/UX",
+          "qa",
+          "frontend"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-042",
+        "title": "Siapkan environment dan secret deployment",
+        "description": "Dokumentasikan URL, Neon, SMTP, Midtrans, Cloudinary, Redis opsional, dan rotasi secret production.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "configuration"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-043",
+        "title": "Siapkan build image dan orkestrasi",
+        "description": "Pastikan Dockerfile/Compose membangun aplikasi; database/Redis terkelola disiapkan terpisah.",
+        "columnId": "done",
+        "assignee": "Muhammad Taqi",
+        "priority": "medium",
+        "labels": [
+          "Docs",
+          "deployment",
+          "docker"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-044",
+        "title": "Rilis ke staging",
+        "description": "Konfigurasi URL publik, HTTPS, CORS/cookie, webhook, dan provider sandbox; cek health endpoint.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "staging"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-045",
+        "title": "Smoke test staging dan persetujuan rilis",
+        "description": "Verifikasi login, transaksi, QRIS sandbox, webhook, riwayat, dashboard; catat rollback point.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "qa"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-046",
+        "title": "Rilis production dan pantau pascarilis",
+        "description": "Aktifkan kredensial production setelah persetujuan; pantau error, latensi, pembayaran awal, dan rollback.",
+        "columnId": "backlog",
+        "assignee": "Muhammad Taqi",
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "deployment",
+          "production"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-047",
+        "title": "Evaluasi settlement multi-merchant",
+        "description": "Validasi kebutuhan dan dukungan provider sebelum merancang settlement per UMKM; belum termasuk integrasi saat ini.",
+        "columnId": "backlog",
+        "assignee": "I Putu Sutha",
+        "priority": "low",
+        "labels": [
+          "Docs",
+          "roadmap",
+          "pembayaran"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-048",
+        "title": "Tinjau privasi dan retensi data",
+        "description": "Petakan data akun/transaksi/log, sepakati retensi/penghapusan, dan dokumentasikan prosedur.",
+        "columnId": "backlog",
+        "assignee": "I Putu Sutha",
+        "priority": "low",
+        "labels": [
+          "Docs",
+          "roadmap",
+          "security"
+        ],
+        "module": "QA & Rilis",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-11"
+      },
+      {
+        "id": "PP-IOT-001",
+        "title": "Rakit prototype kalkulator IoT di breadboard",
+        "description": "Rakit proof-of-concept lokal memakai MCU, keypad/tombol, display, dan sumber daya dasar. Fokus pada bentuk alat dan wiring; belum menghubungkan perangkat ke aplikasi PrimePay atau layanan pembayaran.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Performance",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-20",
+        "dueDate": "2026-10-24"
+      },
+      {
+        "id": "PP-IOT-002",
+        "title": "Uji input, display, dan kestabilan prototype",
+        "description": "Uji tombol/keypad, keterbacaan display, respons input, kestabilan daya, dan penggunaan berulang. Catat kondisi gagal serta hasil pengukuran sederhana. Pengujian tetap lokal tanpa integrasi cloud/API.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Performance",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-24",
+        "dueDate": "2026-10-28"
+      },
+      {
+        "id": "PP-IOT-003",
+        "title": "Validasi alur hitung lokal pada alat",
+        "description": "Jalankan skenario angka bulat/desimal, hapus input, reset, dan nominal batas pada firmware demo lokal; bandingkan hasil display dengan kalkulasi acuan. Catat temuan untuk desain arsitektur.",
+        "columnId": "todo",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Security",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-28",
+        "dueDate": "2026-10-31"
+      },
+      {
+        "id": "PP-IOT-004",
+        "title": "Dokumentasikan hasil uji dan revisi prototype",
+        "description": "Susun catatan wiring, komponen yang gagal/stabil, foto/sketsa, hasil tiap skenario, serta perubahan kecil yang diperlukan sebelum rancangan arsitektur dibakukan.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-10-31",
+        "dueDate": "2026-11-03"
+      },
+      {
+        "id": "PP-IOT-005",
+        "title": "Rancang blok arsitektur perangkat kalkulator",
+        "description": "Gambarkan hubungan MCU, keypad/input, display, catu daya, firmware kalkulator, dan casing. Pisahkan lapisan perangkat; belum merancang integrasi ke backend atau frontend PrimePay.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-03",
+        "dueDate": "2026-11-06"
+      },
+      {
+        "id": "PP-IOT-006",
+        "title": "Tentukan arsitektur firmware lokal",
+        "description": "Definisikan modul pembacaan input, state kalkulator, validasi angka, dan render display serta antarmuka antar-modul agar dapat diuji terpisah di perangkat prototype.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "API",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-05",
+        "dueDate": "2026-11-08"
+      },
+      {
+        "id": "PP-IOT-007",
+        "title": "Evaluasi opsi daya, konektivitas, dan casing",
+        "description": "Bandingkan opsi daya, kebutuhan konektivitas perangkat, penempatan komponen, dan perlindungan casing berdasarkan uji prototype. Catat risiko dan keputusan; belum membuat koneksi layanan atau pembayaran.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Security",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-07",
+        "dueDate": "2026-11-10"
+      },
+      {
+        "id": "PP-IOT-008",
+        "title": "Tetapkan arsitektur perangkat v1 dan rencana iterasi",
+        "description": "Bekukan diagram arsitektur awal, daftar komponen (BOM), keputusan firmware/perangkat, hasil uji, dan backlog iterasi prototype berikutnya. Batas pekerjaan tetap pada arsitektur alat IoT.",
+        "columnId": "backlog",
+        "assignee": null,
+        "priority": "high",
+        "labels": [
+          "Docs",
+          "IoT"
+        ],
+        "module": "Kalkulator IoT - Arsitektur Perangkat",
+        "workType": "Task",
+        "startDate": "2026-11-09",
+        "dueDate": "2026-11-11"
+      }
+    ],
+    "columns": [
+      {
+        "id": "backlog",
+        "name": "Backlog",
+        "color": "#64748B",
+        "wipLimit": null,
+        "description": "Daftar kebutuhan & ide masuk"
+      },
+      {
+        "id": "todo",
+        "name": "To Do",
+        "color": "#0284C7",
+        "wipLimit": 6,
+        "description": "Siap dikerjakan di sprint aktif"
+      },
+      {
+        "id": "in_progress",
+        "name": "In Progress",
+        "color": "#D97706",
+        "wipLimit": 4,
+        "description": "Sedang dikerjakan oleh tim"
+      },
+      {
+        "id": "review",
+        "name": "Review & QA",
+        "color": "#7C3AED",
+        "wipLimit": 4,
+        "description": "Code review dan verifikasi QA"
+      },
+      {
+        "id": "done",
+        "name": "Done",
+        "color": "#10B981",
+        "wipLimit": null,
+        "description": "Selesai dan tervalidasi"
+      }
+    ],
+    "history": [],
+    "comments": [],
+    "schemaVersion": 2,
+    "modules": [
+      "Fondasi & Database",
+      "Autentikasi & Keamanan",
+      "Profil UMKM & Katalog",
+      "Kasir POS",
+      "Pembayaran QRIS",
+      "Admin & Operasional",
+      "QA & Rilis",
+      "Kalkulator IoT - Arsitektur Perangkat"
+    ]
+  },
+  "pushedAt": "2026-12-09T13:37:03.725Z"
+}

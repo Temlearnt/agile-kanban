@@ -1466,7 +1466,16 @@ export default function BoardPage() {
   };
 
   const handleCreateProjectLabel = (label: CardLabel) => {
-    if (projectLabels.some((l) => l.name.toLowerCase() === label.name.toLowerCase())) return;
+    const labelName = (label?.name || '').trim();
+    if (!labelName) return;
+    if (
+      projectLabels.some((l) => {
+        const name = typeof l === 'string' ? l : l?.name || '';
+        return name.toLowerCase() === labelName.toLowerCase();
+      })
+    ) {
+      return;
+    }
     const next = [...projectLabels, label];
     setProjectLabels(next);
     saveBoardPart({ labels: next });
@@ -1521,7 +1530,14 @@ export default function BoardPage() {
   const handleAddProjectModule = (name: string) => {
     const clean = name.trim();
     if (!clean) return;
-    if (projectModules.some((m) => m.name.toLowerCase() === clean.toLowerCase())) return;
+    if (
+      projectModules.some((m) => {
+        const existingName = typeof m === 'string' ? m : m?.name || '';
+        return existingName.toLowerCase() === clean.toLowerCase();
+      })
+    ) {
+      return;
+    }
     const next: ProjectModule[] = [
       ...projectModules,
       { id: generateId('mod'), name: clean, color: projectTheme.accentColor || '#5B55EA', pinned: false },
@@ -1531,11 +1547,21 @@ export default function BoardPage() {
   };
 
   const handleToggleModulePin = (moduleName: string) => {
-    const existing = projectModules.find((m) => m.name.toLowerCase() === moduleName.toLowerCase());
+    const cleanTarget = (moduleName || '').trim().toLowerCase();
+    if (!cleanTarget) return;
+    const existing = projectModules.find((m) => {
+      const name = typeof m === 'string' ? m : m?.name || '';
+      return name.toLowerCase() === cleanTarget;
+    });
     const next = existing
-      ? projectModules.map((m) =>
-          m.name.toLowerCase() === moduleName.toLowerCase() ? { ...m, pinned: !m.pinned } : m
-        )
+      ? projectModules.map((m) => {
+          const name = typeof m === 'string' ? m : m?.name || '';
+          return name.toLowerCase() === cleanTarget
+            ? typeof m === 'string'
+              ? { id: generateId('mod'), name, color: projectTheme.accentColor || '#5B55EA', pinned: true }
+              : { ...m, pinned: !m.pinned }
+            : m;
+        })
       : [
           ...projectModules,
           { id: generateId('mod'), name: moduleName, color: projectTheme.accentColor || '#5B55EA', pinned: true },
@@ -2281,14 +2307,15 @@ export default function BoardPage() {
   };
 
   const applyImportedSnapshot = (nextSnap: BoardSnapshot) => {
-    const nextColumns = Array.isArray(nextSnap.columns) ? nextSnap.columns : columns;
-    const nextCards = Array.isArray(nextSnap.cards) ? nextSnap.cards : cards;
-    const nextHistory = Array.isArray(nextSnap.history) ? nextSnap.history : history;
-    const nextComments = Array.isArray(nextSnap.comments) ? nextSnap.comments : comments;
+    const normalized = normalizeBoardSnapshot(nextSnap);
+    const nextColumns = normalized.columns.length > 0 ? normalized.columns : columns;
+    const nextCards = Array.isArray(normalized.cards) ? normalized.cards : cards;
+    const nextHistory = Array.isArray(normalized.history) ? normalized.history : history;
+    const nextComments = Array.isArray(normalized.comments) ? normalized.comments : comments;
     const nextLabels =
-      Array.isArray(nextSnap.labels) && nextSnap.labels.length > 0 ? nextSnap.labels : projectLabels;
-    const nextModules = Array.isArray(nextSnap.modules) ? nextSnap.modules : projectModules;
-    const nextTheme = nextSnap.theme || projectTheme;
+      Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : projectLabels;
+    const nextModules = Array.isArray(normalized.modules) ? normalized.modules : projectModules;
+    const nextTheme = normalized.theme || projectTheme;
 
     setColumns(nextColumns);
     setCards(nextCards);
@@ -2376,16 +2403,19 @@ export default function BoardPage() {
       { name: string; total: number; done: number; pinned: boolean; color: string }
     >();
     for (const m of projectModules) {
-      map.set(m.name.toLowerCase(), {
-        name: m.name,
+      const modName = (typeof m === 'string' ? m : m?.name || '').trim();
+      if (!modName) continue;
+      map.set(modName.toLowerCase(), {
+        name: modName,
         total: 0,
         done: 0,
-        pinned: Boolean(m.pinned),
-        color: m.color || projectTheme.accentColor || '#5B55EA',
+        pinned: typeof m === 'string' ? false : Boolean(m?.pinned),
+        color: (typeof m !== 'string' ? m?.color : undefined) || projectTheme.accentColor || '#5B55EA',
       });
     }
     for (const card of activeCards) {
-      const epicName = (card.epic || '').trim();
+      const cardModule = (card as { module?: unknown }).module;
+      const epicName = (card.epic || (typeof cardModule === 'string' ? cardModule : '') || '').trim();
       if (!epicName) continue;
       const key = epicName.toLowerCase();
       if (!map.has(key)) {
@@ -2432,7 +2462,13 @@ export default function BoardPage() {
 
       const matchesLabel =
         selectedLabelId === 'all' ||
-        Boolean(card.labels?.some((lbl) => lbl.id === selectedLabelId || lbl.name === selectedLabelId));
+        Boolean(
+          card.labels?.some((lbl) =>
+            typeof lbl === 'string'
+              ? lbl === selectedLabelId
+              : lbl?.id === selectedLabelId || lbl?.name === selectedLabelId
+          )
+        );
 
       const matchesEpic =
         (selectedEpic === 'all' || card.epic === selectedEpic) &&
@@ -2475,7 +2511,12 @@ export default function BoardPage() {
   // Unique Epics, Assignees, Dependency Options & Column Counts
   const epics = useMemo(() => {
     return Array.from(
-      new Set([...projectModules.map((m) => m.name), ...activeCards.map((c) => c.epic)].filter(Boolean))
+      new Set(
+        [
+          ...projectModules.map((m) => (typeof m === 'string' ? m : m?.name || '')),
+          ...activeCards.map((c) => c.epic),
+        ].filter(Boolean)
+      )
     );
   }, [activeCards, projectModules]);
   const assignees = useMemo(() => {
@@ -2881,23 +2922,29 @@ export default function BoardPage() {
                     : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                 }`}
               >
-                {t.workTypes[card.workType]}
+                {t.workTypes[card.workType] || String(card.workType)}
               </span>
             )}
-            {(card.labels || []).slice(0, 3).map((lbl) => (
-              <span
-                key={lbl.id}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium border"
-                style={{
-                  borderColor: `${lbl.color}40`,
-                  backgroundColor: `${lbl.color}14`,
-                  color: lbl.color,
-                }}
-              >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: lbl.color }} />
-                {lbl.name}
-              </span>
-            ))}
+            {(Array.isArray(card.labels) ? card.labels : []).slice(0, 3).map((lbl, lblIdx) => {
+              const labelName = typeof lbl === 'string' ? lbl : lbl?.name || '';
+              const labelColor = (typeof lbl !== 'string' ? lbl?.color : '') || '#5B55EA';
+              const labelKey = (typeof lbl !== 'string' ? lbl?.id : '') || `${labelName}-${lblIdx}`;
+              if (!labelName) return null;
+              return (
+                <span
+                  key={labelKey}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium border"
+                  style={{
+                    borderColor: `${labelColor}40`,
+                    backgroundColor: `${labelColor}14`,
+                    color: labelColor,
+                  }}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: labelColor }} />
+                  {labelName}
+                </span>
+              );
+            })}
             {(card.labels?.length || 0) > 3 && (
               <span className="font-mono text-[10px] text-slate-400">
                 +{(card.labels?.length || 0) - 3}
