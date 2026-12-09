@@ -34,7 +34,13 @@ import {
 } from '../../components/RaptorFlowchartEditor';
 import { WordDocumentEditor, type EmbeddedCardRef } from '../../components/WordDocumentEditor';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
+import { useHydrated } from '../../hooks/useHydratedReducedMotion';
 import { useLanguage, type Lang } from '../../lib/i18n';
+import {
+  isWorkspaceLocalMode,
+  loadLocalModuleProject,
+  mutateLocalModuleProject,
+} from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
@@ -206,8 +212,9 @@ function getDefaultFlowSource(lang: Lang): string {
   return raptorNodesToMermaid(getRaptorPresets(lang).feature, lang);
 }
 
-function formatRelativeTime(iso: string | undefined, lang: Lang): string {
+function formatRelativeTime(iso: string | undefined, lang: Lang, hydrated: boolean): string {
   if (!iso) return lang === 'id' ? 'baru saja' : 'just now';
+  if (!hydrated) return iso.slice(0, 10);
   const diffMs = Date.now() - new Date(iso).getTime();
   if (!Number.isFinite(diffMs) || diffMs < 60_000) return lang === 'id' ? 'baru saja' : 'just now';
   const mins = Math.floor(diffMs / 60_000);
@@ -222,6 +229,7 @@ const COPY = {
   id: {
     defaultProject: 'Proyek',
     subtitle: 'Dokumen spesifikasi, diagram alur visual, skema DB (ERD), dan linimasa Git.',
+    subtitleLocal: 'Dokumen spesifikasi, diagram alur visual, dan skema DB (ERD) tersimpan lokal.',
     tabDocument: 'Dokumen & Specs',
     tabDiagram: 'Diagram Alur',
     tabSchema: 'Skema DB (ERD)',
@@ -324,6 +332,7 @@ const COPY = {
   en: {
     defaultProject: 'Project',
     subtitle: 'Structured specs, visual flowcharts, DB Schema (ERD), and Git activity timelines.',
+    subtitleLocal: 'Structured specs, visual flowcharts, and DB Schema (ERD) stored locally.',
     tabDocument: 'Docs & Specs',
     tabDiagram: 'Flow Diagrams',
     tabSchema: 'DB Schema (ERD)',
@@ -428,9 +437,11 @@ const COPY = {
 export default function ProjectContentPage() {
   const router = useRouter();
   const { lang, setLang } = useLanguage();
+  const hydrated = useHydrated();
   const t = COPY[lang];
   const docTypeNames = useMemo(() => getDocTypeNames(lang), [lang]);
 
+  const [localMode, setLocalMode] = useState(false);
   const [project, setProject] = useState('');
   const [projectName, setProjectName] = useState<string>(t.defaultProject);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
@@ -567,6 +578,25 @@ export default function ProjectContentPage() {
         setDocComments([]);
         return;
       }
+      if (isWorkspaceLocalMode()) {
+        try {
+          const { extra } = await loadLocalModuleProject(key);
+          const vList = Array.isArray(extra.docVersions?.[docId])
+            ? ([...(extra.docVersions[docId] as DocVersionRow[])].sort(
+                (a, b) => Number(b.version) - Number(a.version)
+              ))
+            : [];
+          setVersions(vList);
+          setCompareVersion(vList[1]?.version ?? vList[0]?.version ?? null);
+          const comments = (extra.docComments as DocCommentRow[])
+            .filter((c) => c.document_id === docId)
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+          setDocComments(comments);
+        } catch {
+          // ignore local metadata read error
+        }
+        return;
+      }
       try {
         const res = await fetch(
           `/api/project-content?project=${encodeURIComponent(key)}&docId=${encodeURIComponent(docId)}`,
@@ -603,6 +633,47 @@ export default function ProjectContentPage() {
 
   const load = useCallback(
     async (key: string) => {
+      if (isWorkspaceLocalMode()) {
+        try {
+          const { project: localProj, extra } = await loadLocalModuleProject(key);
+          const docs = extra.documents as DocumentRow[];
+          const diags = extra.diagrams as DiagramRow[];
+          setProjectName(localProj.name || key);
+          setDocuments(docs);
+          setDiagrams(diags);
+          setError('');
+          if (initialDocParamRef.current) {
+            const targetId = initialDocParamRef.current;
+            initialDocParamRef.current = '';
+            const matchedDoc = docs.find((d) => d.id === targetId);
+            const matchedDiag = diags.find((d) => d.id === targetId);
+            if (matchedDoc && selectDocumentRef.current) {
+              selectDocumentRef.current(matchedDoc);
+            } else if (matchedDiag && selectDiagramRef.current) {
+              selectDiagramRef.current(matchedDiag);
+            }
+          }
+          const cols = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
+          const colNames = new Map<string, string>(
+            cols.map((c) => [c.id, c.name || c.id])
+          );
+          const rawCards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          setBoardCards(
+            rawCards.map((c) => ({
+              id: c.id,
+              title: c.title,
+              columnName: colNames.get(c.columnId) || c.columnId,
+              priority: c.priority,
+              assigneeName: c.assignee?.name,
+            }))
+          );
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : t.errLoadDocs);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
       if (!isNeonConfigured) {
         setError(t.errNeon);
         setLoading(false);
@@ -675,18 +746,37 @@ export default function ProjectContentPage() {
   );
 
   useEffect(() => {
+    const syncMode = () => {
+      const isLoc = isWorkspaceLocalMode();
+      setLocalMode(isLoc);
+      if (isLoc) {
+        setActiveTab((prev) => (prev === 'git' ? 'document' : prev));
+      }
+    };
+    syncMode();
+    window.addEventListener('flowboard:connection-mode-changed', syncMode);
+    window.addEventListener('storage', syncMode);
+    return () => {
+      window.removeEventListener('flowboard:connection-mode-changed', syncMode);
+      window.removeEventListener('storage', syncMode);
+    };
+  }, []);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const key = params.get('project') || '';
+    const isLoc = isWorkspaceLocalMode();
+    const key = params.get('project') || (isLoc ? 'local-workspace' : '');
     const tabParam = params.get('tab');
     const docParam = params.get('doc') || '';
     initialDocParamRef.current = docParam;
     const projectTimer = window.setTimeout(() => {
+      setLocalMode(isLoc);
       setProject(key);
       if (
         tabParam === 'document' ||
         tabParam === 'diagram' ||
         tabParam === 'schema' ||
-        tabParam === 'git'
+        (tabParam === 'git' && !isLoc)
       ) {
         setActiveTab(tabParam);
         if (tabParam === 'schema') {
@@ -694,12 +784,14 @@ export default function ProjectContentPage() {
           setSource(defaultEr);
           setSavedBaseline((prev) => ({ ...prev, source: defaultEr }));
         }
+      } else if (tabParam === 'git' && isLoc) {
+        setActiveTab('document');
       }
       if (!key) {
         setError(t.errMissingKey);
         setLoading(false);
       } else {
-        if (neon) {
+        if (!isLoc && neon) {
           void neon.auth.getSession().then(({ data }) => {
             if (data.session?.user) {
               setUserId(data.session.user.id);
@@ -718,7 +810,7 @@ export default function ProjectContentPage() {
     activeView: 'docs',
     activeTargetId: selectedId,
     userName,
-    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    enabled: !localMode && Boolean(project) && isNeonConfigured && Boolean(neon),
     getToken: async () => {
       try {
         return await token();
@@ -909,6 +1001,27 @@ export default function ProjectContentPage() {
     setCommentBusy(true);
     setError('');
     try {
+      if (isWorkspaceLocalMode()) {
+        const newComment: DocCommentRow = {
+          id: generateId('dc'),
+          document_id: selectedId,
+          block_hint: commentHint.trim() || null,
+          body: commentBody.trim(),
+          author_email: userName || 'Local Member',
+          resolved_at: null,
+          created_at: getNowIso(),
+        };
+        await mutateLocalModuleProject(project, (_cur, extra) => ({
+          extra: {
+            ...extra,
+            docComments: [newComment, ...(extra.docComments as DocCommentRow[])],
+          },
+        }));
+        setCommentHint('');
+        setCommentBody('');
+        await loadDocMeta(project, selectedId);
+        return;
+      }
       const res = await fetch('/api/project-content', {
         method: 'POST',
         headers: {
@@ -940,6 +1053,18 @@ export default function ProjectContentPage() {
     setCommentBusy(true);
     setError('');
     try {
+      if (isWorkspaceLocalMode()) {
+        await mutateLocalModuleProject(project, (_cur, extra) => ({
+          extra: {
+            ...extra,
+            docComments: (extra.docComments as DocCommentRow[]).map((c) =>
+              c.id === commentId ? { ...c, resolved_at: resolved ? getNowIso() : null } : c
+            ),
+          },
+        }));
+        await loadDocMeta(project, selectedId);
+        return;
+      }
       const res = await fetch('/api/project-content', {
         method: 'PATCH',
         headers: {
@@ -970,6 +1095,39 @@ export default function ProjectContentPage() {
     setError('');
     setNotice('');
     try {
+      if (isWorkspaceLocalMode()) {
+        await mutateLocalModuleProject(project, (cur) => {
+          const cols = cur.data.columns || [];
+          const targetColId = cols[0]?.id || 'backlog';
+          const now = getNowIso();
+          const newCard = {
+            id: generateId('card'),
+            columnId: targetColId,
+            title: cleanTitle,
+            description: `Dibuat dari dokumen "${title || docType}":\n${blockText}`,
+            workType: 'task' as const,
+            labels: [],
+            epic: title || docTypeNames[docType]?.label || 'Docs',
+            priority: 'medium' as const,
+            assignee: { name: 'Team', initials: 'TM' },
+            checklist: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+          return {
+            project: {
+              ...cur,
+              data: {
+                ...cur.data,
+                cards: [newCard, ...cur.data.cards],
+              },
+            },
+          };
+        });
+        setNotice(t.noticeCardCreated(cleanTitle));
+        await load(project);
+        return;
+      }
       const authHeaders = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${await token()}`,
@@ -1025,6 +1183,70 @@ export default function ProjectContentPage() {
     setNotice('');
     setSaving(true);
     try {
+      if (isWorkspaceLocalMode()) {
+        const now = getNowIso();
+        let createdDoc: DocumentRow | null = null;
+        let createdDiag: DiagramRow | null = null;
+        await mutateLocalModuleProject(project, (_cur, extra) => {
+          if (activeTab === 'document') {
+            createdDoc = {
+              id: generateId('doc'),
+              title: title || 'New document',
+              type: docType,
+              status: 'draft',
+              current_version: 1,
+              visibility,
+              content,
+              updated_at: now,
+            };
+            const initialVer: DocVersionRow = {
+              version: 1,
+              content,
+              created_by: userName || 'Local Member',
+              created_at: now,
+            };
+            return {
+              extra: {
+                ...extra,
+                documents: [createdDoc, ...(extra.documents as DocumentRow[])],
+                docVersions: {
+                  ...extra.docVersions,
+                  [createdDoc.id]: [initialVer],
+                },
+              },
+            };
+          }
+          createdDiag = {
+            id: generateId('diag'),
+            title: title || (activeTab === 'schema' ? 'New DB Schema' : 'New diagram'),
+            kind: activeTab === 'schema' ? 'mermaid' : diagramKind,
+            source,
+            version: 1,
+            visibility,
+            updated_at: now,
+          };
+          return {
+            extra: {
+              ...extra,
+              diagrams: [createdDiag, ...(extra.diagrams as DiagramRow[])],
+            },
+          };
+        });
+        setNotice(t.noticeDraft);
+        if (draftStorageKey) {
+          try {
+            window.localStorage.removeItem(draftStorageKey);
+          } catch {
+            // ignore
+          }
+        }
+        setPendingLocalDraft(null);
+        await load(project);
+        if (createdDoc) selectDocument(createdDoc);
+        if (createdDiag) selectDiagram(createdDiag);
+        return;
+      }
+
       const body =
         activeTab === 'document'
           ? {
@@ -1080,6 +1302,86 @@ export default function ProjectContentPage() {
     setNotice('');
     setSaving(true);
     try {
+      if (isWorkspaceLocalMode()) {
+        const now = getNowIso();
+        let nextDocVersion = version + 1;
+        let nextDiagVersion = version + 1;
+        await mutateLocalModuleProject(project, (_cur, extra) => {
+          if (activeTab === 'document') {
+            const existingDocs = extra.documents as DocumentRow[];
+            const currentDoc = existingDocs.find((d) => d.id === selectedId);
+            nextDocVersion = Number(currentDoc?.current_version || version || 1) + 1;
+            const prevVersions = Array.isArray(extra.docVersions?.[selectedId])
+              ? (extra.docVersions[selectedId] as DocVersionRow[])
+              : [];
+            const nextVerRow: DocVersionRow = {
+              version: nextDocVersion,
+              content,
+              created_by: userName || 'Local Member',
+              created_at: now,
+            };
+            return {
+              extra: {
+                ...extra,
+                documents: existingDocs.map((d) =>
+                  d.id === selectedId
+                    ? { ...d, title, status, content, current_version: nextDocVersion, updated_at: now }
+                    : d
+                ),
+                docVersions: {
+                  ...extra.docVersions,
+                  [selectedId]: [nextVerRow, ...prevVersions].slice(0, 30),
+                },
+              },
+            };
+          }
+          const existingDiags = extra.diagrams as DiagramRow[];
+          const currentDiag = existingDiags.find((d) => d.id === selectedId);
+          nextDiagVersion = Number(currentDiag?.version || version || 1) + 1;
+          return {
+            extra: {
+              ...extra,
+              diagrams: existingDiags.map((d) =>
+                d.id === selectedId
+                  ? { ...d, title, source, version: nextDiagVersion, updated_at: now }
+                  : d
+              ),
+            },
+          };
+        });
+        setNotice(t.noticeSaved);
+        setRemoteUpdatePending(false);
+        setPendingLocalDraft(null);
+        if (draftStorageKey) {
+          try {
+            window.localStorage.removeItem(draftStorageKey);
+          } catch {
+            // ignore
+          }
+        }
+        if (activeTab === 'document') {
+          setVersion(nextDocVersion);
+          setSavedBaseline({ title, status, content, source: getDefaultFlowSource(lang) });
+          setDocuments((prev) =>
+            prev.map((d) =>
+              d.id === selectedId
+                ? { ...d, title, status, current_version: nextDocVersion, content, updated_at: now }
+                : d
+            )
+          );
+          void loadDocMeta(project, selectedId);
+        } else {
+          setVersion(nextDiagVersion);
+          setSavedBaseline({ title, status: 'draft', content: '', source });
+          setDiagrams((prev) =>
+            prev.map((d) =>
+              d.id === selectedId ? { ...d, title, source, version: nextDiagVersion, updated_at: now } : d
+            )
+          );
+        }
+        return;
+      }
+
       const body =
         activeTab === 'document'
           ? {
@@ -1223,7 +1525,9 @@ export default function ProjectContentPage() {
             <h1 className="font-display text-lg font-semibold tracking-tight text-slate-900 dark:text-white">
               {projectName}
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">{t.subtitle}</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              {localMode ? t.subtitleLocal : t.subtitle}
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1249,7 +1553,7 @@ export default function ProjectContentPage() {
                   ['document', t.tabDocument, FileText, documents.length],
                   ['diagram', t.tabDiagram, Workflow, flowDiagrams.length],
                   ['schema', t.tabSchema, Database, schemaDiagrams.length],
-                  ['git', t.tabGit, GitBranch, null],
+                  ...(!localMode ? ([['git', t.tabGit, GitBranch, null]] as const) : []),
                 ] as const
               ).map(([tabId, label, Icon, count]) => (
                 <button
@@ -1275,7 +1579,7 @@ export default function ProjectContentPage() {
           </div>
         </div>
 
-        {activeTab === 'git' ? (
+        {activeTab === 'git' && !localMode ? (
           <GitTimeline project={project} token={token} lang={lang} />
         ) : (
           <div className="mt-4 grid gap-4 lg:grid-cols-[272px_1fr]">
@@ -1371,13 +1675,15 @@ export default function ProjectContentPage() {
                                 ] || (entry as DocumentRow).status
                               } · v${(entry as DocumentRow).current_version} · ${formatRelativeTime(
                                 entry.updated_at,
-                                lang
+                                lang,
+                                hydrated
                               )}`
                             : `${
                                 activeTab === 'schema' ? 'erDiagram' : (entry as DiagramRow).kind
                               } · v${(entry as DiagramRow).version} · ${formatRelativeTime(
                                 entry.updated_at,
-                                lang
+                                lang,
+                                hydrated
                               )}`}
                         </span>
                       </button>
@@ -1915,6 +2221,7 @@ function GitTimeline({
 }) {
   const t = COPY[lang];
   const locale = lang === 'id' ? 'id-ID' : 'en-US';
+  const hydrated = useHydrated();
 
   const [repos, setRepos] = useState<GitRepoRow[]>([]);
   const [events, setEvents] = useState<GitEventRow[]>([]);
@@ -1954,10 +2261,9 @@ function GitTimeline({
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const webhookPath =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/git/webhook`
-      : '/api/git/webhook';
+  const webhookPath = hydrated
+    ? `${window.location.origin}/api/git/webhook`
+    : '/api/git/webhook';
 
   const filteredEvents = useMemo(() => {
     if (eventFilter === 'all') return events;

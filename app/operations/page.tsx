@@ -33,9 +33,16 @@ import { QaApiTester } from '../../components/QaApiTester';
 import { QaCase, QaCaseGrid } from '../../components/QaCaseGrid';
 import { SprintCharts, type SprintSnapshotRow } from '../../components/SprintCharts';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
+import { useHydrated } from '../../hooks/useHydratedReducedMotion';
 import { useLanguage } from '../../lib/i18n';
+import {
+  isWorkspaceLocalMode,
+  loadLocalModuleProject,
+  mutateLocalModuleProject,
+} from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { useProjectLive } from '../../lib/use-project-live';
+import { generateId, getNowIso } from '../../lib/utils';
 
 type Row = Record<string, unknown> & {
   id?: string;
@@ -456,10 +463,13 @@ function sprintProgress(sprint: Row) {
 export default function OperationsPage() {
   const router = useRouter();
   const { lang, setLang } = useLanguage();
+  const hydrated = useHydrated();
   const t = COPY[lang];
   const locale = lang === 'id' ? 'id-ID' : 'en-US';
 
+  const [localMode, setLocalMode] = useState(false);
   const [project, setProject] = useState('');
+  const [projectName, setProjectName] = useState('');
   const [data, setData] = useState<OperationsData>(emptyData);
   const [panel, setPanel] = useState<Panel>('planning');
   const [qaSubView, setQaSubView] = useState<'grid' | 'api' | 'coverage'>('grid');
@@ -565,6 +575,109 @@ export default function OperationsPage() {
 
   const refresh = useCallback(
     async (key: string) => {
+      if (isWorkspaceLocalMode()) {
+        try {
+          const { project: localProj, extra, myRole } = await loadLocalModuleProject(key);
+          setProjectName(localProj.name || key);
+          const cols = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
+          const colMap = new Map<string, string>(cols.map((c) => [c.id, c.name || c.id]));
+          const cards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          const boardCards: BoardSummaryCard[] = cards.map((c) => ({
+            id: c.id,
+            title: c.title,
+            epic: c.epic || 'General',
+            columnId: c.columnId,
+            columnName: colMap.get(c.columnId) || c.columnId,
+            priority: c.priority || 'medium',
+            assigneeName: c.assignee?.name || 'Unassigned',
+            startDate: c.startDate || '',
+            dueDate: c.dueDate || '',
+            blockedBy: Array.isArray(c.blockedBy) ? c.blockedBy : [],
+            estimatedHours: Number(c.estimatedHours || 0),
+            loggedHours: Number(c.loggedHours || 0),
+            createdAt: c.createdAt || '',
+          }));
+          const projectItems: ProjectItemOption[] = cards.map((c, idx) => ({
+            id: c.id,
+            item_key: `LOC-${idx + 1}`,
+            title: c.title,
+            type: c.workType || 'task',
+            status: colMap.get(c.columnId) || c.columnId,
+            legacy_card_id: c.id,
+          }));
+          const testCases = extra.testCases as Row[];
+          const traceability: Row[] = [];
+          for (const tc of testCases) {
+            const ref = String(tc.requirement_ref || '').trim().toLowerCase();
+            if (!ref) continue;
+            const matched = cards.find(
+              (c) =>
+                c.title.toLowerCase().includes(ref) ||
+                (c.epic && c.epic.toLowerCase().includes(ref))
+            );
+            if (matched) {
+              traceability.push({
+                source_key: matched.epic || matched.id.slice(0, 8),
+                source_title: matched.title,
+                link_type: 'verified_by',
+                target_key: String(tc.case_key || tc.id),
+                target_title: String(tc.scenario || tc.title || ''),
+              });
+            }
+          }
+          const openCriticalBugs = (extra.bugReports || []).filter(
+            (b) =>
+              b.status !== 'resolved' &&
+              ['high', 'critical'].includes(String(b.severity || '').toLowerCase())
+          ).length;
+          const canEdit = myRole !== 'viewer';
+          setData({
+            ...emptyData,
+            sprints: extra.sprints as Row[],
+            releases: extra.releases as Row[],
+            environments: extra.environments as Row[],
+            testPlans: extra.testPlans as Row[],
+            testCases,
+            testRuns: extra.testRuns as Row[],
+            testResults: extra.testResults as TestResultRow[],
+            projectItems,
+            findings: extra.findings as Row[],
+            incidents: extra.incidents as Row[],
+            traceability,
+            boardCards,
+            sprintSnapshots: [],
+            openCriticalBugs,
+            permissions: {
+              sprintManage: canEdit,
+              testManage: canEdit,
+              qaManage: canEdit,
+              qaExecute: canEdit,
+              releaseManage: canEdit,
+              securityManage: canEdit,
+              incidentManage: canEdit,
+            },
+            releaseNotice:
+              lang === 'id'
+                ? 'Mode Lokal aktif: Rilis, Sprint, QA, dan Environment tersimpan di perangkat & disinkronkan via WiFi LAN.'
+                : 'Local Mode active: Releases, Sprints, QA, and Environments are saved locally and synced via WiFi LAN.',
+          });
+          setSignoffs(extra.signoffs as Row[]);
+          const totalCards = boardCards.length;
+          const doneCards = boardCards.filter((c) => /done|selesai|complete/i.test(c.columnName)).length;
+          setSignoffSummary({
+            totalCards,
+            doneCards,
+            completionRate: totalCards > 0 ? Math.round((doneCards / totalCards) * 100) : 0,
+          });
+          setError('');
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : t.errLoad);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
       if (!isNeonConfigured) {
         setError(t.errNeon);
         setLoading(false);
@@ -603,12 +716,30 @@ export default function OperationsPage() {
         setLoading(false);
       }
     },
-    [token, t.errLoad, t.errNeon]
+    [token, t.errLoad, t.errNeon, lang]
   );
 
   useEffect(() => {
+    const syncMode = () => {
+      const isLoc = isWorkspaceLocalMode();
+      setLocalMode(isLoc);
+      if (isLoc) {
+        setQaSubView((prev) => (prev === 'api' ? 'grid' : prev));
+      }
+    };
+    syncMode();
+    window.addEventListener('flowboard:connection-mode-changed', syncMode);
+    window.addEventListener('storage', syncMode);
+    return () => {
+      window.removeEventListener('flowboard:connection-mode-changed', syncMode);
+      window.removeEventListener('storage', syncMode);
+    };
+  }, []);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const key = params.get('project') || '';
+    const isLoc = isWorkspaceLocalMode();
+    const key = params.get('project') || (isLoc ? 'local-workspace' : '');
     const rawTab = params.get('tab');
     const tabAliases: Record<string, Panel> = {
       sprints: 'planning',
@@ -617,6 +748,7 @@ export default function OperationsPage() {
     const resolvedTab = rawTab ? tabAliases[rawTab] || (rawTab as Panel) : null;
     const validTabs: Panel[] = ['planning', 'qa', 'release', 'security', 'signoff'];
     const timer = window.setTimeout(() => {
+      setLocalMode(isLoc);
       setProject(key);
       if (resolvedTab && validTabs.includes(resolvedTab)) {
         setPanel(resolvedTab);
@@ -625,7 +757,7 @@ export default function OperationsPage() {
         setError(t.errMissingProject);
         setLoading(false);
       } else {
-        if (neon) {
+        if (!isLoc && neon) {
           void neon.auth.getSession().then(({ data: sessionData }) => {
             if (sessionData.session?.user) {
               setUserId(sessionData.session.user.id);
@@ -665,7 +797,7 @@ export default function OperationsPage() {
     activeView: 'operations',
     activeTargetId: panel,
     userName,
-    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    enabled: !localMode && Boolean(project) && isNeonConfigured && Boolean(neon),
     getToken: async () => {
       try {
         return await token();
@@ -684,6 +816,369 @@ export default function OperationsPage() {
     setForm((previous) => ({ ...previous, [key]: value }));
 
   const send = async (body: Record<string, unknown>, method = 'POST') => {
+    if (isWorkspaceLocalMode()) {
+      const kind = String(body.kind || '');
+      const now = getNowIso();
+      let payload: Record<string, unknown> = { ok: true };
+
+      await mutateLocalModuleProject(project, (cur, extra) => {
+        const nextExtra = { ...extra };
+        const cols = Array.isArray(cur.data?.columns) ? cur.data.columns : [];
+        const colMap = new Map<string, string>(cols.map((c) => [c.id, c.name || c.id]));
+        const cards = Array.isArray(cur.data?.cards) ? cur.data.cards : [];
+
+        if (kind === 'sprint') {
+          if (method === 'PATCH') {
+            nextExtra.sprints = extra.sprints.map((s) =>
+              String(s.id) === String(body.id) ? { ...s, status: body.status } : s
+            );
+          } else {
+            const sprint = {
+              id: generateId('spr'),
+              name: String(body.name || 'Sprint'),
+              goal: String(body.goal || ''),
+              start_date: String(body.startDate || ''),
+              end_date: String(body.endDate || ''),
+              status: 'planned',
+              items: [],
+              created_at: now,
+            };
+            nextExtra.sprints = [sprint, ...extra.sprints];
+            payload = { sprint };
+          }
+        } else if (kind === 'sprint_item') {
+          const itemKey = String(body.itemKey || '');
+          const idx = cards.findIndex((c, i) => `LOC-${i + 1}` === itemKey || c.id === itemKey);
+          const matchedCard = idx >= 0 ? cards[idx] : null;
+          const itemEntry = {
+            id: matchedCard?.id || generateId('si'),
+            item_key: itemKey,
+            title: matchedCard?.title || itemKey,
+            status: matchedCard ? colMap.get(matchedCard.columnId) || matchedCard.columnId : 'planned',
+            estimate: Number(matchedCard?.estimatedHours || 1),
+          };
+          nextExtra.sprints = extra.sprints.map((s) => {
+            if (String(s.id) !== String(body.sprintId)) return s;
+            const prevItems = Array.isArray(s.items) ? (s.items as Row[]) : [];
+            const exists = prevItems.some((it) => String(it.item_key) === itemKey);
+            return exists ? s : { ...s, items: [...prevItems, itemEntry] };
+          });
+        } else if (kind === 'release') {
+          if (method === 'PATCH') {
+            nextExtra.releases = extra.releases.map((r) =>
+              String(r.id) === String(body.id) ? { ...r, status: body.status } : r
+            );
+          } else {
+            const release = {
+              id: generateId('rel'),
+              version: String(body.version || '1.0.0'),
+              title: String(body.title || ''),
+              notes: String(body.notes || ''),
+              status: 'planned',
+              item_count: 0,
+              items: [],
+              created_at: now,
+            };
+            nextExtra.releases = [release, ...extra.releases];
+            payload = { release };
+          }
+        } else if (kind === 'release_item') {
+          nextExtra.releases = extra.releases.map((r) => {
+            if (String(r.id) !== String(body.releaseId)) return r;
+            const prevItems = Array.isArray(r.items) ? (r.items as string[]) : [];
+            const keyStr = String(body.itemKey || '');
+            const nextItems = prevItems.includes(keyStr) ? prevItems : [...prevItems, keyStr];
+            return { ...r, items: nextItems, item_count: nextItems.length };
+          });
+        } else if (kind === 'environment') {
+          const env = {
+            id: generateId('env'),
+            name: String(body.name || 'Local Env'),
+            kind: String(body.environmentKind || 'staging'),
+            url: String(body.url || ''),
+            pipeline_url: String(body.pipelineUrl || ''),
+          };
+          nextExtra.environments = [...extra.environments, env];
+          payload = { environment: env };
+        } else if (kind === 'test_plan') {
+          const plan = {
+            id: generateId('tpl'),
+            title: String(body.title || 'Test Plan'),
+            description: String(body.description || ''),
+            status: 'active',
+            created_at: now,
+          };
+          nextExtra.testPlans = [plan, ...extra.testPlans];
+          payload = { plan };
+        } else if (kind === 'test_case') {
+          if (method === 'PATCH') {
+            let updatedCase: Record<string, unknown> | null = null;
+            nextExtra.testCases = extra.testCases.map((tc) => {
+              if (String(tc.id) !== String(body.id)) return tc;
+              const nextRev = Number(tc.test_revision || 1) + 1;
+              updatedCase = {
+                ...tc,
+                title: String(body.scenario || tc.title || ''),
+                scenario: String(body.scenario || ''),
+                requirement_ref: String(body.requirementRef || ''),
+                preconditions: String(body.preconditions || ''),
+                test_data: String(body.testData || ''),
+                test_environment: String(body.environment || ''),
+                steps: Array.isArray(body.steps) ? body.steps : [],
+                expected_result: String(body.expectedResult || ''),
+                priority: String(body.priority || 'medium'),
+                test_type: String(body.testType || 'functional'),
+                test_tags: Array.isArray(body.tags) ? body.tags : [],
+                test_status: String(body.testStatus || 'ready'),
+                test_revision: nextRev,
+              };
+              return updatedCase;
+            });
+            payload = { testCase: updatedCase };
+          } else {
+            const caseNumber = extra.testCases.length + 1;
+            const caseKey = `TC-${caseNumber}`;
+            const testCase = {
+              id: generateId('tc'),
+              case_key: caseKey,
+              item_key: caseKey,
+              title: String(body.scenario || body.title || 'Test Case'),
+              scenario: String(body.scenario || body.title || ''),
+              requirement_ref: String(body.requirementRef || ''),
+              preconditions: String(body.preconditions || ''),
+              test_data: String(body.testData || ''),
+              test_environment: String(body.environment || ''),
+              steps: Array.isArray(body.steps) ? body.steps : [],
+              expected_result: String(body.expectedResult || ''),
+              priority: String(body.priority || 'medium'),
+              test_type: String(body.testType || 'functional'),
+              test_tags: Array.isArray(body.tags) ? body.tags : [],
+              test_status: 'ready',
+              test_revision: 1,
+            };
+            nextExtra.testCases = [testCase, ...extra.testCases];
+            payload = { testCase };
+          }
+        } else if (kind === 'test_cases_bulk') {
+          const rows = Array.isArray(body.cases) ? (body.cases as Array<Record<string, unknown>>) : [];
+          const policy = String(body.duplicatePolicy || 'update');
+          const working = [...extra.testCases];
+          const created: Array<Record<string, unknown>> = [];
+          let counter = working.length + 1;
+          for (const row of rows) {
+            const srcKey = String(row.testId || '').trim();
+            const existingIdx = srcKey
+              ? working.findIndex((c) => String(c.case_key).toLowerCase() === srcKey.toLowerCase())
+              : -1;
+            if (existingIdx >= 0 && policy === 'skip') continue;
+            const stepsArr =
+              typeof row.steps === 'string'
+                ? row.steps
+                    .split(/\r?\n/)
+                    .map((line) => line.trim())
+                    .filter(Boolean)
+                    .map((line) => {
+                      const parts = line.split('->');
+                      return {
+                        action: parts[0]?.replace(/^\d+\.\s*/, '').trim() || '',
+                        expected: parts[1]?.trim() || '',
+                      };
+                    })
+                : [];
+            if (existingIdx >= 0 && policy === 'update') {
+              const prev = working[existingIdx];
+              const next = {
+                ...prev,
+                title: String(row.scenario || prev.title || ''),
+                scenario: String(row.scenario || ''),
+                requirement_ref: String(row.requirementRef || ''),
+                preconditions: String(row.preconditions || ''),
+                test_data: String(row.testData || ''),
+                test_environment: String(row.environment || ''),
+                steps: stepsArr,
+                expected_result: String(row.expectedResult || ''),
+                priority: String(row.priority || 'medium'),
+                test_type: String(row.testType || 'functional'),
+                test_tags: Array.isArray(row.tags) ? row.tags : [],
+                test_status: String(row.testStatus || 'ready'),
+                test_revision: Number(prev.test_revision || 1) + 1,
+              };
+              working[existingIdx] = next;
+              created.push(next);
+            } else {
+              const nextKey =
+                srcKey && policy !== 'duplicate' && existingIdx < 0 ? srcKey : `TC-${counter++}`;
+              const nextCase = {
+                id: generateId('tc'),
+                case_key: nextKey,
+                item_key: nextKey,
+                title: String(row.scenario || 'Imported Case'),
+                scenario: String(row.scenario || ''),
+                requirement_ref: String(row.requirementRef || ''),
+                preconditions: String(row.preconditions || ''),
+                test_data: String(row.testData || ''),
+                test_environment: String(row.environment || ''),
+                steps: stepsArr,
+                expected_result: String(row.expectedResult || ''),
+                priority: String(row.priority || 'medium'),
+                test_type: String(row.testType || 'functional'),
+                test_tags: Array.isArray(row.tags) ? row.tags : [],
+                test_status: String(row.testStatus || 'ready'),
+                test_revision: 1,
+              };
+              working.unshift(nextCase);
+              created.push(nextCase);
+            }
+          }
+          nextExtra.testCases = working;
+          payload = { created };
+        } else if (kind === 'test_run') {
+          const plan = extra.testPlans.find((p) => String(p.id) === String(body.planId));
+          const runKey = `RUN-${extra.testRuns.length + 1}`;
+          const run = {
+            id: generateId('run'),
+            run_key: runKey,
+            plan_id: String(body.planId || ''),
+            plan_title: String(plan?.title || 'Ad-hoc Run'),
+            build_version: String(body.buildVersion || ''),
+            status: 'in_progress',
+            total: 0,
+            passed: 0,
+            failed: 0,
+            blocked: 0,
+            created_at: now,
+          };
+          nextExtra.testRuns = [run, ...extra.testRuns];
+          payload = { run };
+        } else if (kind === 'test_result') {
+          const runIdOrKey = String(body.runId || '');
+          const caseKey = String(body.testCaseKey || '');
+          const outcome = String(body.result || 'passed');
+          const actual = String(body.actualResult || '');
+          const matchedCase = extra.testCases.find(
+            (tc) =>
+              String(tc.case_key) === caseKey ||
+              String(tc.item_key) === caseKey ||
+              String(tc.id) === caseKey
+          );
+          const matchedRun = extra.testRuns.find(
+            (r) => String(r.run_key) === runIdOrKey || String(r.id) === runIdOrKey
+          );
+          const runKey = String(matchedRun?.run_key || runIdOrKey);
+          const runId = String(matchedRun?.id || runIdOrKey);
+          const caseId = String(matchedCase?.id || caseKey);
+
+          const filtered = extra.testResults.filter(
+            (res) => !(String(res.run_key) === runKey && String(res.test_case_item_id) === caseId)
+          );
+          const entry = {
+            id: generateId('tr'),
+            run_id: runId,
+            run_key: runKey,
+            test_case_item_id: caseId,
+            case_key: String(matchedCase?.case_key || caseKey),
+            item_key: String(matchedCase?.item_key || caseKey),
+            result: outcome,
+            actual_result: actual,
+            executed_at: now,
+          };
+          nextExtra.testResults = [entry, ...filtered];
+          const runResults = nextExtra.testResults.filter((r) => String(r.run_key) === runKey);
+          const passed = runResults.filter((r) => r.result === 'passed').length;
+          const failed = runResults.filter((r) => r.result === 'failed').length;
+          const blocked = runResults.filter((r) => r.result === 'blocked').length;
+          nextExtra.testRuns = extra.testRuns.map((r) =>
+            String(r.run_key) === runKey || String(r.id) === runId
+              ? { ...r, total: runResults.length, passed, failed, blocked }
+              : r
+          );
+        } else if (kind === 'finding') {
+          if (method === 'PATCH') {
+            nextExtra.findings = extra.findings.map((f) =>
+              String(f.item_key) === String(body.itemKey)
+                ? {
+                    ...f,
+                    cvss_score: body.cvssScore ? Number(body.cvssScore) : f.cvss_score,
+                    owasp_category: body.owaspCategory || f.owasp_category,
+                    cwe_id: body.cweId || f.cwe_id,
+                    remediation_due_at: body.remediationDueAt || f.remediation_due_at,
+                    accepted_risk: Boolean(body.acceptedRisk),
+                    accepted_risk_reason: body.acceptedRiskReason || f.accepted_risk_reason,
+                    remediation_evidence: body.remediationEvidence || f.remediation_evidence,
+                  }
+                : f
+            );
+          } else {
+            const finding = {
+              id: generateId('sec'),
+              item_key: `SEC-${extra.findings.length + 1}`,
+              title: String(body.title || 'Security Finding'),
+              description: String(body.description || ''),
+              cvss_score: null,
+              owasp_category: '',
+              cwe_id: '',
+              accepted_risk: false,
+              remediation_due_at: '',
+              created_at: now,
+            };
+            nextExtra.findings = [finding, ...extra.findings];
+            payload = { finding };
+          }
+        } else if (kind === 'incident') {
+          if (method === 'PATCH') {
+            nextExtra.incidents = extra.incidents.map((inc) => {
+              if (
+                String(inc.item_key) !== String(body.itemKey) &&
+                String(inc.id) !== String(body.id)
+              ) {
+                return inc;
+              }
+              const prevTimeline = Array.isArray(inc.incident_timeline)
+                ? (inc.incident_timeline as Array<{ at: string; message: string }>)
+                : [];
+              const nextTimeline = body.timelineEntry
+                ? [...prevTimeline, { at: now, message: String(body.timelineEntry) }]
+                : prevTimeline;
+              const resolved = Boolean(body.resolve);
+              return {
+                ...inc,
+                incident_severity: String(body.severity || inc.incident_severity || 'medium'),
+                status: resolved ? 'resolved' : inc.status,
+                incident_resolved_at: resolved ? now : inc.incident_resolved_at,
+                incident_timeline: nextTimeline,
+              };
+            });
+          } else {
+            const incident = {
+              id: generateId('inc'),
+              item_key: `INC-${extra.incidents.length + 1}`,
+              title: String(body.title || 'Incident'),
+              description: String(body.description || ''),
+              incident_severity: 'medium',
+              status: 'investigating',
+              incident_started_at: now,
+              incident_resolved_at: null,
+              incident_timeline: [{ at: now, message: 'Insiden dicatat (Lokal).' }],
+            };
+            nextExtra.incidents = [incident, ...extra.incidents];
+            payload = { incident };
+          }
+        } else if (kind === 'run_sla_check') {
+          const today = now.slice(0, 10);
+          const overdueCount = cards.filter(
+            (c) =>
+              c.dueDate &&
+              c.dueDate < today &&
+              !/done|selesai|complete/i.test(colMap.get(c.columnId) || '')
+          ).length;
+          payload = { overdueCount };
+        }
+
+        return { extra: nextExtra };
+      });
+      return payload;
+    }
+
     const response = await fetch('/api/operations', {
       method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
@@ -901,6 +1396,28 @@ export default function OperationsPage() {
     setError('');
     setNotice('');
     try {
+      if (isWorkspaceLocalMode()) {
+        const entry = {
+          id: generateId('sign'),
+          target_type: signoffForm.targetType,
+          target_id: `${signoffForm.targetType}-${Date.now()}`,
+          target_label: signoffForm.targetLabel,
+          decision: signoffForm.decision,
+          comment: signoffForm.comment,
+          signed_by_email: userName || 'Local Stakeholder',
+          created_at: getNowIso(),
+        };
+        await mutateLocalModuleProject(project, (_cur, extra) => ({
+          extra: {
+            ...extra,
+            signoffs: [entry, ...extra.signoffs],
+          },
+        }));
+        setNotice(lang === 'id' ? 'Keputusan sign-off tercatat.' : 'Sign-off decision recorded.');
+        setSignoffForm((prev) => ({ ...prev, comment: '' }));
+        await refresh(project);
+        return;
+      }
       const res = await fetch('/api/signoffs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` },
@@ -991,6 +1508,47 @@ export default function OperationsPage() {
     setError('');
     setNotice('');
     try {
+      if (isWorkspaceLocalMode()) {
+        const now = getNowIso();
+        await mutateLocalModuleProject(project, (cur, extra) => {
+          const bugReport = {
+            id: generateId('bug'),
+            cardId: bugModal.cardId,
+            title: bugModal.title,
+            severity: bugModal.severity,
+            reproductionSteps: bugModal.reproductionSteps,
+            expectedResult: bugModal.expectedResult,
+            actualResult: bugModal.actualResult,
+            description: bugModal.description,
+            status: 'open',
+            created_at: now,
+          };
+          const updatedCards = (cur.data.cards || []).map((c) =>
+            c.id === bugModal.cardId
+              ? {
+                  ...c,
+                  workType: 'bug' as const,
+                  priority:
+                    bugModal.severity === 'critical'
+                      ? ('urgent' as const)
+                      : bugModal.severity === 'high'
+                        ? ('high' as const)
+                        : c.priority,
+                  description: `${c.description ? `${c.description}\n\n` : ''}--- Bug QA ---\n${bugModal.title}\nExpected: ${bugModal.expectedResult}\nActual: ${bugModal.actualResult}`,
+                  updatedAt: now,
+                }
+              : c
+          );
+          return {
+            project: { ...cur, data: { ...cur.data, cards: updatedCards } },
+            extra: { ...extra, bugReports: [bugReport, ...extra.bugReports] },
+          };
+        });
+        setBugModal((prev) => ({ ...prev, open: false }));
+        setNotice(lang === 'id' ? 'Bug berhasil dibuat dari test case gagal.' : 'Bug escalated from failed test case.');
+        await refresh(project);
+        return;
+      }
       const fd = new FormData();
       fd.append('project', project);
       fd.append('cardId', bugModal.cardId);
@@ -1122,6 +1680,7 @@ export default function OperationsPage() {
       <WorkspaceTopBar
         activeSection="operations"
         project={project}
+        projectName={projectName || undefined}
         lang={lang}
         onChangeLang={setLang}
         rightExtra={
@@ -1644,16 +2203,18 @@ export default function OperationsPage() {
                       <ClipboardCheck className="h-3.5 w-3.5" />
                       <span>{lang === 'id' ? 'Test Case Grid & Test Run' : 'Test Case Grid & Runs'}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setQaSubView('api')}
-                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        qaSubView === 'api' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                      }`}
-                    >
-                      <Terminal className="h-3.5 w-3.5" />
-                      <span>{lang === 'id' ? 'API Testing Studio' : 'API Testing Studio'}</span>
-                    </button>
+                    {!localMode && (
+                      <button
+                        type="button"
+                        onClick={() => setQaSubView('api')}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          qaSubView === 'api' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                        }`}
+                      >
+                        <Terminal className="h-3.5 w-3.5" />
+                        <span>{lang === 'id' ? 'API Testing Studio' : 'API Testing Studio'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setQaSubView('coverage')}
@@ -1667,7 +2228,7 @@ export default function OperationsPage() {
                   </div>
                 </div>
 
-                {qaSubView === 'api' ? (
+                {qaSubView === 'api' && !localMode ? (
                   <div className="lg:col-span-2">
                     <QaApiTester
                       project={project}
@@ -1765,10 +2326,11 @@ export default function OperationsPage() {
                       .map((c) => `${String(c.id)}:${String(c.test_revision || 1)}`)
                       .join(',')}
                     project={project}
-                    token={async () => (await token()) || ''}
+                    token={async () => (localMode ? '' : (await token()) || '')}
                     initialCases={data.testCases as unknown as QaCase[]}
                     canManage={data.permissions.qaManage}
                     onRefresh={() => refresh(project)}
+                    onLocalAction={localMode ? (body, method) => send(body, method) : undefined}
                   />
                 </div>
 
@@ -2464,74 +3026,76 @@ export default function OperationsPage() {
                     </>
                   )}
 
-                <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2 dark:border-slate-800 dark:bg-[#111827]">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <Terminal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                      <div>
-                        <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                          {lang === 'id' ? 'DevOps CLI, CI/CD Webhook & MCP Quickstart' : 'DevOps CLI, CI/CD Webhook & MCP Quickstart'}
-                        </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {lang === 'id'
-                            ? 'Jalankan pembaruan environment, rilis, insiden, dan QA langsung dari terminal Linux/Docker atau pipeline CI/CD.'
-                            : 'Push deployments, environments, incidents, and QA checks straight from Linux terminals or CI pipelines.'}
-                        </p>
+                {!localMode && (
+                  <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2 dark:border-slate-800 dark:bg-[#111827]">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Terminal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                        <div>
+                          <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                            {lang === 'id' ? 'DevOps CLI, CI/CD Webhook & MCP Quickstart' : 'DevOps CLI, CI/CD Webhook & MCP Quickstart'}
+                          </h2>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {lang === 'id'
+                              ? 'Jalankan pembaruan environment, rilis, insiden, dan QA langsung dari terminal Linux/Docker atau pipeline CI/CD.'
+                              : 'Push deployments, environments, incidents, and QA checks straight from Linux terminals or CI pipelines.'}
+                          </p>
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowDevopsQuickstart((v) => !v)}
+                        className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      >
+                        {showDevopsQuickstart
+                          ? lang === 'id' ? 'Sembunyikan Snippet' : 'Hide Snippets'
+                          : lang === 'id' ? 'Tampilkan Snippet CLI & CI' : 'Show CLI & CI Snippets'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowDevopsQuickstart((v) => !v)}
-                      className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                    >
-                      {showDevopsQuickstart
-                        ? lang === 'id' ? 'Sembunyikan Snippet' : 'Hide Snippets'
-                        : lang === 'id' ? 'Tampilkan Snippet CLI & CI' : 'Show CLI & CI Snippets'}
-                    </button>
-                  </div>
 
-                  {showDevopsQuickstart && (() => {
-                    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://flowboard.app';
-                    const cliCmd = `export FLOWBOARD_URL="${origin}"\nexport FLOWBOARD_TOKEN="fb_pat_..."\nflowboard env set ${project || 'PROJECT'} production --version 1.2.3 --status healthy\nflowboard release create ${project || 'PROJECT'} 1.2.3 "Production Deploy"`;
-                    const webhookCmd = `curl -X POST "${origin}/api/ops/webhook" \\\n  -H "Content-Type: application/json" \\\n  -H "X-FlowBoard-Ops-Secret: $FLOWBOARD_OPS_WEBHOOK_SECRET" \\\n  -d '{"project":"${project || 'PROJECT'}","event":"deploy","environment":"production","kind":"production","version":"1.2.3","status":"succeeded","pipelineUrl":"https://github.com/org/repo/actions/runs/1"}'`;
-                    const mcpJson = JSON.stringify({
-                      mcpServers: {
-                        flowboard: {
-                          command: 'node',
-                          args: ['mcp/server.mjs'],
-                          env: { FLOWBOARD_URL: origin, FLOWBOARD_TOKEN: 'fb_pat_...' },
+                    {showDevopsQuickstart && (() => {
+                      const origin = hydrated ? window.location.origin : 'https://flowboard.app';
+                      const cliCmd = `export FLOWBOARD_URL="${origin}"\nexport FLOWBOARD_TOKEN="fb_pat_..."\nflowboard env set ${project || 'PROJECT'} production --version 1.2.3 --status healthy\nflowboard release create ${project || 'PROJECT'} 1.2.3 "Production Deploy"`;
+                      const webhookCmd = `curl -X POST "${origin}/api/ops/webhook" \\\n  -H "Content-Type: application/json" \\\n  -H "X-FlowBoard-Ops-Secret: $FLOWBOARD_OPS_WEBHOOK_SECRET" \\\n  -d '{"project":"${project || 'PROJECT'}","event":"deploy","environment":"production","kind":"production","version":"1.2.3","status":"succeeded","pipelineUrl":"https://github.com/org/repo/actions/runs/1"}'`;
+                      const mcpJson = JSON.stringify({
+                        mcpServers: {
+                          flowboard: {
+                            command: 'node',
+                            args: ['mcp/server.mjs'],
+                            env: { FLOWBOARD_URL: origin, FLOWBOARD_TOKEN: 'fb_pat_...' },
+                          },
                         },
-                      },
-                    }, null, 2);
-                    const snippets = [
-                      { key: 'cli', title: '1. CLI Headless (Linux / Docker / CI)', code: cliCmd },
-                      { key: 'webhook', title: '2. CI/CD Deploy & Incident Webhook (/api/ops/webhook)', code: webhookCmd },
-                      { key: 'mcp', title: '3. AI Agent MCP Config (Cursor / Claude / VS Code)', code: mcpJson },
-                    ];
-                    return (
-                      <div className="mt-4 grid gap-3 lg:grid-cols-3">
-                        {snippets.map((snip) => (
-                          <div key={snip.key} className="flex flex-col rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{snip.title}</span>
-                              <button
-                                type="button"
-                                onClick={() => void copySnippet(snip.key, snip.code)}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                              >
-                                {copiedSnippetKey === snip.key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                                <span>{copiedSnippetKey === snip.key ? 'Copied' : 'Copy'}</span>
-                              </button>
+                      }, null, 2);
+                      const snippets = [
+                        { key: 'cli', title: '1. CLI Headless (Linux / Docker / CI)', code: cliCmd },
+                        { key: 'webhook', title: '2. CI/CD Deploy & Incident Webhook (/api/ops/webhook)', code: webhookCmd },
+                        { key: 'mcp', title: '3. AI Agent MCP Config (Cursor / Claude / VS Code)', code: mcpJson },
+                      ];
+                      return (
+                        <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                          {snippets.map((snip) => (
+                            <div key={snip.key} className="flex flex-col rounded-xl border border-slate-200 bg-[#F8F9FB] p-3.5 dark:border-slate-800 dark:bg-slate-900">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">{snip.title}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void copySnippet(snip.key, snip.code)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                                >
+                                  {copiedSnippetKey === snip.key ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                  <span>{copiedSnippetKey === snip.key ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                              <pre className="mt-2 flex-1 overflow-x-auto rounded-lg bg-slate-900 p-2.5 font-mono text-[10.5px] leading-relaxed text-slate-100">
+                                {snip.code}
+                              </pre>
                             </div>
-                            <pre className="mt-2 flex-1 overflow-x-auto rounded-lg bg-slate-900 p-2.5 font-mono text-[10.5px] leading-relaxed text-slate-100">
-                              {snip.code}
-                            </pre>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-                </section>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </section>
+                )}
 
                 <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 lg:col-span-2 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
                   {data.releaseNotice}

@@ -290,12 +290,14 @@ export function QaCaseGrid({
   initialCases,
   canManage,
   onRefresh,
+  onLocalAction,
 }: {
   project: string;
   token: () => Promise<string>;
   initialCases: QaCase[];
   canManage: boolean;
   onRefresh?: () => Promise<void> | void;
+  onLocalAction?: (body: Record<string, unknown>, method: string) => Promise<Record<string, unknown>>;
 }) {
   const { lang } = useLanguage();
   const t = COPY[lang];
@@ -340,6 +342,9 @@ export function QaCaseGrid({
   );
 
   const api = async (body: Record<string, unknown>, method = 'POST') => {
+    if (onLocalAction) {
+      return await onLocalAction(body, method);
+    }
     const response = await fetch('/api/operations', {
       method,
       headers: {

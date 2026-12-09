@@ -1530,6 +1530,15 @@ export default function DashboardPage() {
               <span className="truncate">{t.navSecurity}</span>
             </button>
 
+            <Link
+              href={isLocalMode ? '/docs?local=1' : '/docs'}
+              onClick={() => setIsMobileNavOpen(false)}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-indigo-300"
+            >
+              <BookOpen className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className="truncate">{lang === 'id' ? 'Dokumentasi Modul' : 'Module Docs'}</span>
+            </Link>
+
             {accountRole === 'superadmin' && (
               <Link
                 href="/superadmin"

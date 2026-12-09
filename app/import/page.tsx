@@ -12,7 +12,13 @@ import {
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { csvValue as get, parseFlowBoardCsv } from '../../lib/csv-import.mjs';
 import { useLanguage } from '../../lib/i18n';
+import {
+  isWorkspaceLocalMode,
+  loadLocalModuleProject,
+  mutateLocalModuleProject,
+} from '../../lib/local-module-store';
 import { neon } from '../../lib/neon';
+import { generateId, getNowIso } from '../../lib/utils';
 
 type Column = { id: string; name?: string; title?: string };
 
@@ -94,10 +100,22 @@ export default function ImportPage() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [importedCount, setImportedCount] = useState(0);
 
+  const [projectName, setProjectName] = useState('');
+
   useEffect(() => {
-    const key = new URLSearchParams(window.location.search).get('project') || '';
+    const isLoc = isWorkspaceLocalMode();
+    const key = new URLSearchParams(window.location.search).get('project') || (isLoc ? 'local-workspace' : '');
     void (async () => {
       try {
+        if (isLoc) {
+          const { project: localProj } = await loadLocalModuleProject(key);
+          const next = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
+          setProject(localProj.project_key);
+          setProjectName(localProj.name || localProj.project_key);
+          setColumns(next);
+          setColumnId(String(next[0]?.id || 'backlog'));
+          return;
+        }
         if (!neon) throw new Error(t.errAuth);
         const response = await fetch(
           `/api/board?project=${encodeURIComponent(key)}`,
@@ -112,6 +130,7 @@ export default function ImportPage() {
           ? result.project.data.columns
           : [];
         setProject(key);
+        if (result.project?.name) setProjectName(result.project.name);
         setColumns(next);
         setColumnId(String(next[0]?.id || ''));
       } catch (cause) {
@@ -204,7 +223,7 @@ export default function ImportPage() {
   };
 
   const importRows = async () => {
-    if (!neon || !rows.length || !columnId) return;
+    if (!rows.length || !columnId) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -212,6 +231,68 @@ export default function ImportPage() {
     let imported = 0;
     const failed: string[] = [];
     try {
+      if (isWorkspaceLocalMode()) {
+        const now = getNowIso();
+        const createdCards = rows.map((row, i) => {
+          const title = get(row, 'summary', 'title', 'issue title', 'name').slice(0, 500);
+          const priorityText = get(row, 'priority').toLowerCase();
+          const priority =
+            priorityText.includes('critical') ||
+            priorityText.includes('highest') ||
+            priorityText.includes('urgent') ||
+            priorityText === 'blocker'
+              ? ('urgent' as const)
+              : priorityText.includes('high')
+                ? ('high' as const)
+                : priorityText.includes('low')
+                  ? ('low' as const)
+                  : ('medium' as const);
+          const date = get(row, 'duedate', 'due date', 'target date');
+          const epic = get(row, 'epic', 'module', 'component').slice(0, 80) || 'CSV Import';
+          const labelNames = [get(row, 'labels', 'label')]
+            .filter(Boolean)
+            .flatMap((value) => value.split(/[;,]/))
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 20);
+          imported++;
+          setProgress({ done: i + 1, total: rows.length });
+          return {
+            id: generateId('card'),
+            columnId,
+            title,
+            description: get(row, 'description', 'details').slice(0, 20000),
+            epic,
+            workType: 'task' as const,
+            labels: labelNames.map((name, idx) => ({
+              id: `lbl-${idx}-${Date.now()}`,
+              name,
+              color: 'bg-indigo-100 text-indigo-700',
+            })),
+            priority,
+            assignee: { name: 'Team', initials: 'TM' },
+            dueDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined,
+            checklist: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+        });
+        await mutateLocalModuleProject(project, (cur) => ({
+          project: {
+            ...cur,
+            data: {
+              ...cur.data,
+              cards: [...createdCards, ...(cur.data.cards || [])],
+            },
+          },
+        }));
+        setImportedCount(imported);
+        setNotice(t.noticeDone(imported, rows.length, 0));
+        setRows([]);
+        return;
+      }
+
+      if (!neon) throw new Error(t.errAuth);
       const token = await neon.auth.getJWTToken(false);
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
@@ -272,6 +353,7 @@ export default function ImportPage() {
       <WorkspaceTopBar
         activeSection="import"
         project={project}
+        projectName={projectName || undefined}
         lang={lang}
         onChangeLang={setLang}
       />

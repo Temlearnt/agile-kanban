@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Bell,
+  BookOpen,
   ChevronDown,
   ClipboardCheck,
   Database,
@@ -62,10 +63,13 @@ const LABELS = {
     board: 'Board',
     operations: 'Ops & QA',
     content: 'Dokumen & Git',
+    contentLocal: 'Dokumen',
     diagrams: 'Diagram & Skema',
     tools: 'Alur & Aturan',
     members: 'Anggota',
+    membersLocal: 'Tim WiFi',
     import: 'Impor CSV',
+    docs: 'Panduan',
     backBoard: 'Ke Board',
     switchProject: 'Ganti proyek aktif',
     cmdButton: 'Cari / Perintah',
@@ -97,10 +101,13 @@ const LABELS = {
     board: 'Board',
     operations: 'Ops & QA',
     content: 'Docs & Git',
+    contentLocal: 'Docs',
     diagrams: 'Diagrams & DB',
     tools: 'Workflows & Rules',
     members: 'Members',
+    membersLocal: 'WiFi Team',
     import: 'Import CSV',
+    docs: 'Docs',
     backBoard: 'Board',
     switchProject: 'Switch active project',
     cmdButton: 'Search / Command',
@@ -139,7 +146,6 @@ export function WorkspaceTopBar({
   rightExtra,
   onSwitchProject,
   projectsOverride,
-  fullWidth = false,
 }: {
   project: string;
   projectName?: string;
@@ -158,7 +164,19 @@ export function WorkspaceTopBar({
   const [fetchedProjects, setFetchedProjects] = useState<ProjectSummary[]>([]);
   const projects = projectsOverride && projectsOverride.length > 0 ? projectsOverride : fetchedProjects;
   const [openMenu, setOpenMenu] = useState<ProjectNavSection | null>(null);
+  const [localMode, setLocalMode] = useState(false);
   const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const syncMode = () => setLocalMode(isLocalModeEnabled());
+    syncMode();
+    window.addEventListener('flowboard:connection-mode-changed', syncMode);
+    window.addEventListener('storage', syncMode);
+    return () => {
+      window.removeEventListener('flowboard:connection-mode-changed', syncMode);
+      window.removeEventListener('storage', syncMode);
+    };
+  }, []);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -253,12 +271,14 @@ export function WorkspaceTopBar({
     },
     {
       key: 'content',
-      label: t.content,
+      label: localMode ? t.contentLocal : t.content,
       href: `/project-content${qs}&tab=document`,
       Icon: FileText,
       submenu: [
         { label: t.subContent[0].label, desc: t.subContent[0].desc, href: `/project-content${qs}&tab=document`, Icon: FileText },
-        { label: t.subContent[1].label, desc: t.subContent[1].desc, href: `/project-content${qs}&tab=git`, Icon: GitBranch },
+        ...(!localMode
+          ? [{ label: t.subContent[1].label, desc: t.subContent[1].desc, href: `/project-content${qs}&tab=git`, Icon: GitBranch }]
+          : []),
       ],
     },
     {
@@ -279,7 +299,9 @@ export function WorkspaceTopBar({
       submenu: [
         { label: t.subTools[0].label, desc: t.subTools[0].desc, href: `/project-tools${qs}&tab=workflows`, Icon: GitMerge },
         { label: t.subTools[1].label, desc: t.subTools[1].desc, href: `/project-tools${qs}&tab=automations`, Icon: Zap },
-        { label: t.subTools[2].label, desc: t.subTools[2].desc, href: `/project-tools${qs}&tab=notifications`, Icon: Bell },
+        ...(!localMode
+          ? [{ label: t.subTools[2].label, desc: t.subTools[2].desc, href: `/project-tools${qs}&tab=notifications`, Icon: Bell }]
+          : []),
         { label: t.subTools[3].label, desc: t.subTools[3].desc, href: `/project-tools${qs}&tab=filters`, Icon: Filter },
         { label: t.subTools[4].label, desc: t.subTools[4].desc, href: `/project-tools${qs}&tab=tokens`, Icon: Palette },
         { label: t.subTools[5].label, desc: t.subTools[5].desc, href: `/project-tools${qs}&tab=annotations`, Icon: MapPin },
@@ -287,11 +309,11 @@ export function WorkspaceTopBar({
     },
     {
       key: 'members',
-      label: t.members,
+      label: localMode ? t.membersLocal : t.members,
       href: `/project-members${qs}`,
       Icon: UsersRound,
       submenu: [
-        { label: t.members, href: `/project-members${qs}`, Icon: UsersRound },
+        { label: localMode ? t.membersLocal : t.members, href: `/project-members${qs}`, Icon: UsersRound },
         { label: t.import, href: `/import${qs}`, Icon: FileSpreadsheet },
       ],
     },
@@ -306,9 +328,9 @@ export function WorkspaceTopBar({
       }
       className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-[#111827]/95 print:hidden"
     >
-      <div className={`mx-auto flex h-14 items-center justify-between gap-3 px-4 sm:px-6 ${fullWidth ? 'max-w-full' : 'max-w-[1440px]'}`}>
+      <div className="mx-auto flex h-14 max-w-full items-center justify-between gap-2 px-4 sm:px-5">
         {/* Left: Brand, Workspace Crumb & Project Switcher */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
           <Link
             href="/dashboard"
             className="flex shrink-0 items-center gap-2 rounded-lg py-1 pr-1 text-slate-900 transition-colors hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
@@ -454,22 +476,30 @@ export function WorkspaceTopBar({
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('flowboard:open-command-palette'))}
             title={`${t.cmdButton} (Ctrl/⌘+K)`}
-            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 md:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
+            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 md:inline-flex dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
           >
             <Search className="h-3.5 w-3.5 text-slate-400" />
-            <span className="hidden 2xl:inline">{t.cmdButton}</span>
             <kbd className="rounded border border-slate-200 bg-white px-1 py-0.2 font-mono text-[10px] text-slate-400 dark:border-slate-600 dark:bg-slate-900">
               ⌘K
             </kbd>
           </button>
           <ConnectionModeControl lang={lang} projectKey={project} compact />
           <PWAInstallButton lang={lang} compact />
+          <Link
+            href="/docs"
+            title={t.docs}
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-indigo-500"
+          >
+            <BookOpen className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">{t.docs}</span>
+          </Link>
           <ThemeToggle lang={lang} />
           <LanguageToggle lang={lang} onChange={onChangeLang} />
           {activeSection !== 'board' && project && (
             <Link
               href={`/board${qs}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500"
+              title={t.backBoard}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-500"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden xl:inline">{t.backBoard}</span>

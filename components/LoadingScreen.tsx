@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
+import { useHydrated, useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
 import { useLanguage } from '../lib/i18n';
 import { FlowBoardIcon } from './Logo';
 
@@ -22,6 +22,7 @@ export function LoadingScreen({
   message,
 }: LoadingScreenProps) {
   const { lang } = useLanguage();
+  const hydrated = useHydrated();
   const prefersReducedMotion = useHydratedReducedMotion();
   const [activeCol, setActiveCol] = useState(0);
 
@@ -72,7 +73,9 @@ export function LoadingScreen({
                 <div className="mt-1.5 flex flex-1 items-center justify-center">
                   {isActive ? (
                     <motion.div
-                      layoutId="loading-kanban-card"
+                      layoutId={
+                        hydrated && !prefersReducedMotion ? 'loading-kanban-card' : undefined
+                      }
                       transition={{
                         type: 'spring',
                         stiffness: 360,
@@ -110,7 +113,7 @@ export function LoadingScreen({
         <div className="mx-auto mb-2.5 h-1 w-44 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
           <motion.div
             className="h-full rounded-full bg-indigo-600 dark:bg-indigo-500"
-            initial={{ width: '10%' }}
+            initial={hydrated && !prefersReducedMotion ? { width: '10%' } : false}
             animate={{ width: `${clampedProgress}%` }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
           />

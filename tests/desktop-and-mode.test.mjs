@@ -142,16 +142,42 @@ test('TopBar layout keeps left brand shrink-0 and keeps Local/WiFi controls dedu
   const boardPage = readFileSync(path.join(root, 'app', 'board', 'page.tsx'), 'utf8');
   const workspaceApi = readFileSync(path.join(root, 'app', 'api', 'local', 'workspace', 'route.ts'), 'utf8');
 
-  assert.match(topbar, /className="flex shrink-0 items-center gap-2"/);
+  assert.match(topbar, /shrink-0 items-center gap-2/);
+  assert.match(topbar, /max-w-full/);
+  assert.match(topbar, /href="\/docs"/);
+  assert.match(topbar, /!\s*localMode/);
   assert.equal(boardPage.includes("t.localModeBadge"), false);
   assert.match(workspaceApi, /caller\.role === 'viewer'/);
   assert.match(workspaceApi, /caller\.role === 'developer'/);
   assert.match(workspaceApi, /caller\.role !== 'admin'/);
 });
 
-test('Landing, Login, and LoadingScreen use hydration-safe useHydratedReducedMotion instead of raw useReducedMotion', () => {
+test('Landing, Login, and LoadingScreen use hydration-safe useHydratedReducedMotion and gate layoutId/scroll styles cleanly', () => {
   const hookPath = path.join(root, 'hooks', 'useHydratedReducedMotion.ts');
   assert.equal(existsSync(hookPath), true);
+  const hookSrc = readFileSync(hookPath, 'utf8');
+  assert.match(hookSrc, /export function useHydrated/);
+  assert.match(hookSrc, /useSyncExternalStore/);
+
+  const rootLayoutSrc = readFileSync(path.join(root, 'app', 'layout.tsx'), 'utf8');
+  assert.match(rootLayoutSrc, /<head>[\s\S]*flowboard-theme-init[\s\S]*<\/head>/);
+  assert.equal(rootLayoutSrc.includes('strategy="beforeInteractive"'), false);
+
+  const landingSrc = readFileSync(path.join(root, 'components', 'LandingPageClient.tsx'), 'utf8');
+  assert.match(landingSrc, /useHydrated/);
+  assert.match(landingSrc, /layoutId=\{motionActive \?/);
+  assert.match(landingSrc, /AnimatePresence mode="wait" initial=\{false\}/);
+
+  const loadingSrc = readFileSync(path.join(root, 'components', 'LoadingScreen.tsx'), 'utf8');
+  assert.match(loadingSrc, /useHydrated/);
+  assert.match(loadingSrc, /layoutId=\{/);
+
+  const pwaSrc = readFileSync(path.join(root, 'components', 'PWARegister.tsx'), 'utf8');
+  assert.match(pwaSrc, /NODE_ENV !== 'production'/);
+  assert.match(pwaSrc, /getRegistrations/);
+
+  const swSrc = readFileSync(path.join(root, 'public', 'sw.js'), 'utf8');
+  assert.match(swSrc, /url\.pathname\.startsWith\('\/_next\/'\)/);
 
   for (const rel of [
     path.join('components', 'LandingPageClient.tsx'),
@@ -164,7 +190,50 @@ test('Landing, Login, and LoadingScreen use hydration-safe useHydratedReducedMot
       false,
       `${rel} must use useHydratedReducedMotion instead of raw motion/react useReducedMotion to avoid SSR hydration mismatches`
     );
+    assert.equal(
+      src.includes('reducedMotion="user"'),
+      false,
+      `${rel} must pass hydrated reducedMotion ('always' | 'never') instead of 'user' to avoid SSR hydration mismatches`
+    );
     assert.match(src, /useHydratedReducedMotion/);
   }
 });
+
+test('Secondary modules support local-first storage & gate cloud-only integrations cleanly', () => {
+  const moduleStore = readFileSync(path.join(root, 'lib', 'local-module-store.ts'), 'utf8');
+  assert.match(moduleStore, /export function isWorkspaceLocalMode/);
+  assert.match(moduleStore, /export async function loadLocalModuleProject/);
+  assert.match(moduleStore, /export async function mutateLocalModuleProject/);
+
+  for (const rel of [
+    path.join('app', 'project-tools', 'page.tsx'),
+    path.join('app', 'project-content', 'page.tsx'),
+    path.join('app', 'operations', 'page.tsx'),
+    path.join('app', 'project-members', 'page.tsx'),
+    path.join('app', 'import', 'page.tsx'),
+  ]) {
+    const src = readFileSync(path.join(root, rel), 'utf8');
+    assert.match(src, /isWorkspaceLocalMode/, `${rel} must inspect isWorkspaceLocalMode()`);
+  }
+});
+
+test('Laravel-style module documentation portal includes bilingual catalog and readable layout', () => {
+  const catalogPath = path.join(root, 'lib', 'docs-catalog.ts');
+  const docsPagePath = path.join(root, 'app', 'docs', 'page.tsx');
+  assert.equal(existsSync(catalogPath), true);
+  assert.equal(existsSync(docsPagePath), true);
+
+  const catalogSrc = readFileSync(catalogPath, 'utf8');
+  const docsPageSrc = readFileSync(docsPagePath, 'utf8');
+
+  assert.match(catalogSrc, /getting-started/);
+  assert.match(catalogSrc, /local-online-db/);
+  assert.match(catalogSrc, /lan-roles/);
+  assert.match(catalogSrc, /ops-qa/);
+  assert.match(catalogSrc, /online-integrations/);
+  assert.match(catalogSrc, /cli-vscode/);
+  assert.match(docsPageSrc, /DOCS_CONTENT/);
+  assert.match(docsPageSrc, /onThisPage/);
+});
+
 

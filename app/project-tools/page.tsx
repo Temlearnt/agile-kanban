@@ -31,9 +31,14 @@ import {
 } from 'lucide-react';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useLanguage } from '../../lib/i18n';
+import {
+  isWorkspaceLocalMode,
+  loadLocalModuleProject,
+  mutateLocalModuleProject,
+} from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
-import { KanbanCard, KanbanColumn } from '../../lib/types';
 import { useProjectLive } from '../../lib/use-project-live';
+import { KanbanCard, KanbanColumn } from '../../lib/types';
 import { computeContrastInfo, exportDesignTokens, validateSafeImageSource } from '../../lib/ux-helpers.mjs';
 
 type Row = Record<string, unknown>;
@@ -584,6 +589,8 @@ export default function ProjectToolsPage() {
   const t = COPY[lang];
 
   const [project, setProject] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [localMode, setLocalMode] = useState(false);
   const [data, setData] = useState<ToolsData>(empty);
   const [boardColumns, setBoardColumns] = useState<KanbanColumn[]>([]);
   const [boardCards, setBoardCards] = useState<KanbanCard[]>([]);
@@ -668,6 +675,66 @@ export default function ProjectToolsPage() {
 
   const refresh = useCallback(
     async (key: string) => {
+      if (isWorkspaceLocalMode()) {
+        setLocalMode(true);
+        setLoading(true);
+        setError('');
+        try {
+          const { project: localProj, extra, myRole } = await loadLocalModuleProject(key);
+          setProject(localProj.project_key);
+          setProjectName(localProj.name);
+          const cols = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
+          const cards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          const canEdit = myRole !== 'viewer';
+          const localItems = cards.map((c) => ({
+            id: c.id,
+            item_key: c.id.slice(0, 8).toUpperCase(),
+            title: c.title,
+          }));
+          const mergedTools: ToolsData = {
+            workflows: extra.workflows as unknown as WorkflowRow[],
+            filters: extra.filters,
+            tokens: extra.tokens,
+            annotations: extra.annotations,
+            designLinks: extra.designLinks,
+            items: localItems,
+            automationLogs: [],
+            permissions: { design: canEdit, workflow: canEdit },
+          };
+          setData(mergedTools);
+          setBoardColumns(cols);
+          setBoardCards(cards);
+          setAutoTargetColumn((prev) => prev || cols[cols.length - 1]?.id || cols[0]?.id || '');
+          const initialExpanded: Record<string, boolean> = {};
+          for (const card of cards) {
+            initialExpanded[card.epic || 'General'] = true;
+          }
+          setExpandedEpics(initialExpanded);
+          if (mergedTools.designLinks.length > 0) {
+            const firstLink = mergedTools.designLinks[0];
+            setAnnotationLink((prev) => prev || String(firstLink.id || ''));
+            setAnnotationItem((prev) => prev || String(firstLink.item_id || ''));
+          }
+          if (localItems.length > 0) {
+            const firstItemId = String(localItems[0].id || '');
+            setAnnotationItem((prev) => prev || firstItemId);
+            setNewLinkItemId((prev) => prev || firstItemId);
+          }
+          setAutomations(extra.automations as unknown as AutomationRule[]);
+          setAutoCanManage(canEdit);
+          setAutoMigrationRequired(false);
+          setChannels([]);
+          setCanManageChannels(false);
+          setActiveTab((cur) => (cur === 'notifications' ? 'workflows' : cur));
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : t.errLoad);
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      setLocalMode(false);
       if (!key || !neon) {
         setLoading(false);
         return;
@@ -711,6 +778,7 @@ export default function ProjectToolsPage() {
 
         if (boardRes.ok) {
           const boardResult = await boardRes.json();
+          setProjectName(boardResult.project?.name || '');
           const cols: KanbanColumn[] = Array.isArray(boardResult.project?.data?.columns)
             ? boardResult.project.data.columns
             : [];
@@ -752,13 +820,21 @@ export default function ProjectToolsPage() {
     const params = new URLSearchParams(window.location.search);
     const key = params.get('project') || '';
     const tabParam = params.get('tab') as ToolTab | null;
-    const validTabs: ToolTab[] = ['workflows', 'automations', 'notifications', 'filters', 'tokens', 'annotations'];
+    const isLocal = isWorkspaceLocalMode();
+    const validTabs: ToolTab[] = isLocal
+      ? ['workflows', 'automations', 'filters', 'tokens', 'annotations']
+      : ['workflows', 'automations', 'notifications', 'filters', 'tokens', 'annotations'];
     const timer = window.setTimeout(() => {
+      setLocalMode(isLocal);
       setProject(key);
       if (tabParam && validTabs.includes(tabParam)) {
         setActiveTab(tabParam);
+      } else if (tabParam === 'notifications' && isLocal) {
+        setActiveTab('workflows');
       }
-      if (!isNeonConfigured) {
+      if (isLocal) {
+        void refresh(key);
+      } else if (!isNeonConfigured) {
         setLoading(false);
         setError(t.errNeon);
       } else {
@@ -773,7 +849,14 @@ export default function ProjectToolsPage() {
         void refresh(key);
       }
     }, 0);
-    return () => window.clearTimeout(timer);
+    const handleModeChange = () => {
+      void refresh(key);
+    };
+    window.addEventListener('flowboard:connection-mode-changed', handleModeChange);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('flowboard:connection-mode-changed', handleModeChange);
+    };
   }, [refresh, t.errNeon]);
 
   const changeTab = (next: ToolTab) => {
@@ -792,7 +875,7 @@ export default function ProjectToolsPage() {
     activeView: 'project-tools',
     activeTargetId: activeTab,
     userName,
-    enabled: Boolean(project) && isNeonConfigured && Boolean(neon),
+    enabled: !localMode && Boolean(project) && isNeonConfigured && Boolean(neon),
     getToken: async () => {
       try {
         return (await authHeader()).Authorization.replace(/^Bearer\s+/i, '');
@@ -824,6 +907,102 @@ export default function ProjectToolsPage() {
     };
 
   const post = async (body: Row, method = 'POST') => {
+    if (isWorkspaceLocalMode()) {
+      const now = new Date().toISOString();
+      const kind = String(body.kind || '');
+      const createdDesignLinkId = '';
+      await mutateLocalModuleProject(project, (_proj, extra) => {
+        if (kind === 'token') {
+          const tokKey = String(body.key || '').trim();
+          const filtered = extra.tokens.filter((item) => item.token_key !== tokKey);
+          return {
+            extra: {
+              ...extra,
+              tokens: [{ token_key: tokKey, category: body.category, value: body.value, updated_at: now }, ...filtered],
+            },
+          };
+        }
+        if (kind === 'filter') {
+          return {
+            extra: {
+              ...extra,
+              filters: [
+                {
+                  id: `flt-${Date.now()}`,
+                  name: body.name,
+                  query: body.query || {},
+                  is_shared: Boolean(body.isShared),
+                  created_at: now,
+                },
+                ...extra.filters,
+              ],
+            },
+          };
+        }
+        if (kind === 'workflow') {
+          const isDef = Boolean(body.isDefault);
+          const nextList = isDef
+            ? extra.workflows.map((w) => ({ ...w, is_default: false }))
+            : extra.workflows;
+          return {
+            extra: {
+              ...extra,
+              workflows: [
+                {
+                  id: `wf-${Date.now()}`,
+                  name: body.name,
+                  item_type: body.itemType || 'task',
+                  is_default: isDef,
+                  states: body.states || [],
+                },
+                ...nextList,
+              ],
+            },
+          };
+        }
+        if (kind === 'annotation' && method === 'PATCH') {
+          return {
+            extra: {
+              ...extra,
+              annotations: extra.annotations.map((ann) =>
+                String(ann.id) === String(body.id)
+                  ? { ...ann, resolved_at: body.resolved ? now : null }
+                  : ann
+              ),
+            },
+          };
+        }
+        if (kind === 'annotation') {
+          const itemObj = boardCards.find((c) => c.id === String(body.itemId || ''));
+          const linkObj = extra.designLinks.find((l) => String(l.id) === String(body.designLinkId || ''));
+          return {
+            extra: {
+              ...extra,
+              annotations: [
+                {
+                  id: `ann-${Date.now()}`,
+                  design_link_id: body.designLinkId,
+                  item_id: body.itemId,
+                  item_key: itemObj ? itemObj.id.slice(0, 8).toUpperCase() : String(body.itemId || ''),
+                  category: body.category || 'layout',
+                  x: Number(body.x || 0.5),
+                  y: Number(body.y || 0.5),
+                  body: String(body.body || ''),
+                  resolved_at: null,
+                  design_url: linkObj?.url || '',
+                  design_title: linkObj?.title || '',
+                  created_at: now,
+                },
+                ...extra.annotations,
+              ],
+            },
+          };
+        }
+        return { extra };
+      });
+      return { ok: true, id: createdDesignLinkId };
+    }
+
     const response = await fetch('/api/project-tools', {
       method,
       headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
@@ -909,6 +1088,37 @@ export default function ProjectToolsPage() {
   });
 
   const createDesignLinkQuick = submit(async () => {
+    if (isWorkspaceLocalMode()) {
+      const linkId = `dl-${Date.now()}`;
+      const matchedItem = boardCards.find((c) => c.id === newLinkItemId);
+      await mutateLocalModuleProject(project, (_proj, extra) => ({
+        extra: {
+          ...extra,
+          designLinks: [
+            {
+              id: linkId,
+              item_id: newLinkItemId,
+              item_key: matchedItem ? matchedItem.id.slice(0, 8).toUpperCase() : newLinkItemId,
+              title: newLinkTitle,
+              url: newLinkUrl,
+              provider: /figma\.com/i.test(newLinkUrl) ? 'figma' : 'design',
+              frame_image_url: newLinkFrameImage || null,
+              created_at: new Date().toISOString(),
+            },
+            ...extra.designLinks,
+          ],
+        },
+      }));
+      setAnnotationLink(linkId);
+      setAnnotationItem(newLinkItemId);
+      setNewLinkTitle('');
+      setNewLinkUrl('');
+      setNewLinkFrameImage('');
+      setShowNewDesignLinkForm(false);
+      setNotice(t.annotationCreatedLink);
+      return;
+    }
+
     const res = await fetch('/api/design-links', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
@@ -1011,6 +1221,19 @@ export default function ProjectToolsPage() {
       setBusy(true);
       setError('');
       try {
+        if (isWorkspaceLocalMode()) {
+          await mutateLocalModuleProject(project, (_proj, extra) => ({
+            extra: {
+              ...extra,
+              designLinks: extra.designLinks.map((l) =>
+                String(l.id) === linkId ? { ...l, frame_image_url: encoded } : l
+              ),
+            },
+          }));
+          setNotice(lang === 'id' ? 'Mockup frame berhasil dipasang.' : 'Frame mockup attached.');
+          await refresh(project);
+          return;
+        }
         const res = await fetch('/api/design-links', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
@@ -1044,6 +1267,30 @@ export default function ProjectToolsPage() {
   };
 
   const saveAutomation = submit(async () => {
+    if (isWorkspaceLocalMode()) {
+      await mutateLocalModuleProject(project, (_proj, extra) => ({
+        extra: {
+          ...extra,
+          automations: [
+            {
+              id: `auto-${Date.now()}`,
+              name: autoName,
+              trigger_type: autoTrigger,
+              action_type: autoAction,
+              target_column_id: autoAction === 'move_column' ? autoTargetColumn : null,
+              enabled: true,
+              last_triggered_at: null,
+              trigger_count: 0,
+            },
+            ...extra.automations,
+          ],
+        },
+      }));
+      setAutoName('');
+      setNotice(t.autoNoticeSaved);
+      return;
+    }
+
     const res = await fetch('/api/automations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
@@ -1065,6 +1312,16 @@ export default function ProjectToolsPage() {
     setBusy(true);
     setError('');
     try {
+      if (isWorkspaceLocalMode()) {
+        await mutateLocalModuleProject(project, (_proj, extra) => ({
+          extra: {
+            ...extra,
+            automations: extra.automations.map((r) => (String(r.id) === id ? { ...r, enabled } : r)),
+          },
+        }));
+        await refresh(project);
+        return;
+      }
       const res = await fetch('/api/automations', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
@@ -1084,6 +1341,16 @@ export default function ProjectToolsPage() {
     setBusy(true);
     setError('');
     try {
+      if (isWorkspaceLocalMode()) {
+        await mutateLocalModuleProject(project, (_proj, extra) => ({
+          extra: {
+            ...extra,
+            automations: extra.automations.filter((r) => String(r.id) !== id),
+          },
+        }));
+        await refresh(project);
+        return;
+      }
       const res = await fetch(
         `/api/automations?project=${encodeURIComponent(project)}&id=${encodeURIComponent(id)}`,
         { method: 'DELETE', headers: await authHeader() }
@@ -1233,6 +1500,7 @@ export default function ProjectToolsPage() {
       <WorkspaceTopBar
         activeSection="tools"
         project={project}
+        projectName={projectName}
         lang={lang}
         onChangeLang={setLang}
         rightExtra={
@@ -1282,7 +1550,7 @@ export default function ProjectToolsPage() {
               [
                 ['workflows', t.tabWorkflows, GitMerge],
                 ['automations', t.tabAutomations, Zap],
-                ['notifications', t.tabNotifications, Bell],
+                ...(!localMode ? ([['notifications', t.tabNotifications, Bell]] as const) : []),
                 ['filters', t.tabFilters, Filter],
               ] as Array<[ToolTab, string, typeof GitMerge]>
             ).map(([id, label, Icon]) => (
@@ -2200,7 +2468,7 @@ export default function ProjectToolsPage() {
               );
             })()}
 
-            {activeTab === 'notifications' && (() => {
+            {activeTab === 'notifications' && !localMode && (() => {
               const notifFormOpen = isToolFormOpen('notifications', channels.length === 0);
               return (
               <div className="space-y-5">

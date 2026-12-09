@@ -362,7 +362,7 @@ export default function LoginPage() {
               </button>
             </div>
 
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={`${mode}-${lang}`}
                 initial={

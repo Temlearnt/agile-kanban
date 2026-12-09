@@ -11,7 +11,7 @@ import {
   useSpring,
   useTransform,
 } from 'motion/react';
-import { useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
+import { useHydrated, useHydratedReducedMotion } from '../hooks/useHydratedReducedMotion';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -743,7 +743,9 @@ function StackedDeskCard({
   children: React.ReactNode;
   index: number;
 }) {
+  const hydrated = useHydrated();
   const prefersReducedMotion = useHydratedReducedMotion();
+  const motionActive = hydrated && !prefersReducedMotion;
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({
     target: ref,
@@ -760,9 +762,9 @@ function StackedDeskCard({
     <div ref={ref} className="perspective-deep relative">
       <motion.div
         style={
-          prefersReducedMotion
-            ? undefined
-            : { rotateX, rotateZ, scale, y, opacity, transformStyle: 'preserve-3d' }
+          motionActive
+            ? { rotateX, rotateZ, scale, y, opacity, transformStyle: 'preserve-3d' }
+            : undefined
         }
       >
         {children}
@@ -779,7 +781,9 @@ function CascadingFlipStep({
   children: React.ReactNode;
   index: number;
 }) {
+  const hydrated = useHydrated();
   const prefersReducedMotion = useHydratedReducedMotion();
+  const motionActive = hydrated && !prefersReducedMotion;
   const ref = useRef<HTMLDivElement>(null);
   const startThreshold = Math.min(0.98, 0.96 - index * 0.03);
   const endThreshold = Math.max(0.32, 0.46 - index * 0.05);
@@ -798,9 +802,9 @@ function CascadingFlipStep({
     <div ref={ref} className="perspective-container relative">
       <motion.div
         style={
-          prefersReducedMotion
-            ? undefined
-            : { rotateX, rotateY, y, scale, opacity, transformStyle: 'preserve-3d' }
+          motionActive
+            ? { rotateX, rotateY, y, scale, opacity, transformStyle: 'preserve-3d' }
+            : undefined
         }
         className="h-full"
       >
@@ -813,7 +817,9 @@ function CascadingFlipStep({
 export function LandingPageClient() {
   const { lang, setLang } = useLanguage();
   const t = CONTENT[lang];
+  const hydrated = useHydrated();
   const prefersReducedMotion = useHydratedReducedMotion();
+  const motionActive = hydrated && !prefersReducedMotion;
   const heroStageRef = useRef<HTMLDivElement>(null);
   const roleSectionRef = useRef<HTMLDivElement>(null);
   const archSectionRef = useRef<HTMLDivElement>(null);
@@ -906,7 +912,7 @@ export function LandingPageClient() {
   const [isDownloadLocalOpen, setIsDownloadLocalOpen] = useState(false);
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion={motionActive ? 'never' : 'always'}>
     <div className="min-h-screen bg-[#F8F9FB] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111827]/95">
@@ -949,6 +955,12 @@ export function LandingPageClient() {
             >
               {t.nav.architecture}
             </a>
+            <Link
+              href="/docs"
+              className="shrink-0 whitespace-nowrap underline-offset-4 transition-colors hover:text-slate-900 hover:underline dark:hover:text-white"
+            >
+              {lang === 'id' ? 'Panduan' : 'Docs'}
+            </Link>
           </nav>
 
           <div className="flex shrink-0 items-center gap-2.5">
@@ -970,8 +982,8 @@ export function LandingPageClient() {
       <section className="relative overflow-hidden border-b border-slate-200/80 bg-white px-6 pb-20 pt-14 sm:pt-20 dark:border-slate-800 dark:bg-[#111827]">
         <div className="mx-auto max-w-[1160px]">
           <motion.div
-            initial={prefersReducedMotion ? undefined : { opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={false}
+            animate={motionActive ? { opacity: 1, y: 0 } : undefined}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="mx-auto max-w-3xl text-center"
           >
@@ -1035,21 +1047,21 @@ export function LandingPageClient() {
             >
               <motion.div
                 style={
-                  prefersReducedMotion
-                    ? undefined
-                    : {
+                  motionActive
+                    ? {
                         rotateX: heroScrollRotateX,
                         scale: heroScrollScale,
                         y: heroScrollY,
                         transformStyle: 'preserve-3d',
                       }
+                    : undefined
                 }
               >
                 <motion.div
                   style={
-                    prefersReducedMotion
-                      ? undefined
-                      : { rotateX, rotateY, transformStyle: 'preserve-3d' }
+                    motionActive
+                      ? { rotateX, rotateY, transformStyle: 'preserve-3d' }
+                      : undefined
                   }
                   className="rounded-2xl border border-slate-200 bg-[#F8F9FB] p-4 shadow-[0_20px_50px_-28px_rgba(15,23,42,0.16)] sm:p-6 dark:border-slate-800 dark:bg-[#0B0F19]"
                 >
@@ -1083,16 +1095,20 @@ export function LandingPageClient() {
                   </div>
 
                   <div className="perspective-container mt-5 min-h-[296px]">
-                    <AnimatePresence mode="wait">
+                    <AnimatePresence mode="wait" initial={false}>
                       {stageMode === 'board' && (
                         <motion.div
                           key={`stage-board-${lang}`}
                           initial={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                            motionActive
+                              ? { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                              : false
                           }
-                          animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }}
+                          animate={
+                            motionActive
+                              ? { opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }
+                              : undefined
+                          }
                           exit={
                             prefersReducedMotion
                               ? { opacity: 0 }
@@ -1122,13 +1138,13 @@ export function LandingPageClient() {
                                     return (
                                       <motion.button
                                         key={card.id}
-                                        layoutId={`hero-card-${card.id}`}
+                                        layoutId={motionActive ? `hero-card-${card.id}` : undefined}
                                         type="button"
                                         onClick={() => setSelectedCardId(card.id)}
                                         whileHover={
-                                          prefersReducedMotion
-                                            ? undefined
-                                            : { y: -2, scale: 1.01 }
+                                          motionActive
+                                            ? { y: -2, scale: 1.01 }
+                                            : undefined
                                         }
                                         transition={{
                                           type: 'spring',
@@ -1141,16 +1157,16 @@ export function LandingPageClient() {
                                             : 'border-slate-200 bg-[#FAFBFD] hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-slate-600'
                                         }`}
                                       >
-                                        <div className="flex items-center justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                        <span className="flex items-center justify-between font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                           <span>{card.key}</span>
                                           <span>{card.visibility}</span>
-                                        </div>
-                                        <p className="mt-1.5 text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                                        </span>
+                                        <span className="mt-1.5 block text-xs font-semibold leading-snug text-slate-900 dark:text-slate-100">
                                           {card.title[lang]}
-                                        </p>
-                                        <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                        </span>
+                                        <span className="mt-2 block text-[11px] text-slate-500 dark:text-slate-400">
                                           {t.stage.priorityPrefix} {card.priority[lang]}
-                                        </p>
+                                        </span>
                                       </motion.button>
                                     );
                                   })}
@@ -1170,15 +1186,19 @@ export function LandingPageClient() {
                         <motion.div
                           key={`stage-cli-${lang}`}
                           initial={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                            motionActive
+                              ? { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                              : false
                           }
-                          animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }}
+                          animate={
+                            motionActive
+                              ? { opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }
+                              : undefined
+                          }
                           exit={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, rotateX: 8, rotateY: -4, scale: 0.97 }
+                            motionActive
+                              ? { opacity: 0, rotateX: 8, rotateY: -4, scale: 0.97 }
+                              : { opacity: 0 }
                           }
                           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                           className="transform-style-3d grid gap-4 lg:grid-cols-[260px_1fr]"
@@ -1228,15 +1248,19 @@ export function LandingPageClient() {
                         <motion.div
                           key={`stage-roles-${lang}`}
                           initial={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                            motionActive
+                              ? { opacity: 0, rotateX: -9, rotateY: 4, scale: 0.97 }
+                              : false
                           }
-                          animate={{ opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }}
+                          animate={
+                            motionActive
+                              ? { opacity: 1, rotateX: 0, rotateY: 0, scale: 1 }
+                              : undefined
+                          }
                           exit={
-                            prefersReducedMotion
-                              ? { opacity: 0 }
-                              : { opacity: 0, rotateX: 8, rotateY: -4, scale: 0.97 }
+                            motionActive
+                              ? { opacity: 0, rotateX: 8, rotateY: -4, scale: 0.97 }
+                              : { opacity: 0 }
                           }
                           transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
                           className="transform-style-3d overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827]"
@@ -1338,14 +1362,14 @@ export function LandingPageClient() {
           <div className="mt-10 grid items-start gap-6 lg:grid-cols-[0.88fr_1.32fr]">
             <motion.div
               style={
-                prefersReducedMotion
-                  ? undefined
-                  : {
+                motionActive
+                  ? {
                       rotateY: roleLeftRotateY,
                       x: roleLeftX,
                       opacity: roleOpacity,
                       transformStyle: 'preserve-3d',
                     }
+                  : undefined
               }
               className="flex flex-col gap-2"
             >
@@ -1363,10 +1387,10 @@ export function LandingPageClient() {
                         : 'border-slate-200/80 bg-white/60 text-slate-700 hover:bg-white dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:bg-[#111827]'
                     }`}
                   >
-                    <div>
+                    <span className="block">
                       <span className="block text-sm font-semibold">{role.label}</span>
                       <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">{role.scope}</span>
-                    </div>
+                    </span>
                     <ArrowRight
                       className={`h-4 w-4 shrink-0 transition-transform ${
                         isActive ? 'translate-x-0.5 text-indigo-600 dark:text-indigo-400' : 'text-slate-400'
@@ -1379,26 +1403,28 @@ export function LandingPageClient() {
 
             <motion.div
               style={
-                prefersReducedMotion
-                  ? undefined
-                  : {
+                motionActive
+                  ? {
                       rotateY: roleRightRotateY,
                       x: roleRightX,
                       opacity: roleOpacity,
                       transformStyle: 'preserve-3d',
                     }
+                  : undefined
               }
               className="perspective-container"
             >
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`${currentRoleProfile.key}-${lang}`}
                   initial={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, rotateY: 10, scale: 0.98 }
+                    motionActive
+                      ? { opacity: 0, rotateY: 10, scale: 0.98 }
+                      : false
                   }
-                  animate={{ opacity: 1, rotateY: 0, scale: 1 }}
+                  animate={
+                    motionActive ? { opacity: 1, rotateY: 0, scale: 1 } : undefined
+                  }
                   exit={
                     prefersReducedMotion
                       ? { opacity: 0 }
@@ -1503,19 +1529,19 @@ export function LandingPageClient() {
 
             <motion.div
               style={
-                prefersReducedMotion
-                  ? undefined
-                  : {
+                motionActive
+                  ? {
                       rotateX: archFrameRotateX,
                       rotateY: archFrameRotateY,
                       opacity: archOpacity,
                       transformStyle: 'preserve-3d',
                     }
+                  : undefined
               }
               className="flex flex-col gap-3"
             >
               <motion.div
-                style={prefersReducedMotion ? undefined : { y: archTier1Y }}
+                style={motionActive ? { y: archTier1Y } : undefined}
                 className="rounded-xl border border-slate-700/80 bg-slate-800/80 p-5"
               >
                 <p className="text-xs font-semibold text-indigo-300">
@@ -1530,7 +1556,7 @@ export function LandingPageClient() {
               </motion.div>
 
               <motion.div
-                style={prefersReducedMotion ? undefined : { y: archTier2Y }}
+                style={motionActive ? { y: archTier2Y } : undefined}
                 className="rounded-xl border border-indigo-500/40 bg-indigo-950/60 p-5"
               >
                 <p className="text-xs font-semibold text-indigo-300">
@@ -1545,7 +1571,7 @@ export function LandingPageClient() {
               </motion.div>
 
               <motion.div
-                style={prefersReducedMotion ? undefined : { y: archTier3Y }}
+                style={motionActive ? { y: archTier3Y } : undefined}
                 className="rounded-xl border border-slate-800 bg-slate-950 p-5"
               >
                 <p className="text-xs font-semibold text-slate-400">
@@ -1595,14 +1621,14 @@ export function LandingPageClient() {
         <div ref={closingSectionRef} className="perspective-deep relative mx-auto max-w-[1160px]">
           <motion.div
             style={
-              prefersReducedMotion
-                ? undefined
-                : {
+              motionActive
+                ? {
                     rotateX: closingRotateX,
                     y: closingY,
                     opacity: closingOpacity,
                     transformStyle: 'preserve-3d',
                   }
+                : undefined
             }
             className="grid gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-start"
           >

@@ -1,7 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useReducedMotion } from 'motion/react';
+
+const emptySubscribe = () => () => {};
+
+/**
+ * Hydration-safe mount detector using React's useSyncExternalStore.
+ * Guaranteed false during SSR and initial client hydration, then true after commit.
+ */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
 
 /**
  * Hydration-safe wrapper around motion/react's `useReducedMotion`.
@@ -10,12 +24,7 @@ import { useReducedMotion } from 'motion/react';
  */
 export function useHydratedReducedMotion(): boolean {
   const prefersReduced = useReducedMotion();
-  const [mounted, setMounted] = useState(false);
+  const hydrated = useHydrated();
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setMounted(true), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  return mounted ? Boolean(prefersReduced) : false;
+  return hydrated ? Boolean(prefersReduced) : false;
 }
