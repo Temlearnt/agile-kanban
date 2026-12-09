@@ -296,7 +296,8 @@ export function ConnectionModeControl({
           } = await neon.auth.getSession().catch(() => ({ data: { session: null } }));
           if (!session) {
             setIsOpen(false);
-            router.push('/login');
+            const nextTarget = `${url.pathname}${url.search}`;
+            router.push(`/login?next=${encodeURIComponent(nextTarget)}`);
             return;
           }
         }

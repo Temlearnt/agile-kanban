@@ -103,18 +103,29 @@ function safeWriteJson(key: string, value: unknown) {
   }
 }
 
+export function getExplicitConnectionMode(): ConnectionMode | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const explicitMode = window.localStorage.getItem(CONNECTION_MODE_KEY);
+    if (explicitMode === 'offline' || explicitMode === 'online') {
+      return explicitMode;
+    }
+    if (window.localStorage.getItem(LOCAL_MODE_KEY) === '1') {
+      return 'offline';
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasExplicitConnectionMode(): boolean {
+  return getExplicitConnectionMode() !== null;
+}
+
 export function getConnectionSettings(): ConnectionSettings {
   const stored = safeReadJson<Partial<ConnectionSettings>>(CONNECTION_SETTINGS_KEY, {});
-  const explicitMode =
-    typeof window !== 'undefined' ? window.localStorage.getItem(CONNECTION_MODE_KEY) : null;
-  const legacyLocal =
-    typeof window !== 'undefined' ? window.localStorage.getItem(LOCAL_MODE_KEY) === '1' : false;
-  const resolvedMode: ConnectionMode =
-    explicitMode === 'offline' || explicitMode === 'online'
-      ? explicitMode
-      : legacyLocal
-        ? 'offline'
-        : 'online';
+  const resolvedMode: ConnectionMode = getExplicitConnectionMode() ?? 'online';
 
   return {
     mode: resolvedMode,
@@ -200,39 +211,24 @@ export function setConnectionMode(
 }
 
 export function isLocalModeEnabled(): boolean {
-  if (typeof window === 'undefined') return false;
+  return getExplicitConnectionMode() === 'offline';
+}
+
+export function shouldUseLocalWorkspace(urlSearch?: string): boolean {
+  const explicit = getExplicitConnectionMode();
+  if (explicit === 'offline') return true;
+  if (explicit === 'online') return false;
+  if (typeof window === 'undefined' && typeof urlSearch !== 'string') return false;
   try {
-    return (
-      window.localStorage.getItem(CONNECTION_MODE_KEY) === 'offline' ||
-      window.localStorage.getItem(LOCAL_MODE_KEY) === '1'
-    );
+    const query = typeof urlSearch === 'string' ? urlSearch : window.location.search;
+    return new URLSearchParams(query).get('local') === '1';
   } catch {
     return false;
   }
 }
 
 export function setLocalModeEnabled(enabled: boolean) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(CONNECTION_MODE_KEY, enabled ? 'offline' : 'online');
-    if (enabled) {
-      window.localStorage.setItem(LOCAL_MODE_KEY, '1');
-    } else {
-      window.localStorage.removeItem(LOCAL_MODE_KEY);
-    }
-    if (isTauriDesktop()) {
-      const settings = getConnectionSettings();
-      void desktopSetConfig({
-        mode: enabled ? 'offline' : 'online',
-        serverUrl: settings.customServerUrl || window.location.origin,
-        autoSync: settings.autoSync,
-        offlineFallbackCache: settings.offlineFallbackCache,
-        lanShare: false,
-      });
-    }
-  } catch {
-    // ignore
-  }
+  saveConnectionSettings({ mode: enabled ? 'offline' : 'online' });
 }
 
 export async function hydrateLocalStoreFromDesktop(): Promise<boolean> {

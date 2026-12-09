@@ -152,7 +152,15 @@ export default function LoginPage() {
 
   const nextPath = () => {
     const value = new URLSearchParams(window.location.search).get('next') || '/dashboard';
-    return value.startsWith('/') && !value.startsWith('//') ? value : '/dashboard';
+    if (!value.startsWith('/') || value.startsWith('//')) return '/dashboard';
+    try {
+      const parsed = new URL(value, window.location.origin);
+      parsed.searchParams.delete('local');
+      const query = parsed.searchParams.toString();
+      return `${parsed.pathname}${query ? `?${query}` : ''}`;
+    } catch {
+      return value;
+    }
   };
 
   const switchMode = (nextMode: 'signin' | 'signup') => {
@@ -200,6 +208,7 @@ export default function LoginPage() {
           if (!roleResponse.ok) {
             throw new Error((await roleResponse.json()).error || t.errRoleSave);
           }
+          setConnectionMode('online');
           router.replace(nextPath());
         } else {
           setSuccess(t.msgSignupVerify);
@@ -219,6 +228,7 @@ export default function LoginPage() {
         if (!roleResponse.ok) {
           throw new Error((await roleResponse.json()).error || t.errRoleSave);
         }
+        setConnectionMode('online');
         router.replace(nextPath());
       }
     } catch (cause) {

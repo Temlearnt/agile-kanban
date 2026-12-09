@@ -38,6 +38,7 @@ import {
 } from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { useProjectLive } from '../../lib/use-project-live';
+import { normalizeBoardSnapshot } from '../../lib/board-schema';
 import { KanbanCard, KanbanColumn } from '../../lib/types';
 import { computeContrastInfo, exportDesignTokens, validateSafeImageSource } from '../../lib/ux-helpers.mjs';
 
@@ -683,8 +684,9 @@ export default function ProjectToolsPage() {
           const { project: localProj, extra, myRole } = await loadLocalModuleProject(key);
           setProject(localProj.project_key);
           setProjectName(localProj.name);
-          const cols = Array.isArray(localProj.data?.columns) ? localProj.data.columns : [];
-          const cards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          const normalizedBoard = normalizeBoardSnapshot(localProj.data);
+          const cols = normalizedBoard.columns;
+          const cards = normalizedBoard.cards;
           const canEdit = myRole !== 'viewer';
           const localItems = cards.map((c) => ({
             id: c.id,
@@ -779,12 +781,9 @@ export default function ProjectToolsPage() {
         if (boardRes.ok) {
           const boardResult = await boardRes.json();
           setProjectName(boardResult.project?.name || '');
-          const cols: KanbanColumn[] = Array.isArray(boardResult.project?.data?.columns)
-            ? boardResult.project.data.columns
-            : [];
-          const cards: KanbanCard[] = Array.isArray(boardResult.project?.data?.cards)
-            ? boardResult.project.data.cards
-            : [];
+          const normalizedBoard = normalizeBoardSnapshot(boardResult.project?.data);
+          const cols: KanbanColumn[] = normalizedBoard.columns;
+          const cards: KanbanCard[] = normalizedBoard.cards;
           setBoardColumns(cols);
           setBoardCards(cards);
           setAutoTargetColumn((prev) => prev || cols[cols.length - 1]?.id || cols[0]?.id || '');
@@ -2144,8 +2143,9 @@ export default function ProjectToolsPage() {
                               <ul className="space-y-2 border-t border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-[#111827]">
                                 {cards.map((card) => {
                                   const col = colMap.get(card.columnId);
-                                  const clDone = card.checklist.filter((c) => c.completed).length;
-                                  const clTotal = card.checklist.length;
+                                  const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+                                  const clDone = checklist.filter((c) => c.completed).length;
+                                  const clTotal = checklist.length;
                                   return (
                                     <li
                                       key={card.id}
@@ -2186,7 +2186,7 @@ export default function ProjectToolsPage() {
 
                                       {clTotal > 0 && (
                                         <ul className="mt-2 space-y-1 border-t border-slate-200/70 pt-2 pl-4 dark:border-slate-800">
-                                          {card.checklist.map((item) => (
+                                          {checklist.map((item) => (
                                             <li
                                               key={item.id}
                                               className={`flex items-center gap-2 text-[11px] ${

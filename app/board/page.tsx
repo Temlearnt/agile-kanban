@@ -27,6 +27,7 @@ import {
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
 import { matchesSmartBoardQuery, mergeBoardSnapshots } from '../../lib/ux-helpers.mjs';
+import { normalizeBoardSnapshot } from '../../lib/board-schema';
 import {
   DEFAULT_PROJECT_LABELS,
   DEFAULT_PROJECT_THEME,
@@ -39,10 +40,9 @@ import {
   getCachedCloudBoard,
   getOfflineMutationQueue,
   hydrateLocalStoreFromDesktop,
-  isLocalModeEnabled,
   listAllCachedAndLocalProjects,
   removeOfflineMutation,
-  setLocalModeEnabled,
+  shouldUseLocalWorkspace,
   upsertBrowserLocalProject,
   type LocalProjectRecord,
 } from '../../lib/local-store';
@@ -667,15 +667,15 @@ export default function BoardPage() {
       itemRevisions?: Record<string, number>;
       data?: BoardSnapshot | null;
     }) => {
-      const data = proj.data;
+      const normalized = normalizeBoardSnapshot(proj.data);
       const nextBoard = {
-        columns: Array.isArray(data?.columns) ? data.columns : [],
-        cards: Array.isArray(data?.cards) ? data.cards : [],
-        history: Array.isArray(data?.history) ? data.history : [],
-        comments: Array.isArray(data?.comments) ? data.comments : [],
-        labels: Array.isArray(data?.labels) && data.labels.length > 0 ? data.labels : DEFAULT_PROJECT_LABELS,
-        modules: Array.isArray(data?.modules) ? data.modules : [],
-        theme: data?.theme || DEFAULT_PROJECT_THEME,
+        columns: normalized.columns,
+        cards: normalized.cards,
+        history: normalized.history,
+        comments: normalized.comments,
+        labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
+        modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+        theme: normalized.theme || DEFAULT_PROJECT_THEME,
       };
       const resolvedName = proj.name || t.defaultProject;
       setProjectName(resolvedName);
@@ -701,10 +701,12 @@ export default function BoardPage() {
       await hydrateLocalStoreFromDesktop();
       const params = new URLSearchParams(window.location.search);
       const requestedProject = params.get('project') || 'default';
-      if (params.get('local') === '1') {
-        setLocalModeEnabled(true);
+      const localActive = shouldUseLocalWorkspace(window.location.search) || !isNeonConfigured || !neon;
+      if (!localActive && params.get('local') === '1') {
+        params.delete('local');
+        const cleanedQuery = params.toString();
+        window.history.replaceState({}, '', `${window.location.pathname}${cleanedQuery ? `?${cleanedQuery}` : ''}`);
       }
-      const localActive = params.get('local') === '1' || isLocalModeEnabled() || !isNeonConfigured || !neon;
 
       if (localActive) {
         setIsLocalMode(true);
@@ -772,7 +774,11 @@ export default function BoardPage() {
       setIsLocalMode(false);
       const { data: { session }, error: authError } = await neon!.auth.getSession();
       if (cancelled) return;
-      if (authError || !session) { router.replace('/login'); return; }
+      if (authError || !session) {
+        const nextUrl = `${window.location.pathname}${window.location.search}`;
+        router.replace(`/login?next=${encodeURIComponent(nextUrl)}`);
+        return;
+      }
       userIdRef.current = session.user.id;
       setCurrentUserId(session.user.id);
       setUserName(session.user.email?.split('@')[0] || 'Pengguna');
@@ -924,14 +930,15 @@ export default function BoardPage() {
         if (body.me?.role) setUserRole(body.me.role);
         const data = body.project;
         if (!data || Number(data.revision) <= revisionRef.current || pendingSavesRef.current > 0) return;
+        const normalized = normalizeBoardSnapshot(data.data);
         const nextBoard = {
-          columns: data.data?.columns || [],
-          cards: data.data?.cards || [],
-          history: data.data?.history || [],
-          comments: data.data?.comments || [],
-          labels: Array.isArray(data.data?.labels) && data.data.labels.length > 0 ? data.data.labels : DEFAULT_PROJECT_LABELS,
-          modules: Array.isArray(data.data?.modules) ? data.data.modules : [],
-          theme: data.data?.theme || DEFAULT_PROJECT_THEME,
+          columns: normalized.columns,
+          cards: normalized.cards,
+          history: normalized.history,
+          comments: normalized.comments,
+          labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
+          modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+          theme: normalized.theme || DEFAULT_PROJECT_THEME,
         };
         boardRef.current = nextBoard;
         revisionRef.current = Number(data.revision);
@@ -957,14 +964,15 @@ export default function BoardPage() {
       const result = await response.json();
       const data = result.project;
       if (!data || Number(data.revision) <= revisionRef.current || pendingSavesRef.current > 0) return;
+      const normalized = normalizeBoardSnapshot(data.data);
       const nextBoard = {
-        columns: data.data?.columns || [],
-        cards: data.data?.cards || [],
-        history: data.data?.history || [],
-        comments: data.data?.comments || [],
-        labels: Array.isArray(data.data?.labels) && data.data.labels.length > 0 ? data.data.labels : DEFAULT_PROJECT_LABELS,
-        modules: Array.isArray(data.data?.modules) ? data.data.modules : [],
-        theme: data.data?.theme || DEFAULT_PROJECT_THEME,
+        columns: normalized.columns,
+        cards: normalized.cards,
+        history: normalized.history,
+        comments: normalized.comments,
+        labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
+        modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+        theme: normalized.theme || DEFAULT_PROJECT_THEME,
       };
       boardRef.current = nextBoard;
       revisionRef.current = Number(data.revision);
@@ -1370,14 +1378,15 @@ export default function BoardPage() {
       if (result.itemRevisions) itemRevisionsRef.current = result.itemRevisions;
       pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
       if (pendingSavesRef.current === 0 && result.data) {
+        const normalized = normalizeBoardSnapshot(result.data);
         const latest = {
-          columns: result.data.columns || [],
-          cards: result.data.cards || [],
-          history: result.data.history || [],
-          comments: result.data.comments || [],
-          labels: Array.isArray(result.data.labels) && result.data.labels.length > 0 ? result.data.labels : boardRef.current.labels,
-          modules: Array.isArray(result.data.modules) ? result.data.modules : boardRef.current.modules,
-          theme: result.data.theme || boardRef.current.theme,
+          columns: normalized.columns,
+          cards: normalized.cards,
+          history: normalized.history,
+          comments: normalized.comments,
+          labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : boardRef.current.labels,
+          modules: Array.isArray(normalized.modules) ? normalized.modules : boardRef.current.modules,
+          theme: normalized.theme || boardRef.current.theme,
         };
         boardRef.current = latest;
         setColumns(latest.columns); setCards(latest.cards); setHistory(latest.history); setComments(latest.comments);
@@ -2076,9 +2085,10 @@ export default function BoardPage() {
 
     const updatedCards = cards.map((c) => {
       if (c.id === cardId) {
+        const checklist = Array.isArray(c.checklist) ? c.checklist : [];
         return {
           ...c,
-          checklist: c.checklist.map((item) =>
+          checklist: checklist.map((item) =>
             item.id === itemId ? { ...item, completed: !item.completed } : item
           ),
           updatedAt: getNowIso(),
@@ -2105,9 +2115,10 @@ export default function BoardPage() {
 
     const updatedCards = cards.map((c) => {
       if (c.id === cardId) {
+        const checklist = Array.isArray(c.checklist) ? c.checklist : [];
         return {
           ...c,
-          checklist: [...c.checklist, newItem],
+          checklist: [...checklist, newItem],
           updatedAt: getNowIso(),
         };
       }
@@ -2126,9 +2137,10 @@ export default function BoardPage() {
 
     const updatedCards = cards.map((c) => {
       if (c.id === cardId) {
+        const checklist = Array.isArray(c.checklist) ? c.checklist : [];
         return {
           ...c,
-          checklist: c.checklist.filter((item) => item.id !== itemId),
+          checklist: checklist.filter((item) => item.id !== itemId),
           updatedAt: getNowIso(),
         };
       }
@@ -2149,7 +2161,9 @@ export default function BoardPage() {
       c.id === cardId
         ? {
             ...c,
-            checklist: c.checklist.map((item) => (item.id === itemId ? { ...item, text: clean } : item)),
+            checklist: (Array.isArray(c.checklist) ? c.checklist : []).map((item) =>
+              item.id === itemId ? { ...item, text: clean } : item
+            ),
             updatedAt: getNowIso(),
           }
         : c
@@ -2182,7 +2196,7 @@ export default function BoardPage() {
       description: `Dipromosikan dari sub-tugas "${sourceCard.title}"`,
       epic: sourceCard.epic,
       priority: sourceCard.priority,
-      assignee: sourceCard.assignee,
+      assignee: sourceCard.assignee || { name: 'Unassigned', initials: 'UN' },
       dueDate: sourceCard.dueDate || '',
       checklist: [],
       createdAt: getNowIso(),
@@ -2195,7 +2209,7 @@ export default function BoardPage() {
         c.id === sourceCard.id
           ? {
               ...c,
-              checklist: c.checklist.filter((item) => item.id !== itemId),
+              checklist: (Array.isArray(c.checklist) ? c.checklist : []).filter((item) => item.id !== itemId),
               updatedAt: getNowIso(),
             }
           : c
@@ -2714,8 +2728,19 @@ export default function BoardPage() {
   });
 
   const renderBoardCard = (card: KanbanCard, column: KanbanColumn) => {
-    const completedCount = card.checklist.filter((i) => i.completed).length;
-    const totalChecklist = card.checklist.length;
+    const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+    const completedCount = checklist.filter((i) => i.completed).length;
+    const totalChecklist = checklist.length;
+    const assigneeName = card.assignee?.name || 'Unassigned';
+    const assigneeInitials =
+      card.assignee?.initials ||
+      assigneeName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() || '')
+        .join('') ||
+      'UN';
     const isDraggable = userRole !== 'viewer';
     const isDragging = draggedCardId === card.id;
     const isDropBefore = dragOverCardId === card.id && draggedCardId !== card.id;
@@ -3049,10 +3074,10 @@ export default function BoardPage() {
 
             {/* Assignee Avatar */}
             <span
-              title={card.assignee.name}
+              title={assigneeName}
               className="w-5 h-5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-semibold text-[10px] flex items-center justify-center"
             >
-              {card.assignee.initials}
+              {assigneeInitials}
             </span>
           </div>
         </div>

@@ -60,10 +60,9 @@ import {
   deleteBrowserLocalProject,
   getBrowserLocalProjects,
   hydrateLocalStoreFromDesktop,
-  isLocalModeEnabled,
   listAllCachedAndLocalProjects,
   searchProjectsLocally,
-  setLocalModeEnabled,
+  shouldUseLocalWorkspace,
   upsertBrowserLocalProject,
   type LocalProjectRecord,
 } from '../../lib/local-store';
@@ -645,11 +644,15 @@ export default function DashboardPage() {
   const loadWorkspace = useCallback(async () => {
     await hydrateLocalStoreFromDesktop();
     const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-    if (params?.get('local') === '1') {
-      setLocalModeEnabled(true);
-    }
     const localActive =
-      params?.get('local') === '1' || isLocalModeEnabled() || !neon || !isNeonConfigured;
+      shouldUseLocalWorkspace(typeof window !== 'undefined' ? window.location.search : '') ||
+      !neon ||
+      !isNeonConfigured;
+    if (!localActive && params?.get('local') === '1' && typeof window !== 'undefined') {
+      params.delete('local');
+      const cleaned = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${cleaned ? `?${cleaned}` : ''}`);
+    }
 
     if (localActive) {
       setIsLocalMode(true);
@@ -1139,7 +1142,6 @@ export default function DashboardPage() {
   };
 
   const logout = async () => {
-    setLocalModeEnabled(false);
     await neon?.auth.signOut().catch(() => undefined);
     router.replace('/login');
   };

@@ -930,8 +930,9 @@ function CardDetailModalContent({
   const cardHistory = history.filter((h) => h.cardId === card.id);
   const activeBugsCount = bugReports.filter((b) => b.status !== 'verified').length;
 
-  const completedCount = card.checklist.filter((i) => i.completed).length;
-  const totalChecklist = card.checklist.length;
+  const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+  const completedCount = checklist.filter((i) => i.completed).length;
+  const totalChecklist = checklist.length;
   const progressPercent = totalChecklist > 0 ? Math.round((completedCount / totalChecklist) * 100) : 0;
 
   const saveTitle = () => {
@@ -1371,7 +1372,7 @@ function CardDetailModalContent({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  {card.checklist.map((item) => {
+                  {checklist.map((item) => {
                     const isEditingThis = editingChecklistId === item.id;
                     return (
                       <div
@@ -1478,7 +1479,7 @@ function CardDetailModalContent({
                     );
                   })}
 
-                  {card.checklist.length === 0 && (
+                  {checklist.length === 0 && (
                     <p className="py-2 text-xs italic text-slate-400">{copy.noChecklist}</p>
                   )}
                 </div>
@@ -2683,10 +2684,10 @@ function CardDetailModalContent({
             ) : (
               <select
                 disabled={!canEdit || !onUpdateCardDetails}
-                value={card.assignee.name}
+                value={cardAssigneeName}
                 onChange={(e) => {
                   if (e.target.value === '__custom__') {
-                    setAssigneeDraft(card.assignee.name);
+                    setAssigneeDraft(cardAssigneeName);
                     setCustomAssigneeMode(true);
                     return;
                   }

@@ -27,12 +27,14 @@ export function OfflineIndicator() {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('flowboard:connection-mode-changed', handleStorage);
     const interval = window.setInterval(syncState, 4000);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('flowboard:connection-mode-changed', handleStorage);
       window.clearInterval(interval);
     };
   }, []);

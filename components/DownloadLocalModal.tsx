@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import type { Lang } from '../lib/i18n';
+import { neon, isNeonConfigured } from '../lib/neon';
 import {
   buildStarterLocalProject,
   getBrowserLocalProjects,
@@ -247,7 +248,7 @@ pause
   const rustBuildCommand = 'npm --prefix desktop install && npm run desktop:build';
   const lanCommand = 'npm install && npm run build && npm run start:lan';
 
-  const handleSwitchMode = (nextMode: ConnectionMode) => {
+  const handleSwitchMode = async (nextMode: ConnectionMode) => {
     if (nextMode === 'offline') {
       syncCachedCloudProjectsToLocal();
       setConnectionMode('offline', { syncCloudSnapshotToLocal: true });
@@ -264,8 +265,25 @@ pause
       const url = new URL(window.location.href);
       url.searchParams.delete('local');
       window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+      if (isNeonConfigured && neon) {
+        const {
+          data: { session },
+        } = await neon.auth.getSession().catch(() => ({ data: { session: null } }));
+        if (!session) {
+          onClose();
+          const nextTarget = `${url.pathname}${url.search}`;
+          router.push(`/login?next=${encodeURIComponent(nextTarget)}`);
+          return;
+        }
+      }
+      window.dispatchEvent(new CustomEvent('flowboard:flush-offline-queue'));
+      if (url.pathname === '/board' && url.searchParams.get('project') === 'local-workspace') {
+        onClose();
+        router.replace('/dashboard');
+        return;
+      }
     }
-    window.dispatchEvent(new CustomEvent('flowboard:flush-offline-queue'));
+    onClose();
   };
 
   return (
@@ -397,7 +415,7 @@ pause
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 <button
                   type="button"
-                  onClick={() => handleSwitchMode('online')}
+                  onClick={() => void handleSwitchMode('online')}
                   className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-colors ${
                     mode === 'online'
                       ? 'border-indigo-500 bg-indigo-50 text-indigo-800 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-indigo-200'
@@ -413,7 +431,7 @@ pause
 
                 <button
                   type="button"
-                  onClick={() => handleSwitchMode('offline')}
+                  onClick={() => void handleSwitchMode('offline')}
                   className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition-colors ${
                     mode === 'offline'
                       ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
@@ -432,7 +450,7 @@ pause
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => handleSwitchMode('offline')}
+                onClick={() => void handleSwitchMode('offline')}
                 className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
               >
                 <HardDrive className="h-3.5 w-3.5" />

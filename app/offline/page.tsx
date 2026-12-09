@@ -11,7 +11,7 @@ import {
   buildStarterLocalProject,
   getBrowserLocalProjects,
   listAllCachedAndLocalProjects,
-  setLocalModeEnabled,
+  setConnectionMode,
   type LocalProjectRecord,
 } from '../../lib/local-store';
 
@@ -28,7 +28,7 @@ export default function OfflinePage() {
   }, []);
 
   const openLocalWorkspace = () => {
-    setLocalModeEnabled(true);
+    setConnectionMode('offline', { syncCloudSnapshotToLocal: true });
     const list = getBrowserLocalProjects();
     const first = list[0] || buildStarterLocalProject();
     router.push(`/board?local=1&project=${encodeURIComponent(first.project_key)}`);

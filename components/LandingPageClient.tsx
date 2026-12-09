@@ -996,7 +996,7 @@ export function LandingPageClient() {
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
               <Link
-                href="/login"
+                href="/dashboard"
                 className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
               >
                 {t.hero.primaryCta}

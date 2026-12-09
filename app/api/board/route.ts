@@ -177,7 +177,7 @@ export async function GET(request: Request) {
     await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, metadata) VALUES (${result.auth.userId}, ${key}, 'project.board_read', 'project', '{}'::jsonb)`;
   }
   if (request.headers.get('x-flowboard-client') === 'cli') await sql`INSERT INTO flowboard_audit_log (actor_user_id, project_key, action, target_type, metadata) VALUES (${result.auth.userId}, ${key}, 'cli.pull', 'project', '{}'::jsonb)`;
-  const data = await filterBoardSnapshot(project.data, key, result.auth);
+  const data = await filterBoardSnapshot(normalizeBoardSnapshot(project.data), key, result.auth);
   try {
     const comments = await sql`SELECT comment.id, item.legacy_card_id AS card_id, comment.author_user_id, comment.author_name, comment.body, comment.created_at
       FROM flowboard_comments comment JOIN flowboard_items item ON item.id = comment.item_id

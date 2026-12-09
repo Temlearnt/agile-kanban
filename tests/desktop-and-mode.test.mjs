@@ -236,4 +236,45 @@ test('Laravel-style module documentation portal includes bilingual catalog and r
   assert.match(docsPageSrc, /onThisPage/);
 });
 
+test('board-schema and UI components safely normalize and guard missing card checklist and assignee fields', () => {
+  const schemaSrc = readFileSync(path.join(root, 'lib', 'board-schema.ts'), 'utf8');
+  assert.match(schemaSrc, /export function normalizeKanbanCard/);
+  assert.match(schemaSrc, /export function normalizeBoardSnapshot/);
+  assert.match(schemaSrc, /checklist:\s*ChecklistItem\[\]\s*=\s*Array\.isArray\(value\.checklist\)/);
 
+  const boardSrc = readFileSync(path.join(root, 'app', 'board', 'page.tsx'), 'utf8');
+  assert.match(boardSrc, /normalizeBoardSnapshot/);
+  assert.match(boardSrc, /Array\.isArray\(card\.checklist\)/);
+
+  const modalSrc = readFileSync(path.join(root, 'components', 'CardDetailModal.tsx'), 'utf8');
+  assert.match(modalSrc, /Array\.isArray\(card\.checklist\)/);
+  assert.equal(
+    modalSrc.includes('card.assignee.name'),
+    false,
+    'CardDetailModal must not dereference card.assignee.name without null-checking'
+  );
+
+  const toolsSrc = readFileSync(path.join(root, 'app', 'project-tools', 'page.tsx'), 'utf8');
+  assert.match(toolsSrc, /normalizeBoardSnapshot/);
+  assert.match(toolsSrc, /Array\.isArray\(card\.checklist\)/);
+});
+
+test('connection mode stays sticky across pages until explicitly changed', () => {
+  const storeSrc = readFileSync(path.join(root, 'lib', 'local-store.ts'), 'utf8');
+  assert.match(storeSrc, /export function getExplicitConnectionMode/);
+  assert.match(storeSrc, /export function shouldUseLocalWorkspace/);
+
+  const loginSrc = readFileSync(path.join(root, 'app', 'login', 'page.tsx'), 'utf8');
+  assert.match(loginSrc, /setConnectionMode\('online'\)/);
+
+  const boardSrc = readFileSync(path.join(root, 'app', 'board', 'page.tsx'), 'utf8');
+  assert.match(boardSrc, /shouldUseLocalWorkspace/);
+  assert.equal(boardSrc.includes('setLocalModeEnabled(true)'), false);
+
+  const dashboardSrc = readFileSync(path.join(root, 'app', 'dashboard', 'page.tsx'), 'utf8');
+  assert.match(dashboardSrc, /shouldUseLocalWorkspace/);
+  assert.equal(dashboardSrc.includes('setLocalModeEnabled(true)'), false);
+
+  const landingSrc = readFileSync(path.join(root, 'components', 'LandingPageClient.tsx'), 'utf8');
+  assert.match(landingSrc, /href="\/dashboard"/);
+});

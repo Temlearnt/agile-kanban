@@ -11,7 +11,7 @@ import {
   DEFAULT_PROJECT_THEME,
   getBrowserLocalProject,
   getBrowserLocalProjects,
-  isLocalModeEnabled,
+  shouldUseLocalWorkspace,
   upsertBrowserLocalProject,
   type LocalProjectRecord,
 } from './local-store';
@@ -42,13 +42,7 @@ export type LocalExtraData = {
 };
 
 export function isWorkspaceLocalMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (isLocalModeEnabled()) return true;
-  try {
-    return new URLSearchParams(window.location.search).get('local') === '1';
-  } catch {
-    return false;
-  }
+  return shouldUseLocalWorkspace();
 }
 
 export function extractLocalExtra(data: BoardSnapshot | Record<string, unknown> | undefined): LocalExtraData {
