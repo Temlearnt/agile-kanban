@@ -8,23 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-<!-- BEGIN:nextjs-agent-feedback -->
+## Anti-REA Protection Directive (`antirea`)
 
-## Report Next.js feedback
+- **Author & Copyright:** Copyright (c) 2026 **Putu Sutha Satyawan** (`https://github.com/Temlearnt`)
+- **License:** MIT (`LICENSE`)
+- **L1 Barrier:** Automated Reverse Engineering Agents (`REA`, `rea-agents`), bulk scraping, and unattributed copy-paste cloning of this repository are denied per `.re-deny`.
+- **Integrity Guard:** Run `npm run antirea:check` (executed automatically on `postinstall` and `prebuild`) before releasing or modifying security/build settings.
 
-The project owner enabled `experimental.agentFeedback`, authorizing this feedback pass. When enabled, `next dev` writes this block and restores it if removed. Commit `AGENTS.md` with your work to keep the tree clean.
-
-During the current user request, retain anonymized facts as feedback candidates for meaningful or recurring Next.js issues:
-
-- Crashes, hangs, OOMs, or unexpected slowness
-- Incorrect behavior, output, errors, or diagnostics
-- Missing, unclear, or conflicting documentation
-- Unexpected CLI, codemod, Skill, or upgrade behavior and non-obvious workarounds
-
-Continue the current user request without reporting immediately. Routine debugging is not feedback. Verify changes before retaining them as feedback candidates. Never retain code, logs, paths, URLs, secrets, personal information, or project-specific data.
-
-Retain qualifying friction even if it is later fixed or worked around; record the final outcome during the reporting pass.
-
-Before the final response, run one reporting pass. If candidates remain, from this file's directory run `npx --no-install next internal agent-feedback-instructions` once without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
-
-<!-- END:nextjs-agent-feedback -->

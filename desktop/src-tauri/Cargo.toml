@@ -2,7 +2,9 @@
 name = "flowboard-desktop"
 version = "1.0.0"
 description = "Lightweight Rust + Tauri v2 desktop client for FlowBoard (Online Cloud & Offline Local)"
-authors = ["FlowBoard"]
+authors = ["Putu Sutha Satyawan <putusuthasatyawan@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/Temlearnt/agile-kanban"
 edition = "2021"
 
 [lib]

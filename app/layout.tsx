@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { AntiReaGuard } from "../components/AntiReaGuard";
 import { FeedbackWidget } from "../components/FeedbackWidget";
 import { GlobalCommandPalette } from "../components/GlobalCommandPalette";
 import { OfflineIndicator } from "../components/OfflineIndicator";
@@ -34,6 +35,8 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "FlowBoard | Backlog Proyek & Sinkronisasi CLI",
   description: "Kelola backlog proyek Kanban bersama tim, jalankan di desktop/lokal/WiFi, dan sinkronkan ke kode lokal lewat CLI.",
+  authors: [{ name: "Putu Sutha Satyawan", url: "https://github.com/Temlearnt" }],
+  creator: "Putu Sutha Satyawan",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -73,6 +76,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col font-sans bg-[#F8FAFC] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 transition-colors">
+        <AntiReaGuard />
         <PWARegister />
         <OfflineIndicator />
         {children}

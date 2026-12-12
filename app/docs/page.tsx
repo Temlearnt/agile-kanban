@@ -933,6 +933,30 @@ export default function DocsPage() {
               </button>
             )}
           </div>
+
+          <footer className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5 text-xs text-slate-500 dark:border-slate-800/70 dark:text-slate-400">
+            <span>
+              © 2026 Putu Sutha Satyawan · FlowBoard · MIT License
+            </span>
+            <div className="flex items-center gap-4">
+              <a
+                href="https://github.com/Temlearnt"
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-slate-900 dark:hover:text-white"
+              >
+                @Temlearnt
+              </a>
+              <a
+                href="https://github.com/Temlearnt/agile-kanban"
+                target="_blank"
+                rel="noreferrer"
+                className="hover:text-slate-900 dark:hover:text-white"
+              >
+                GitHub
+              </a>
+            </div>
+          </footer>
         </main>
 
         {/* Right Sticky Table of Contents ("On This Page") */}

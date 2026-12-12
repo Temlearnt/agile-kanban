@@ -3,7 +3,17 @@
   "displayName": "FlowBoard",
   "description": "Lihat tugas aktif, pindah status langsung, buat branch Git, dan integrasi AI MCP FlowBoard dari VS Code.",
   "version": "0.2.0",
-  "publisher": "flowboard",
+  "publisher": "Temlearnt",
+  "license": "MIT",
+  "author": {
+    "name": "Putu Sutha Satyawan",
+    "email": "putusuthasatyawan@gmail.com",
+    "url": "https://github.com/Temlearnt"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Temlearnt/agile-kanban.git"
+  },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "activationEvents": ["onStartupFinished"],

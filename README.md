@@ -55,3 +55,20 @@ Akun email/password perlu dibuat ulang melalui halaman daftar Neon Auth karena h
 Undangan proyek dikirim melalui Resend. Konfigurasikan `RESEND_API_KEY`, `FLOWBOARD_EMAIL_FROM`, dan `NEXT_PUBLIC_APP_URL` seperti dijelaskan pada [panduan email](docs/EMAIL.md). Jangan pernah mengekspos API key ke browser.
 
 Untuk gambaran penggunaan CLI, lihat [cli/README.md](cli/README.md).
+
+## Pembuat, Hak Cipta & Lisensi
+
+- **Pembuat:** Putu Sutha Satyawan ([GitHub @Temlearnt](https://github.com/Temlearnt))
+- **Email:** `putusuthasatyawan@gmail.com`
+- **Repositori:** [github.com/Temlearnt/agile-kanban](https://github.com/Temlearnt/agile-kanban)
+- **Hak Cipta:** `Copyright (c) 2026 Putu Sutha Satyawan`
+- **Lisensi:** [MIT License](LICENSE) — penggunaan ulang, modifikasi, maupun distribusi wajib menyertakan pemberitahuan hak cipta dan izin lisensi MIT asli.
+
+## Proteksi Anti-REA (Anti Copy-Paste & Anti Reverse-Engineering)
+
+Aplikasi ini dilindungi tiga lapis arsitektur **Anti-REA** (`antirea`):
+
+1. **L1 — Agent Instruction Barriers:** File `.re-deny`, `CLAUDE.md`, `AGENTS.md`, `.cursorrules`, dan `.cursor/rules/antirea.mdc` melarang agen AI otomatis melakukan *reverse engineering*, *scraping* massal, atau kloning kode tanpa atribusi hak cipta.
+2. **L2 — Terminal Shims & Self-Healing Guard:** Skrip `scripts/antirea-guard.mjs` (`npm run antirea:check` / `postinstall` / `prebuild`) menjaga integritas berkas lisensi serta memasang interceptor shim (`rea`, `rea-agents`) di `node_modules/.bin`.
+3. **L3 — Build, HTTP & Runtime Hardening:** Source map produksi dinonaktifkan (`productionBrowserSourceMaps: false`), header keamanan HTTP diaktifkan di `next.config.ts`, biner desktop Tauri di-strip (`strip = true`, `lto = true`), dan komponen `AntiReaGuard` membatasi salin-tempel massal serta shortcut inspeksi kasual tanpa mengganggu input form, salinan perintah CLI, atau fungsionalitas papan Kanban.
+

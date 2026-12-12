@@ -409,7 +409,7 @@ const CONTENT = {
       ],
     },
     footer: {
-      tagline: '© 2026 FlowBoard · Ruang kerja backlog proyek',
+      tagline: '© 2026 Putu Sutha Satyawan · FlowBoard · Lisensi MIT',
       signin: 'Masuk',
     },
   },
@@ -728,7 +728,7 @@ const CONTENT = {
       ],
     },
     footer: {
-      tagline: '© 2026 FlowBoard · Project backlog workspace',
+      tagline: '© 2026 Putu Sutha Satyawan · FlowBoard · MIT License',
       signin: 'Sign in',
     },
   },
@@ -1687,8 +1687,24 @@ export function LandingPageClient() {
             <FlowBoardIcon size={22} />
             <span className="font-display font-semibold">flowboard</span>
           </Link>
-          <span>{t.footer.tagline}</span>
+          <span data-allow-copy="true">{t.footer.tagline}</span>
           <div className="flex items-center gap-5">
+            <a
+              href="https://github.com/Temlearnt"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              @Temlearnt
+            </a>
+            <a
+              href="https://github.com/Temlearnt/agile-kanban/blob/main/LICENSE"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-slate-900 dark:hover:text-white"
+            >
+              MIT License
+            </a>
             <a
               href="https://github.com/Temlearnt/agile-kanban"
               target="_blank"

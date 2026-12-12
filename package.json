@@ -2,8 +2,20 @@
   "name": "agile-kanban",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "author": {
+    "name": "Putu Sutha Satyawan",
+    "email": "putusuthasatyawan@gmail.com",
+    "url": "https://github.com/Temlearnt"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Temlearnt/agile-kanban.git"
+  },
+  "homepage": "https://github.com/Temlearnt/agile-kanban",
   "scripts": {
     "dev": "next dev -p 3000 -H 0.0.0.0",
+    "prebuild": "node ./scripts/antirea-guard.mjs --verify",
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p 3000",
     "start:lan": "node ./scripts/start-local.mjs",
@@ -13,7 +25,9 @@
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "flowboard": "node ./cli/bin/flowboard.mjs",
-    "mcp": "node ./mcp/server.mjs"
+    "mcp": "node ./mcp/server.mjs",
+    "postinstall": "node ./scripts/antirea-guard.mjs --install-shims",
+    "antirea:check": "node ./scripts/antirea-guard.mjs --verify --install-shims"
   },
   "dependencies": {
     "@neon/config": "^1.14.4",
