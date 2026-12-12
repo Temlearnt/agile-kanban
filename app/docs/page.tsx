@@ -11,6 +11,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Download,
   Globe,
   Info,
   Menu,
@@ -610,13 +611,40 @@ export default function DocsPage() {
               </div>
 
               {activeArticle.tryHref && (
-                <Link
-                  href={resolveTryHref(activeArticle.tryHref)}
-                  className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-xs font-semibold text-indigo-600 underline-offset-4 hover:underline dark:text-indigo-400"
-                >
-                  <span>{activeArticle.tryLabel || docPack.boardLink}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  {(activeArticle.id === 'cli-vscode' ||
+                    activeArticle.id === 'kanban-folder-ai') && (
+                    <>
+                      <a
+                        href="/api/cli/download?os=windows"
+                        download="install-flowboard-cli.bat"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'id' ? 'Unduh CLI Windows (.bat)' : 'Windows CLI (.bat)'}
+                        </span>
+                      </a>
+                      <a
+                        href="/api/cli/download?os=ubuntu"
+                        download="install-flowboard-cli.sh"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'id' ? 'Unduh CLI Ubuntu/Mac (.sh)' : 'Ubuntu/Mac CLI (.sh)'}
+                        </span>
+                      </a>
+                    </>
+                  )}
+                  <Link
+                    href={resolveTryHref(activeArticle.tryHref)}
+                    className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 text-xs font-semibold text-indigo-600 underline-offset-4 hover:underline dark:text-indigo-400"
+                  >
+                    <span>{activeArticle.tryLabel || docPack.boardLink}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
               )}
             </div>
           </header>

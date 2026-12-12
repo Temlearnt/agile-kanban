@@ -80,6 +80,15 @@ const COPY = {
     copy: 'Salin',
     copied: 'Tersalin',
     refreshLan: 'Cek ulang IP WiFi',
+    tabCli: 'CLI Terminal',
+    cliHeadline: '1-Klik Installer FlowBoard CLI (Otomatis Buat Folder & PATH)',
+    cliSub:
+      'Saat file hasil unduhan diklik (Windows) atau dijalankan (Ubuntu/Mac), folder CLI dan variabel PATH otomatis dibuat agar perintah flowboard langsung siap pakai.',
+    cliWinBtn: 'Unduh Installer CLI Windows (.bat)',
+    cliUnixBtn: 'Unduh Installer CLI Ubuntu/Mac (.sh)',
+    cliWinDesc: 'Klik 2x file .bat -> otomatis buat %LOCALAPPDATA%\\FlowBoard, tambahkan ke PATH Windows, dan simpan URL server.',
+    cliUnixDesc: 'Jalankan: bash ~/Downloads/install-flowboard-cli.sh -> otomatis buat ~/.local/share/flowboard, ~/.local/bin/flowboard, dan daftar PATH di ~/.bashrc.',
+    cliOneLinerLabel: 'Atau jalankan langsung 1 baris di Terminal (membutuhkan Node.js v20+):',
   },
   en: {
     title: 'Download PC/Laptop App, Rust Desktop & Offline Mode',
@@ -122,6 +131,15 @@ const COPY = {
     copy: 'Copy',
     copied: 'Copied',
     refreshLan: 'Refresh WiFi IP',
+    tabCli: 'CLI Terminal',
+    cliHeadline: '1-Click FlowBoard CLI Installer (Auto Folder & PATH)',
+    cliSub:
+      'Double-click (Windows) or run (Ubuntu/Mac) the downloaded installer to automatically create the CLI folder, register PATH, and save your active server URL.',
+    cliWinBtn: 'Download Windows CLI Installer (.bat)',
+    cliUnixBtn: 'Download Ubuntu/Mac CLI Installer (.sh)',
+    cliWinDesc: 'Double-click the .bat -> creates %LOCALAPPDATA%\\FlowBoard, appends User PATH, and saves server URL.',
+    cliUnixDesc: 'Run: bash ~/Downloads/install-flowboard-cli.sh -> creates ~/.local/share/flowboard, ~/.local/bin/flowboard, and adds PATH to ~/.bashrc.',
+    cliOneLinerLabel: 'Or run a 1-line terminal install directly (requires Node.js v20+):',
   },
 } as const;
 
@@ -137,12 +155,13 @@ export function DownloadLocalModal({
   const t = COPY[lang];
   const router = useRouter();
   const { isInstallable, isInstalled, install } = usePWAInstall();
-  const [tab, setTab] = useState<'app' | 'offline' | 'lan'>('app');
+  const [tab, setTab] = useState<'app' | 'cli' | 'offline' | 'lan'>('app');
   const [netInfo, setNetInfo] = useState<NetworkInfoResponse | null>(null);
   const [loadingNet, setLoadingNet] = useState(false);
   const [copiedId, setCopiedId] = useState('');
   const [mode, setMode] = useState<ConnectionMode>('online');
   const [handoverMsg, setHandoverMsg] = useState('');
+  const [siteOrigin, setSiteOrigin] = useState('');
 
   const loadNet = async () => {
     setLoadingNet(true);
@@ -164,6 +183,7 @@ export function DownloadLocalModal({
     const timer = window.setTimeout(async () => {
       if (!cancelled) {
         setMode(getConnectionMode());
+        setSiteOrigin(window.location.origin);
         setLoadingNet(true);
       }
       try {
@@ -296,6 +316,7 @@ pause
         <div className="inline-flex w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-950/60">
           {([
             ['app', t.tabApp, Laptop],
+            ['cli', t.tabCli, Terminal],
             ['offline', t.tabOffline, HardDrive],
             ['lan', t.tabLan, Wifi],
           ] as const).map(([key, label, Icon]) => (
@@ -398,6 +419,95 @@ pause
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {tab === 'cli' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-[#F8F9FB] p-4 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  {t.cliHeadline}
+                </h4>
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {t.cliSub}
+              </p>
+
+              <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900">
+                  <a
+                    href="/api/cli/download?os=windows"
+                    download="install-flowboard-cli.bat"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t.cliWinBtn}</span>
+                  </a>
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.cliWinDesc}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-900">
+                  <a
+                    href="/api/cli/download?os=ubuntu"
+                    download="install-flowboard-cli.sh"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-700"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                    <span>{t.cliUnixBtn}</span>
+                  </a>
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.cliUnixDesc}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {siteOrigin && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  {t.cliOneLinerLabel}
+                </p>
+                <div className="space-y-2">
+                  {[
+                    {
+                      id: 'cli-ps1',
+                      label: 'Windows PowerShell',
+                      cmd: `irm "${siteOrigin}/api/cli/download?os=ps1&inline=1" | iex`,
+                    },
+                    {
+                      id: 'cli-sh',
+                      label: 'Ubuntu / macOS Bash',
+                      cmd: `curl -fsSL "${siteOrigin}/api/cli/download?os=ubuntu&inline=1" | bash`,
+                    },
+                  ].map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-medium text-slate-400">
+                          {entry.label}
+                        </span>
+                        <code className="block truncate font-mono text-[11px] text-slate-100">
+                          {entry.cmd}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(entry.id, entry.cmd)}
+                        className="shrink-0 rounded bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+                      >
+                        {copiedId === entry.id ? t.copied : t.copy}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -2541,11 +2541,34 @@ export default function DashboardPage() {
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {t.cliCardDesc}
                   </p>
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                    <a
+                      href="/api/cli/download?os=windows"
+                      download="install-flowboard-cli.bat"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-indigo-700"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0" />
+                      <span>{lang === 'id' ? 'Unduh CLI Windows (.bat)' : 'Download Windows CLI (.bat)'}</span>
+                    </a>
+                    <a
+                      href="/api/cli/download?os=ubuntu"
+                      download="install-flowboard-cli.sh"
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-500"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0" />
+                      <span>{lang === 'id' ? 'Unduh CLI Ubuntu/Mac (.sh)' : 'Download Ubuntu/Mac CLI (.sh)'}</span>
+                    </a>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {lang === 'id'
+                      ? 'Installer otomatis membuat folder CLI, mendaftarkan PATH sistem, dan menyimpan URL server Anda.'
+                      : 'Installer automatically creates the CLI folder, registers your system PATH, and saves your server URL.'}
+                  </p>
                   <div className="mt-4 space-y-2.5">
                     {[
-                      'npx flowboard login',
-                      `npx flowboard pull --project ${activeProject?.project_key || '<project-key>'}`,
-                      `npx flowboard push --project ${activeProject?.project_key || '<project-key>'}`,
+                      'flowboard login',
+                      `flowboard link ${activeProject?.project_key || '<project-key>'}`,
+                      'flowboard pull',
                     ].map((cmd) => (
                       <div
                         key={cmd}

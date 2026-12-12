@@ -492,17 +492,18 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         sections: [
           {
             id: 'install-ubuntu',
-            heading: '1. Instalasi & Autocomplete di Ubuntu Linux',
-            body: 'FlowBoard CLI dirancang nyaman untuk terminal Bash/Zsh di Ubuntu (22.04 / 24.04+) serta VS Code Integrated Terminal tanpa pernah mengunggah source code Anda.',
+            heading: '1. Unduh CLI 1-Klik (Otomatis Folder & PATH) atau Setup Ubuntu Manual',
+            body: 'FlowBoard CLI dirancang nyaman untuk terminal CMD/PowerShell/Git Bash di Windows maupun Bash/Zsh di Ubuntu (22.04 / 24.04+) tanpa mengunggah source code Anda. Gunakan tombol Unduh CLI di atas (atau di Workspace) agar folder instalasi dan PATH sistem dibuat otomatis.',
             code: {
-              label: 'Terminal Ubuntu (Instalasi & Autocomplete Bash)',
+              label: 'Instalasi 1-Klik via Terminal Ubuntu (otomatis buat ~/.local/share/flowboard & PATH)',
               snippet:
-                'sudo apt update && sudo apt install -y nodejs npm jq\nsudo npm install --global ./cli\nflowboard completion bash >> ~/.bashrc && source ~/.bashrc\nflowboard --version',
+                'bash ~/Downloads/install-flowboard-cli.sh && source ~/.bashrc\nflowboard --version',
             },
             steps: [
-              'Jika memakai binary siap pakai tanpa Node.js, unduh `flowboard-ubuntu-x64` dari GitHub Releases, beri izin eksekusi (`chmod +x`), lalu pindahkan ke `/usr/local/bin/flowboard`.',
-              'Masuk ke folder proyek Anda, lalu jalankan `flowboard login` (atau set `export FLOWBOARD_TOKEN=fb_pat_...` di CI/CD).',
-              'Tautkan folder proyek dengan `flowboard link <project-key>`, pilih peran Anda (`flowboard role devops`), lalu jalankan `flowboard pull`.',
+              'Windows: Unduh `install-flowboard-cli.bat`, lalu klik dua kali. Installer otomatis membuat folder `%LOCALAPPDATA%\\FlowBoard`, mendaftarkan `PATH` User Windows, menyimpan URL server, dan langsung mengaktifkan perintah `flowboard` di CMD, PowerShell, VS Code, serta Git Bash.',
+              'Ubuntu / macOS: Unduh `install-flowboard-cli.sh` lalu jalankan `bash ~/Downloads/install-flowboard-cli.sh` — installer otomatis membuat `~/.local/share/flowboard/cli`, `~/.local/bin/flowboard`, mendaftarkan `PATH` + autocomplete Bash ke `~/.bashrc`, dan menyimpan URL server.',
+              'Atau jika memakai binary mandiri tanpa Node.js, unduh `flowboard-ubuntu-x64` dari GitHub Releases, beri izin eksekusi (`chmod +x`), lalu pindahkan ke `/usr/local/bin/flowboard`.',
+              'Setelah terpasang, masuk ke folder proyek Anda, jalankan `flowboard login`, tautkan dengan `flowboard link <project-key>`, atur peran (`flowboard role devops`), lalu jalankan `flowboard pull`.',
             ],
           },
           {
@@ -1077,17 +1078,18 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         sections: [
           {
             id: 'install-ubuntu',
-            heading: '1. Installing on Ubuntu Linux & Enabling Autocomplete',
-            body: 'FlowBoard CLI works natively in Ubuntu Bash/Zsh (22.04/24.04+) and VS Code terminals while keeping your source code completely local.',
+            heading: '1. One-Click Download (Auto Folder & PATH) or Manual Ubuntu Setup',
+            body: 'FlowBoard CLI runs cleanly on Windows (CMD/PowerShell/Git Bash) and Ubuntu/macOS Bash/Zsh without uploading source code. Use the Download CLI buttons above (or inside Workspace) to automatically create the install directory and system PATH.',
             code: {
-              label: 'Ubuntu Terminal Setup & Bash Autocomplete',
+              label: 'Ubuntu 1-Click Installer Command (auto-creates ~/.local/share/flowboard & PATH)',
               snippet:
-                'sudo apt update && sudo apt install -y nodejs npm jq\nsudo npm install --global ./cli\nflowboard completion bash >> ~/.bashrc && source ~/.bashrc\nflowboard --version',
+                'bash ~/Downloads/install-flowboard-cli.sh && source ~/.bashrc\nflowboard --version',
             },
             steps: [
+              'Windows: Download `install-flowboard-cli.bat` and double-click it — it creates `%LOCALAPPDATA%\\FlowBoard`, registers User `PATH`, saves your active server URL, and enables `flowboard` in CMD, PowerShell, VS Code, and Git Bash.',
+              'Ubuntu / macOS: Download `install-flowboard-cli.sh` and run `bash ~/Downloads/install-flowboard-cli.sh` — it creates `~/.local/share/flowboard/cli`, `~/.local/bin/flowboard`, adds `PATH` + Bash completion to `~/.bashrc`, and saves your server URL.',
               'Or download the standalone `flowboard-ubuntu-x64` binary from GitHub Releases, `chmod +x flowboard-ubuntu-x64`, and move it to `/usr/local/bin/flowboard`.',
-              'Authenticate with `flowboard login` (or `export FLOWBOARD_TOKEN=fb_pat_...` in CI/CD).',
-              'Link your repo folder with `flowboard link <project-key>`, set your role (`flowboard role devops`), and run `flowboard pull`.',
+              'Authenticate with `flowboard login` (or `export FLOWBOARD_TOKEN=fb_pat_...`), link your repo with `flowboard link <project-key>`, set your role (`flowboard role devops`), and run `flowboard pull`.',
             ],
           },
           {
