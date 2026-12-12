@@ -2,12 +2,18 @@ export type DocModeScope = 'both' | 'online';
 
 export type DocGroupId = 'getting-started' | 'modules' | 'integrations';
 
+export interface DocTable {
+  headers: string[];
+  rows: string[][];
+}
+
 export interface DocSection {
   id: string;
   heading: string;
   body: string;
   steps?: string[];
   bullets?: string[];
+  table?: DocTable;
   tip?: {
     tone: 'info' | 'warn';
     text: string;
@@ -51,7 +57,7 @@ export interface DocsTranslation {
 export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
   id: {
     brandTag: 'Dokumentasi',
-    searchPlaceholder: 'Cari modul, cara pakai, atau topik…',
+    searchPlaceholder: 'Cari modul, perintah Ubuntu, .kanban, atau solusi error…',
     noSearchResults: 'Tidak ada topik yang cocok dengan pencarian Anda.',
     workspaceLink: 'Workspace',
     boardLink: 'Buka Board',
@@ -63,11 +69,11 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
     scopeBoth: 'Tersedia di Mode Lokal & Online',
     scopeOnline: 'Khusus Mode Online (Menu ini otomatis disembunyikan saat Mode Lokal)',
     howToTitle: 'Cara Menggunakan',
-    menuTitle: 'Daftar Modul',
+    menuTitle: 'Daftar Topik',
     groups: {
       'getting-started': 'Dasar & Setup',
       modules: 'Modul Kerja',
-      integrations: 'Kolaborasi & CLI',
+      integrations: 'Ubuntu CLI, .kanban/ & Bantuan',
     },
     articles: [
       {
@@ -76,105 +82,147 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         title: 'Mulai Cepat & Pilihan Mode',
         modeScope: 'both',
         summary:
-          'FlowBoard bisa dipakai langsung tanpa login di perangkat Anda (Mode Lokal & WiFi LAN) atau memakai akun cloud & PostgreSQL (Mode Online).',
+          'Pahami perbedaan Mode Lokal (Offline/WiFi LAN) dengan Mode Online (Cloud & Tim), serta cara memulai proyek pertama Anda dalam 2 menit.',
         tryHref: '/board',
         tryLabel: 'Coba Board Sekarang',
         sections: [
           {
             id: 'perbedaan-mode',
-            heading: 'Pilih Mode Sesuai Kebutuhan',
-            body: 'Di pojok kanan atas bilah navigasi selalu ada saklar Lokal / Online. Menu yang butuh server eksternal (Git Webhook, ChatOps, Undangan Email, API Tester) otomatis disembunyikan saat Mode Lokal agar tampilan tetap bersih dan bebas error.',
-            bullets: [
-              'Mode Lokal: Data tersimpan di browser/aplikasi desktop dan disinkronkan ke perangkat lain dalam satu WiFi yang sama.',
-              'Mode Online: Login memakai akun email, undang anggota via email, pakai webhook Git, ChatOps Telegram/Discord/Slack, serta simpan data ke Neon/PostgreSQL.',
-            ],
+            heading: 'Perbandingan Mode Lokal vs Mode Online',
+            body: 'FlowBoard mengingat pilihan mode Anda di browser (tidak berpindah sendiri saat pindah halaman). Anda cukup memilih sekali lewat saklar Lokal / Online di pojok kanan atas.',
+            table: {
+              headers: ['Aspek', 'Mode Lokal (Offline / WiFi LAN)', 'Mode Online (Cloud)'],
+              rows: [
+                ['Login Akun', 'Tidak wajib (langsung pakai)', 'Wajib login email & password'],
+                ['Tempat Simpan', 'Browser, Desktop Rust SSD, atau Server LAN', 'PostgreSQL / Neon Cloud & Sync antar perangkat'],
+                ['Kolaborasi', '1 WiFi yang sama lewat IP lokal host', 'Lintas internet dengan akun & token PAT'],
+                ['Menu Khusus Cloud', 'Otomatis disembunyikan agar bebas error', 'Aktif (Git Webhook, ChatOps, API Studio, Undangan)'],
+              ],
+            },
           },
           {
             id: 'langkah-pertama',
-            heading: 'Cara Mulai Dalam 1 Menit',
-            body: 'Anda bisa langsung mencoba seluruh modul utama secara lokal tanpa mendaftar akun.',
+            heading: 'Langkah Pertama Dalam 2 Menit',
+            body: 'Ikuti urutan singkat ini untuk mulai menyusun pekerjaan tim Anda tanpa konfigurasi rumit:',
             steps: [
-              'Buka halaman Workspace atau langsung klik tombol Mulai Mode Lokal di halaman login.',
-              'Pilih atau buat proyek pertama Anda, lalu klik Buka Board.',
-              'Gunakan menu bar atas untuk berpindah antar modul: Board, Ops & QA, Dokumen, Diagram & Skema, Alur & Aturan, dan Tim WiFi.',
+              'Pilih mode di pojok kanan atas: klik Mode Lokal untuk langsung mencoba tanpa login, atau Mode Online lalu masuk dengan akun Anda.',
+              'Buka Workspace -> buat proyek baru (misalnya "Website Perusahaan" atau "Primepay"), lalu buka papan Kanban.',
+              'Tambahkan kolom atau atur batas WIP sesuai alur tim (mis. Backlog -> To Do -> In Progress -> Review -> Done).',
+              'Klik + Tambah Kartu untuk membuat tugas pertama, isi prioritas, penanggung jawab (PIC), dan checklist subtugas.',
             ],
             tip: {
               tone: 'info',
-              text: 'Semua perubahan di Mode Lokal otomatis tersimpan setiap kali Anda menambah atau mengubah data, dan bisa diekspor ke Mode Online kapan saja.',
+              text: 'Saat Anda berpindah dari Mode Lokal ke Mode Online (atau sebaliknya), proyek Anda tetap aman dan mode aktif tersimpan permanen di browser sampai Anda mengubahnya lagi.',
             },
+          },
+          {
+            id: 'navigasi-utama',
+            heading: 'Peta Menu Utama FlowBoard',
+            body: 'Semua modul terhubung ke proyek aktif yang sama melalui menu bar atas:',
+            bullets: [
+              'Board: Papan Kanban drag-and-drop beserta tampilan List, Calendar, dan Timeline.',
+              'Ops & QA: Kelola Sprint, Test Case & Test Run, rilis versi, environment deploy, dan insiden produksi.',
+              'Dokumen & Diagram: Tulis BRD/SRS/ADR berversi, flowchart Mermaid, dan skema tabel database (ERD -> SQL).',
+              'Alur & Aturan: Atur kolom workflow kustom, aturan otomasi Trigger -> Action, serta token Design System.',
+              'Tim & Anggota: Atur peran perangkat WiFi LAN (Mode Lokal) atau anggota proyek cloud (Mode Online).',
+            ],
           },
         ],
       },
       {
         id: 'local-online-db',
         group: 'getting-started',
-        title: 'Mode Lokal & Koneksi Database Sendiri',
+        title: 'Penyimpanan Data, PostgreSQL Ubuntu & Neon',
         modeScope: 'both',
         summary:
-          'Hubungkan Mode Lokal ke browser, server WiFi kantor, PostgreSQL lokal komputer Anda, atau database Neon milik Anda sendiri.',
+          'Pilih tempat penyimpanan yang paling pas: langsung di browser/SSD tanpa setup, PostgreSQL lokal di Ubuntu, atau database Neon cloud milik Anda sendiri.',
         tryHref: '/dashboard',
         tryLabel: 'Buka Pengaturan Koneksi',
         sections: [
           {
             id: 'opsi-penyimpanan',
-            heading: 'Tiga Pilihan Penyimpanan Data',
-            body: 'Klik indikator status Lokal / Online di kanan atas untuk membuka panel Mode Koneksi dan Database.',
-            bullets: [
-              'Browser & Server WiFi Lokal: Tidak butuh instalasi database tambahan; langsung jalan untuk kerja sendiri atau tim satu WiFi.',
-              'PostgreSQL Lokal Sendiri: Masukkan URL koneksi Postgres di komputer Anda (misal postgresql://user:pass@localhost:5432/flowboard).',
-              'Database Neon Sendiri: Tempel Connection String dari dashboard Neon Anda agar data lokal tetap tersimpan di cloud database pribadi Anda.',
-            ],
+            heading: 'Empat Opsi Penyimpanan yang Tersedia',
+            body: 'Klik indikator status Lokal / Online di bar atas untuk berpindah mode atau mengatur database pribadi.',
+            table: {
+              headers: ['Opsi', 'Cocok Untuk', 'Kebutuhan Setup'],
+              rows: [
+                ['Browser / Local Storage', 'Kerja solo cepat atau uji coba', 'Nol instalasi'],
+                ['Rust Desktop / Server WiFi LAN', 'Tim satu kantor / satu WiFi offline', 'Jalankan npm run start:lan'],
+                ['PostgreSQL Lokal (Ubuntu)', 'Server internal / data penuh di komputer sendiri', 'Tempel URL postgresql://localhost:5432/...'],
+                ['Neon Cloud Pribadi', 'Backup cloud terpisah milik Anda', 'Tempel Connection String Neon'],
+              ],
+            },
           },
           {
-            id: 'cara-konek-db',
-            heading: 'Cara Menghubungkan PostgreSQL / Neon Sendiri',
-            body: 'Anda tidak perlu mengubah kode atau file environment manual—cukup tempel connection string melalui UI.',
-            steps: [
-              'Klik badge Lokal / Online di bar atas, lalu pilih tab Pengaturan Database.',
-              'Tempel URL PostgreSQL lokal atau URL Neon Anda pada kolom Database URL.',
-              'Klik Tes & Simpan Koneksi. Sistem akan memverifikasi koneksi, membuat tabel yang dibutuhkan otomatis, dan menyinkronkan proyek Anda.',
-            ],
+            id: 'postgres-ubuntu',
+            heading: 'Cara Setup PostgreSQL Lokal di Ubuntu',
+            body: 'Jika Anda ingin menjalankan FlowBoard dengan database PostgreSQL sendiri di Ubuntu 22.04/24.04, jalankan perintah ini di terminal:',
             code: {
-              label: 'Contoh format Connection String',
-              snippet: 'postgresql://neondb_owner:PASSWORD@ep-nama-db.ap-southeast-1.aws.neon.tech/neondb?sslmode=require',
+              label: 'Terminal Ubuntu (PostgreSQL Lokal)',
+              snippet:
+                'sudo apt update && sudo apt install -y postgresql postgresql-contrib\nsudo -u postgres psql -c "CREATE USER flowboard WITH PASSWORD \'rahasia123\';"\nsudo -u postgres psql -c "CREATE DATABASE flowboard OWNER flowboard;"',
             },
+            steps: [
+              'Setelah database dibuat, buka Workspace -> Pengaturan Database di FlowBoard.',
+              'Tempel URL koneksi: postgresql://flowboard:rahasia123@localhost:5432/flowboard',
+              'Klik Tes & Simpan Koneksi. FlowBoard otomatis membuat tabel yang diperlukan dan menyinkronkan proyek Anda.',
+            ],
             tip: {
               tone: 'warn',
-              text: 'Password pada connection string disamarkan saat ditampilkan ulang dan disimpan terisolasi di konfigurasi lokal server.',
+              text: 'Password pada connection string disamarkan saat ditampilkan kembali di antarmuka dan disimpan terisolasi di konfigurasi server lokal.',
             },
+          },
+          {
+            id: 'ekspor-cadangan',
+            heading: 'Cadangkan & Pindahkan Data (.json)',
+            body: 'Anda selalu memiliki kendali penuh atas data proyek. Gunakan menu Ekspor Workspace (.json) di Pengaturan Lokal atau `flowboard pull` untuk menyimpan snapshot proyek sebagai arsip.',
           },
         ],
       },
       {
         id: 'lan-roles',
         group: 'getting-started',
-        title: 'Kolaborasi WiFi LAN & Hak Akses Peran',
+        title: 'Kolaborasi WiFi LAN, Hak Akses & Matriks Peran',
         modeScope: 'both',
         summary:
-          'Undang rekan kerja satu WiFi cukup dengan membagikan alamat IP lokal, atur PIN opsional, dan tentukan peran Admin, Developer, atau Viewer.',
+          'Undang tim satu WiFi lewat alamat IP lokal, atur PIN keamanan opsional, dan pahami batas akses setiap peran maupun tingkat visibilitas kartu.',
         tryHref: '/project-members',
-        tryLabel: 'Buka Pengaturan Tim WiFi',
+        tryLabel: 'Buka Pengaturan Tim',
         sections: [
           {
             id: 'cara-gabung-wifi',
-            heading: 'Cara Rekan Tim Gabung Lewat WiFi yang Sama',
-            body: 'Komputer utama bertindak sebagai host. Perangkat lain di WiFi yang sama (laptop maupun HP) cukup membuka browser tanpa perlu login akun cloud.',
+            heading: 'Cara Rekan Satu WiFi Gabung (Termasuk Host Ubuntu)',
+            body: 'Satu komputer bertindak sebagai Host. Perangkat lain di WiFi yang sama (laptop Ubuntu/Windows/Mac maupun HP) langsung membuka browser tanpa perlu login akun cloud.',
             steps: [
-              'Di komputer Host, buka menu Tim WiFi untuk melihat alamat jaringan WiFi (contoh: http://192.168.1.15:3000/board?local=1).',
-              'Salin alamat tersebut dan bagikan ke rekan kerja yang terhubung ke WiFi yang sama.',
-              'Saat rekan membuka alamat tersebut, perangkat mereka otomatis terdaftar di daftar Perangkat Terhubung.',
-              'Jika Host mengaktifkan PIN Jaringan, rekan cukup memasukkan PIN satu kali saat masuk.',
+              'Di komputer Host, jalankan server LAN (`npm run start:lan`) lalu buka menu Tim WiFi untuk melihat alamat IP lokal (contoh: http://192.168.1.15:3000/board?local=1).',
+              'Jika komputer Host memakai Ubuntu dengan firewall `ufw`, izinkan port 3000 terlebih dahulu agar perangkat lain bisa terhubung (lihat perintah di bawah).',
+              'Bagikan alamat IP lokal tersebut ke rekan tim. Perangkat yang bergabung akan muncul otomatis di daftar Perangkat Terhubung.',
+              'Host dapat mengaktifkan PIN Jaringan dan mengatur apakah tiap perangkat berperan sebagai Admin, Developer, atau Viewer.',
             ],
+            code: {
+              label: 'Izinkan port LAN di Ubuntu (jika ufw aktif)',
+              snippet: 'sudo ufw allow 3000/tcp\nsudo ufw status',
+            },
           },
           {
-            id: 'hak-akses-peran',
-            heading: 'Pembagian Peran: Admin, Developer & Viewer',
-            body: 'Host dapat mengubah peran setiap perangkat secara langsung dari halaman Tim WiFi.',
-            bullets: [
-              'Admin (Host): Kontrol penuh—bisa mengubah board, mengatur PIN jaringan, mengganti peran perangkat lain, dan menghapus perangkat.',
-              'Developer: Bisa membuat, mengedit, memindahkan kartu, menyusun dokumen, diagram, sprint, dan test case QA.',
-              'Viewer: Hanya bisa melihat seluruh modul (Board, Dokumen, Diagram, QA) tanpa izin mengubah atau menghapus data.',
-            ],
+            id: 'matriks-peran',
+            heading: 'Matriks Hak Akses Peran & Visibilitas Kartu',
+            body: 'FlowBoard memisahkan izin tindakan dan tiga tingkat visibilitas kartu (Internal, Shared, Confidential) langsung di server API maupun Mode Lokal:',
+            table: {
+              headers: ['Peran', 'Kartu Shared', 'Kartu Internal', 'Kartu Confidential', 'Hak Edit & CLI'],
+              rows: [
+                ['Owner / Admin', 'Lihat & Ubah', 'Lihat & Ubah', 'Lihat & Kelola', 'Penuh (Pull & Push)'],
+                ['Developer', 'Lihat & Ubah', 'Lihat & Ubah', 'Tersembunyi', 'Board & CLI Pull/Push'],
+                ['QA / Tester', 'Verifikasi & Komentar', 'Test Run & Eskalasi Bug', 'Tersembunyi', 'QA Run + Verifikasi'],
+                ['DevOps / SRE', 'Lihat & Ubah', 'Deploy, Env, Rilis & Insiden', 'Tersembunyi', 'CLI Ops & Audit Tail'],
+                ['Security', 'Lihat & Verifikasi', 'Kelola Temuan & Audit', 'Diizinkan', 'Audit + Scan Secret'],
+                ['Viewer / Stakeholder', 'Lihat & Komentar', 'Tersembunyi', 'Tersembunyi', 'Baca saja (tanpa edit)'],
+              ],
+            },
+            tip: {
+              tone: 'info',
+              text: 'Kartu bertanda Confidential otomatis disaring oleh API sehingga tidak pernah terkirim ke Stakeholder, Developer biasa, maupun context pack yang tidak berwenang.',
+            },
           },
         ],
       },
@@ -184,27 +232,35 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         title: 'Papan Kanban, List, Calendar & Timeline',
         modeScope: 'both',
         summary:
-          'Kelola alur pekerjaan harian dengan 4 mode tampilan yang membaca sumber data yang sama: Kanban drag-and-drop, List, Calendar, dan Timeline.',
+          'Kelola tugas harian lewat 4 sudut pandang berbeda dari satu sumber data yang sama: Kanban drag-and-drop, List cepat, Calendar deadline, dan Timeline proyek.',
         tryHref: '/board',
         tryLabel: 'Buka Papan Kanban',
         sections: [
           {
-            id: 'cara-pakai-board',
-            heading: 'Mengelola Kolom & Kartu Tugas',
-            body: 'Setiap kartu menyimpan deskripsi Markdown, checklist subtugas, prioritas, label, deadline, penanggung jawab, serta komentar.',
-            steps: [
-              'Klik + Tambah Kartu di bawah kolom mana saja untuk membuat tugas baru, atau tarik-lepas kartu ke kolom lain untuk memperbarui progres.',
-              'Klik sebuah kartu untuk membuka detail: tambahkan checklist, tautkan ke Sprint/Epic, atau tempel cuplikan kode Markdown.',
-              'Gunakan tab List, Calendar, atau Timeline di kiri atas papan untuk melihat jadwal deadline atau mengurutkan banyak kartu sekaligus.',
+            id: 'empat-tampilan',
+            heading: 'Empat Mode Tampilan Board',
+            body: 'Pilih tab tampilan di bagian atas papan sesuai pekerjaan yang sedang dilakukan:',
+            bullets: [
+              'Kanban Board: Tarik dan lepas kartu antar kolom status (Backlog -> To Do -> In Progress -> Review -> Done) lengkap dengan peringatan batas WIP.',
+              'List View: Tampilan tabel ringkas untuk memfilter prioritas, modul/epic, PIC, dan mengedit status puluhan kartu dengan cepat.',
+              'Calendar View: Memantau tenggat waktu (dueDate) tugas dalam kalender bulanan agar tidak ada deadline yang terlewat.',
+              'Timeline View: Memvisualisasikan rentang waktu pengerjaan (startDate -> dueDate) dan ketergantungan antar kartu (blockedBy).',
             ],
           },
           {
-            id: 'command-filter',
-            heading: 'Pencarian Cepat & Filter Board',
-            body: 'Tekan Ctrl+K (atau Cmd+K di Mac) kapan saja untuk melompat antar modul atau mencari kartu, dokumen, diagram, dan test case.',
+            id: 'isi-kartu',
+            heading: 'Anatomi Kartu Tugas & Pintasan Cepat',
+            body: 'Klik kartu mana saja untuk membuka panel detail lengkap:',
+            steps: [
+              'Isi Judul dan Deskripsi Markdown (mendukung daftar tugas, cuplikan kode, dan acceptance criteria).',
+              'Tambahkan Checklist subtugas agar progres kartu otomatis terhitung (mis. 3/5 selesai).',
+              'Tetapkan Prioritas (Urgent, High, Medium, Low, None), Tipe Pekerjaan (Feature, Bug, Task, Spike), Modul/Epic, dan Label.',
+              'Gunakan bagian Blocked By jika kartu ini harus menunggu kartu lain selesai terlebih dahulu.',
+              'Tekan Ctrl+K (atau Cmd+K di Mac) kapan saja untuk melompat cepat ke kartu, dokumen, atau halaman modul lain.',
+            ],
             tip: {
               tone: 'info',
-              text: 'Batas WIP (Work In Progress) pada setiap kolom membantu mencegah terlalu banyak tugas menumpuk di status In Progress.',
+              text: 'Gunakan WIP Limit (Work In Progress) di kolom "In Progress" misalnya maksimal 5 kartu agar tim fokus menyelesaikan tugas yang berjalan sebelum menarik tugas baru.',
             },
           },
         ],
@@ -212,41 +268,48 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'ops-qa',
         group: 'modules',
-        title: 'Ops & QA (Sprint, Test Case, Rilis & Security)',
+        title: 'Ops & QA (Sprint, Test Case, Rilis & Insiden)',
         modeScope: 'both',
         summary:
-          'Pusat kendali delivery: rencanakan Sprint, jalankan Test Case & bug escalation, pantau rilis versi, dan catat temuan keamanan maupun insiden.',
+          'Hubungkan eksekusi pengembangan dengan kualitas rilis: rencanakan Sprint, jalankan Test Run, eskalasi bug otomatis, catat deploy environment, dan tangani insiden.',
         tryHref: '/operations',
         tryLabel: 'Buka Ops & QA',
         sections: [
           {
             id: 'tab-perencanaan',
-            heading: '1. Sprint & Backlog',
-            body: 'Kelompokkan kartu board ke dalam Sprint aktif lengkap dengan tanggal mulai/selesai dan target poin, lalu pantau matriks keterlacakan (Requirement -> Card -> QA).',
+            heading: '1. Sprint & Keterlacakan (Traceability)',
+            body: 'Kelompokkan kartu board ke dalam Sprint aktif dan pantau progres penyelesaian poin secara otomatis.',
             steps: [
-              'Buka Ops & QA lalu pilih tab Sprints & Backlog.',
-              'Buat Sprint baru dan atur statusnya menjadi Active.',
-              'Klik Tambah Kartu ke Sprint untuk mengaitkan tugas Kanban agar progres Sprint terhitung otomatis.',
+              'Buka Ops & QA -> tab Sprints & Backlog, lalu buat Sprint baru dengan tanggal mulai dan selesai.',
+              'Klik Tambah Kartu ke Sprint untuk menautkan kartu Kanban yang ditargetkan.',
+              'Ubah status Sprint menjadi Active saat mulai dikerjakan dan Completed saat retro selesai.',
+              'Lihat Matriks Keterlacakan untuk memeriksa hubungan Dokumen Spesifikasi -> Kartu Kanban -> Test Case QA.',
             ],
           },
           {
             id: 'tab-qa',
-            heading: '2. Manajemen Test Case & Test Run',
-            body: 'Susun skenario uji secara terstruktur, impor massal dari spreadsheet, eksekusi Pass/Fail per item, dan eskalasi kegagalan menjadi kartu Bug di board.',
+            heading: '2. Test Case, Eksekusi Run & Eskalasi Bug',
+            body: 'Tim QA dapat menyusun skenario uji terstruktur, melakukan eksekusi per build, dan membuat kartu bug dalam satu klik jika ditemukan kegagalan.',
             steps: [
-              'Pilih tab QA & Kualitas -> sub-tab Test Case atau Eksekusi Run.',
-              'Tambahkan kasus uji satu per satu atau tempel baris langsung dari Excel lewat Impor Massal.',
-              'Saat Test Run menemukan hasil Fail, klik Eskalasi Bug agar kartu perbaikan langsung muncul di papan Kanban.',
+              'Buka tab QA & Kualitas -> sub-tab Test Case untuk menulis langkah uji, data input, dan hasil yang diharapkan (atau tempel massal dari Excel).',
+              'Masuk ke Eksekusi Run, pilih versi build, lalu tandai tiap kasus uji sebagai Pass atau Fail.',
+              'Untuk hasil Fail, klik Eskalasi Bug agar kartu Bug otomatis terbuat di papan Kanban lengkap dengan referensi skenario gagalnya.',
             ],
             tip: {
               tone: 'info',
-              text: 'Di Mode Online tersedia sub-tab API Tester untuk mengirim request HTTP dan Webhook CI/CD eksternal. Di Mode Lokal, fitur khusus cloud tersebut otomatis disembunyikan.',
+              text: 'FlowBoard mendukung aturan Separation of Duties: bug yang diperbaiki Developer dapat diverifikasi ulang oleh QA sebelum ditutup ke Done.',
             },
           },
           {
             id: 'tab-rilis-security',
-            heading: '3. Rilis, Environment & Security',
-            body: 'Catat versi rilis aplikasi (Major.Minor.Patch), status environment (Staging / Production), sign-off UAT, serta log temuan keamanan & insiden.',
+            heading: '3. Rilis Versi, Environment Deploy, Security & Insiden',
+            body: 'DevOps dan Security memantau kesiapan rilis produksi dari satu tab terpadu:',
+            bullets: [
+              'Rilis Semantik: Catat versi rilis (vMajor.Minor.Patch), changelog, dan status persetujuan UAT.',
+              'Environment: Pantau versi yang sedang berjalan di Staging maupun Production beserta commit SHA dan URL.',
+              'Insiden Produksi: Buka laporan insiden berprioritas High/Critical, catat timeline mitigasi, dan tutup setelah pulih (bisa juga lewat `flowboard incident` di Ubuntu CLI).',
+              'Temuan Security: Catat kerentanan (CVSS, OWASP/CWE) sebagai item Confidential yang terisolasi.',
+            ],
           },
         ],
       },
@@ -256,27 +319,27 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         title: 'Dokumen Specs, Diagram Alur & Skema ERD',
         modeScope: 'both',
         summary:
-          'Tulis dokumen spesifikasi (BRD/SRS/ADR/Runbook), buat flowchart & diagram Mermaid/RAPTOR, serta rancang skema tabel database dengan ekspor SQL.',
+          'Tulis dokumen spesifikasi (BRD/SRS/ADR/Runbook) dengan riwayat versi, gambar diagram alur Mermaid/RAPTOR, dan rancang skema database lengkap dengan ekspor SQL.',
         tryHref: '/project-content',
         tryLabel: 'Buka Dokumen & Diagram',
         sections: [
           {
             id: 'dokumen-specs',
-            heading: 'Dokumen Spesifikasi, Riwayat Versi & Komentar',
-            body: 'Semua anggota bisa menulis dokumen teknis maupun non-teknis dengan riwayat revisi, pembanding perubahan baris (Diff), dan komentar review.',
+            heading: 'Dokumen Spesifikasi, Diff Versi & Konversi ke Kartu',
+            body: 'Simpan seluruh catatan teknis dan kebutuhan produk di satu tempat dengan riwayat perubahan yang rapi.',
             steps: [
-              'Buka menu Dokumen lalu klik + Dokumen Baru dan pilih jenisnya (BRD, SRS, ADR, atau Runbook).',
-              'Setelah menyimpan editan, klik Riwayat Versi untuk melihat perubahan baris per baris (Line Diff).',
-              'Pilih teks atau bagian tertentu untuk menambahkan Komentar Review, atau klik Jadikan Kartu Board untuk mengubah poin spesifikasi langsung menjadi tugas.',
+              'Buka menu Dokumen lalu klik + Dokumen Baru dan pilih kategori (BRD, SRS, ADR, atau Runbook).',
+              'Setiap kali Anda menyimpan revisi baru, gunakan Riwayat Versi untuk membandingkan perubahan baris demi baris (Line Diff).',
+              'Tambahkan Komentar Review pada bagian tertentu, atau klik Jadikan Kartu Board untuk mengubah poin spesifikasi langsung menjadi task Kanban.',
             ],
           },
           {
             id: 'diagram-dan-erd',
-            heading: 'Diagram Alur & Skema Database (ERD)',
-            body: 'Pindah ke menu Diagram & Skema pada navigasi atas untuk membuat diagram visual dan tabel database.',
+            heading: 'Diagram Alur & Skema Database (ERD -> SQL)',
+            body: 'Pindah ke tab Diagram & Skema pada menu navigasi atas untuk membuat visualisasi sistem:',
             bullets: [
-              'Diagram Visual / Mermaid / PlantUML: Susun flowchart proses bisnis atau arsitektur sistem dengan pratinjau langsung.',
-              'Skema Database (ERD): Tambahkan tabel, kolom, tipe data, primary key, dan relasi antar tabel, lalu salin skrip SQL DDL-nya secara instan.',
+              'Diagram Mermaid / PlantUML / RAPTOR: Tulis kode diagram atau susun alur proses bisnis dengan pratinjau visual instan (juga bisa di-push via stdin di Ubuntu CLI).',
+              'Skema Database (ERD): Rancang tabel, kolom, tipe data, primary key, dan relasi foreign key, lalu salin skrip SQL DDL (PostgreSQL) siap pakai.',
             ],
           },
         ],
@@ -287,45 +350,64 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         title: 'Alur Kerja, Otomasi, Filter & Design Tokens',
         modeScope: 'both',
         summary:
-          'Sesuaikan tahapan alur kerja, buat aturan otomasi Trigger -> Action, simpan filter board favorit, dan kelola token warna/spasi Design System.',
+          'Kustomisasi tahapan kolom workflow, buat aturan otomasi Trigger -> Action tanpa coding, simpan filter favorit, dan kelola token warna/spasi Design System.',
         tryHref: '/project-tools',
         tryLabel: 'Buka Alur & Aturan',
         sections: [
           {
             id: 'workflows-automations',
-            heading: 'Visual Workflow, Feature Tree & Aturan Otomasi',
-            body: 'Atur aturan kerja tanpa menulis kode agar seluruh tim konsisten saat memindahkan tugas.',
+            heading: 'Workflow Kustom, Pohon Fitur & Otomasi',
+            body: 'Jaga konsistensi tim dengan aturan otomatis dan struktur hierarki fitur:',
             steps: [
-              'Di tab Workflow & Pohon Fitur, lihat struktur Epic -> Tugas -> Subtugas dan definisikan Definition of Done (DoD) per tahap.',
-              'Di tab Aturan Otomasi, buat rule misalnya: Saat kartu pindah ke kolom Done -> beri label Selesai atau catat aktivitas.',
-              'Di tab Filter Board Tersimpan, simpan kombinasi filter prioritas/label yang sering Anda pakai agar bisa diaktifkan satu klik di papan.',
+              'Di tab Workflow & Pohon Fitur, atur daftar tahapan kerja serta Definition of Done (DoD) yang harus dipenuhi sebelum kartu pindah kolom.',
+              'Di tab Aturan Otomasi, buat aturan Trigger -> Action, misalnya: "Saat kartu pindah ke Review -> tambah label Perlu QA".',
+              'Di tab Filter Tersimpan, simpan kombinasi filter prioritas/modul/PIC agar dapat dipanggil 1 klik di papan Kanban.',
             ],
           },
           {
             id: 'design-system',
             heading: 'Design Tokens & Anotasi Mockup Frame',
-            body: 'Di bagian Design System, tim UI/UX dan Frontend dapat menyimpan daftar token warna, ukuran spasi, mengekspor variabel CSS, dan menempel pin komentar review langsung pada frame gambar desain.',
+            body: 'Tim UI/UX dan Frontend dapat menyimpan token warna, tipografi, dan spasi di satu tempat, memeriksa rasio kontras WCAG AA, mengekspor variabel CSS/Tailwind, serta menempel pin komentar review langsung di atas gambar mockup desain.',
           },
         ],
       },
       {
         id: 'import-csv',
         group: 'modules',
-        title: 'Impor Tugas dari CSV / Excel',
+        title: 'Impor & Ekspor Tugas (CSV / Excel)',
         modeScope: 'both',
         summary:
-          'Pindahkan daftar tugas yang sudah ada di spreadsheet CSV/Excel langsung menjadi kartu di papan Kanban dalam hitungan detik.',
+          'Pindahkan ratusan daftar tugas yang sudah ada di Excel atau Google Sheets ke papan FlowBoard dalam hitungan detik.',
         tryHref: '/import',
         tryLabel: 'Buka Impor CSV',
         sections: [
           {
+            id: 'format-kolom-csv',
+            heading: 'Kolom CSV yang Didukung',
+            body: 'Pastikan baris pertama file `.csv` atau teks tabel Anda menggunakan nama header yang jelas agar pemetaan otomatis berjalan mulus:',
+            table: {
+              headers: ['Header CSV', 'Wajib?', 'Contoh Isi'],
+              rows: [
+                ['title', 'Ya', 'Integrasi webhook pembayaran QRIS'],
+                ['description', 'Tidak', 'Validasi signature SHA-512 & simpan log'],
+                ['columnId / status', 'Tidak (default backlog)', 'todo, in_progress, review, done'],
+                ['priority', 'Tidak', 'urgent, high, medium, low, none'],
+                ['epic / module', 'Tidak', 'Payment Gateway'],
+                ['assignee', 'Tidak', 'Putu'],
+                ['labels', 'Tidak', 'API, backend (pisahkan koma)'],
+                ['dueDate', 'Tidak', '2026-12-20 (format YYYY-MM-DD)'],
+              ],
+            },
+          },
+          {
             id: 'cara-impor',
             heading: 'Langkah Impor Data CSV',
-            body: 'Anda bisa mengunggah file .csv atau menempel teks CSV langsung dari Excel / Google Sheets.',
+            body: 'Proses impor tersedia penuh baik di Mode Lokal maupun Mode Online:',
             steps: [
-              'Buka menu Impor CSV dari dropdown proyek atau sidebar Workspace.',
-              'Unggah file .csv Anda (baris pertama berisi header seperti title, description, priority, epic).',
-              'Petakan kolom CSV ke kolom papan FlowBoard, lalu klik Mulai Impor. Seluruh kartu langsung muncul di Board (baik di Mode Lokal maupun Online).',
+              'Buka menu Impor CSV dari menu Workspace atau bilah navigasi.',
+              'Unggah file `.csv` atau tempel langsung data baris dari Excel/Google Sheets.',
+              'Periksa pratinjau pemetaan kolom ke field kartu FlowBoard, lalu klik Mulai Impor.',
+              'Semua kartu langsung masuk ke papan Kanban sesuai kolom statusnya masing-masing.',
             ],
           },
         ],
@@ -333,26 +415,26 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'online-integrations',
         group: 'integrations',
-        title: 'Fitur Khusus Mode Online',
+        title: 'Fitur Khusus Mode Online (Git, ChatOps & API)',
         modeScope: 'online',
         summary:
-          'Fitur yang terhubung ke layanan eksternal internet—otomatis hanya tampil saat Anda berada di Mode Online.',
+          'Integrasi cloud eksternal yang aktif saat Mode Online digunakan: Webhook GitHub/GitLab, notifikasi Telegram/Discord/Slack, serta API Testing Studio.',
         tryHref: '/dashboard',
         tryLabel: 'Kelola Workspace Online',
         sections: [
           {
             id: 'daftar-fitur-online',
-            heading: 'Apa Saja yang Khusus di Mode Online?',
-            body: 'Agar pengguna Mode Lokal tidak menemui error jaringan eksternal, empat integrasi cloud berikut hanya muncul di Mode Online:',
+            heading: 'Empat Integrasi Khusus Mode Online',
+            body: 'Agar pengguna Mode Lokal tidak menemui error jaringan, fitur yang memerlukan koneksi internet server hanya ditampilkan ketika Mode Online aktif:',
             bullets: [
-              'Undangan Email & Transfer Kepemilikan (di menu Anggota): Kirim undangan akun, resend/cabut undangan, atau serahkan hak pemilik proyek ke anggota lain.',
-              'Git & Webhooks (di menu Dokumen & Git): Hubungkan webhook GitHub/GitLab agar commit dan Pull Request muncul otomatis pada kartu.',
-              'Notifikasi & ChatOps (di menu Alur & Aturan): Kirim pemberitahuan otomatis ke Telegram, Discord, atau Slack saat kartu berubah atau rilis dilakukan.',
-              'API Testing Studio & CI/CD Webhook (di menu Ops & QA): Kirim permintaan uji endpoint REST dan pemicu runner QA via Personal Access Token (PAT).',
+              'Anggota & Kepemilikan Cloud (menu Anggota): Undang anggota proyek lewat akun cloud, atur peran, atau transfer kepemilikan proyek.',
+              'Git & Webhooks (menu Dokumen & Git): Hubungkan webhook GitHub, GitLab, atau Bitbucket. Cukup tulis kode kartu seperti FB-123 di nama branch atau pesan commit agar PR/commit tertaut otomatis.',
+              'Notifikasi & ChatOps (menu Alur & Aturan): Kirim pemberitahuan otomatis ke channel Telegram, Discord, atau Slack ketika kartu berpindah kolom atau rilis baru dicatat.',
+              'API Testing Studio & CI/CD Webhook (menu Ops & QA): Simpan koleksi request HTTP, ekstrak token respons, jalankan assertion otomatis, dan panggil dari pipeline Ubuntu CI/CD memakai Personal Access Token (PAT).',
             ],
             tip: {
               tone: 'warn',
-              text: 'Jika salah satu fitur ini tidak muncul di menu atas, periksa saklar mode di pojok kanan atas—kemungkinan Anda sedang berada di Mode Lokal.',
+              text: 'Jika menu integrasi cloud tidak terlihat di bilah atas, cek saklar mode di pojok kanan atas—kemungkinan browser Anda sedang menggunakan Mode Lokal.',
             },
           },
         ],
@@ -360,41 +442,177 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'cli-vscode',
         group: 'integrations',
-        title: 'CLI Headless, Ekstensi VS Code & Resolusi Konflik',
+        title: 'CLI Ubuntu Linux, Mode Peran (man) & VS Code',
         modeScope: 'both',
         summary:
-          'Kelola papan dan status kartu lewat terminal CLI atau editor VS Code, serta pahami cara sistem menangani konflik edit bersamaan.',
+          'Pasang FlowBoard CLI di Ubuntu Linux, pakai perintah bergaya Linux (`ls`, `cat`, `grep`, `mv`, `ps`, `stat`, `tail -f`, `deploy`, `validate`), dan buka panduan khusus peran dengan `flowboard man`.',
         tryHref: '/dashboard',
-        tryLabel: 'Lihat Token & Info CLI',
+        tryLabel: 'Buat Token PAT & Info CLI',
         sections: [
           {
-            id: 'perintah-cli',
-            heading: 'Perintah Utama FlowBoard CLI',
-            body: 'Developer dapat melakukan pull, push, mengubah kolom kartu, atau membaca ringkasan backlog langsung dari terminal atau AI coding agent.',
+            id: 'install-ubuntu',
+            heading: '1. Instalasi & Autocomplete di Ubuntu Linux',
+            body: 'FlowBoard CLI dirancang nyaman untuk terminal Bash/Zsh di Ubuntu (22.04 / 24.04+) serta VS Code Integrated Terminal tanpa pernah mengunggah source code Anda.',
             code: {
-              label: 'Contoh penggunaan CLI (Mode Lokal maupun Online)',
+              label: 'Terminal Ubuntu (Instalasi & Autocomplete Bash)',
               snippet:
-                'flowboard status --project PRJ-01\nflowboard card create --title "Perbaiki validasi login" --priority high\nflowboard sync pull --out .flowboard-snapshot.json',
+                'sudo apt update && sudo apt install -y nodejs npm jq\nsudo npm install --global ./cli\nflowboard completion bash >> ~/.bashrc && source ~/.bashrc\nflowboard --version',
             },
-            bullets: [
-              'Board & Card CRUD: Tambah, ubah status kolom, filter prioritas, dan kelola checklist langsung lewat perintah JSON/tabel.',
-              'Sync Pull & Push: Tarik snapshot proyek untuk dibaca lokal atau dorong pembaruan status dari VS Code.',
-              'Akses Token PAT (Mode Online): Gunakan scoped Personal Access Token dari menu Workspace -> Keamanan & API untuk autentikasi aman di CI/CD.',
+            steps: [
+              'Jika memakai binary siap pakai tanpa Node.js, unduh `flowboard-ubuntu-x64` dari GitHub Releases, beri izin eksekusi (`chmod +x`), lalu pindahkan ke `/usr/local/bin/flowboard`.',
+              'Masuk ke folder proyek Anda, lalu jalankan `flowboard login` (atau set `export FLOWBOARD_TOKEN=fb_pat_...` di CI/CD).',
+              'Tautkan folder proyek dengan `flowboard link <project-key>`, pilih peran Anda (`flowboard role devops`), lalu jalankan `flowboard pull`.',
             ],
           },
           {
-            id: 'penyelesaian-konflik',
-            heading: 'Alur Jika Terjadi Konflik Edit Bersamaan',
-            body: 'FlowBoard melindungi data Anda dengan nomor revisi (Optimistic Locking) saat dua anggota mengedit proyek yang sama pada waktu bersamaan—baik lewat WiFi LAN maupun Mode Online.',
+            id: 'perintah-linux',
+            heading: '2. Daftar Perintah Bergaya Linux yang Paling Sering Dipakai',
+            body: 'Setiap perintah mendukung flag singkat (`-s`, `-p`, `-m`, `-a`, `-l`, `-q`, `-f`, `-n`) serta output `--json` / `-o json` untuk diproses dengan `jq` atau skrip Bash:',
+            table: {
+              headers: ['Perintah', 'Fungsi & Contoh Ubuntu'],
+              rows: [
+                ['ls [target]', 'Daftar kartu (`flowboard ls -s todo -l`), `ls cols`, `ls modules`, `ls envs`, `ls projects`. Tambah `-q` untuk output ID saja.'],
+                ['cat <ID>', 'Tampilkan detail kartu lengkap (`flowboard cat PP-001` atau `flowboard cat PP-001 --json | jq .card.checklist`).'],
+                ['grep "<kata>"', 'Cari kartu pada backlog lokal (`flowboard grep "Midtrans" -s todo`, `-c` untuk hitung jumlah).'],
+                ['mv <ID> <kolom>', 'Pindah kolom di `.kanban/backlog.json` (`flowboard mv PP-001 review --local`) atau langsung ke server (`flowboard mv PP-001 review`).'],
+                ['stat', 'Cek status ringkas: project, peran aktif, revision lokal vs server, jumlah perubahan diff, & kesiapan `.kanban/*.md`.'],
+                ['ps', 'Lihat task yang sedang aktif (`in_progress` / `review`), status environment deploy, dan insiden terbaru.'],
+                ['tail -n 20 [-f]', 'Pantau audit log proyek; gunakan `-f` untuk live streaming setiap 3 detik seperti `tail -f /var/log/...`.'],
+                ['deploy <env> <ver>', 'Catat deploy dari skrip CI/CD Ubuntu: `flowboard deploy production 1.4.2 -s succeeded -c $(git rev-parse --short HEAD)`.'],
+                ['validate | check', 'Validasi struktur `backlog.json`, `columnId` valid, ID unik, dan scan anti-secret sebelum push (exit code 1 jika ada error).'],
+                ['guide', 'Buat atau segarkan `.kanban/README.md` dan `.kanban/AI_CONTEXT.md` secara offline.'],
+              ],
+            },
+          },
+          {
+            id: 'mode-peran-man',
+            heading: '3. CLI Nyaman Per Peran (`role` & `man`)',
+            body: 'Setiap peran memiliki alur kerja harian berbeda. Atur peran sekali dengan `flowboard role <peran>`, lalu jalankan `flowboard man` kapan saja untuk melihat cheat-sheet sesuai peran:',
+            table: {
+              headers: ['Peran (Alias)', 'Fokus Perintah Harian'],
+              rows: [
+                ['devops (ops, sre)', 'stat, ps, env ls, deploy, tail -f, incident open/close'],
+                ['developer (dev)', 'pull, ls -s todo -l, cat, grep, context --budget, mv, validate, push'],
+                ['qa (tester)', 'ls -s review -l, cat, qa ls, qa run, task comment, mv done'],
+                ['security (sec)', 'validate, tail -n 50, grep "security", audit --json'],
+                ['pm_po (pm, po)', 'stat, ls modules, ls cols, task new, doc search, release ls'],
+                ['designer (ui, ux)', 'ls -m "UI", cat, cat flow.mmd | diagram push <ID> -'],
+                ['analyst (ba)', 'pull, cat spec.md | doc push <ID> -, doc search, grep'],
+              ],
+            },
+            code: {
+              label: 'Contoh Alur DevOps & Pipe Stdin di Ubuntu',
+              snippet:
+                'flowboard role devops && flowboard man devops\nflowboard ls -s in_progress -q | xargs -I{} flowboard cat {}\ncat docs/deploy-notes.md | flowboard doc push DOC-1 -',
+            },
+          },
+        ],
+      },
+      {
+        id: 'kanban-folder-ai',
+        group: 'integrations',
+        title: 'Panduan Folder .kanban/, backlog.json & Konteks AI',
+        modeScope: 'both',
+        summary:
+          'Kenali fungsi tiap file di folder `.kanban/` (`project.json`, `backlog.json`, `README.md`, `AI_CONTEXT.md`), cara membaca JSON dengan benar, serta batas aman saat mengubahnya manual atau lewat AI.',
+        tryHref: '/dashboard',
+        tryLabel: 'Buka Pengaturan Proyek',
+        sections: [
+          {
+            id: 'isi-folder-kanban',
+            heading: '1. Isi Folder `.kanban/` yang Dibuat Otomatis',
+            body: 'Setiap kali Anda menjalankan `flowboard link`, `pull`, `push`, `mv --local`, `role`, `init`, atau `guide`, CLI membuat dan memperbarui 4 file di dalam folder `.kanban/`:',
+            table: {
+              headers: ['File di .kanban/', 'Kegunaan', 'Boleh Diedit Manual / AI?'],
+              rows: [
+                ['project.json', 'Menyimpan key dan nama proyek yang tertaut dengan folder kode ini.', 'JANGAN — ubah hanya lewat `flowboard link <key>`.'],
+                ['backlog.json', 'Menyimpan snapshot `baseBoard` (arsip pembanding) dan `board` (data kerja).', 'TERBATAS — hanya isi di dalam object `board`.'],
+                ['README.md', 'Konteks proyek aktif: daftar kolom/WIP, modul, PIC, cara baca JSON, & aturan edit.', 'Otomatis diperbarui oleh CLI (jangan perlu edit manual).'],
+                ['AI_CONTEXT.md', 'Instruksi padat & guardrail hak edit khusus untuk AI coding assistant (VS Code, Cursor, Claude, Copilot).', 'Otomatis diperbarui oleh CLI.'],
+              ],
+            },
+          },
+          {
+            id: 'cara-baca-backlog-json',
+            heading: '2. Cara Membaca `backlog.json` (untuk Manusia & AI)',
+            body: 'File `.kanban/backlog.json` berisi dua salinan board agar CLI bisa menghitung diff sebelum push. Jangan tertukar saat membacanya:',
             steps: [
-              'Setiap snapshot proyek menyimpan nomor revisi berurutan (revision).',
-              'Jika Perangkat A dan Perangkat B mengedit versi yang sama lalu Perangkat A menyimpan duluan, nomor revisi di server bertambah.',
-              'Saat Perangkat B menekan Simpan, server mendeteksi revisi lama (HTTP 409 Conflict) dan menolak penimpaan buta agar pekerjaan Perangkat A tidak hilang.',
-              'Perangkat B cukup menekan Muat Ulang / Tarik Data Terbaru untuk melihat perubahan Perangkat A, lalu menyimpan editannya kembali di atas revisi terbaru.',
+              'Untuk melihat daftar tugas terkini, SELALU baca `board.columns` dan `board.cards`.',
+              'JANGAN membaca `baseBoard` — field tersebut adalah arsip snapshot terakhir dari server yang dipakai `flowboard diff` sebagai pembanding.',
+              'Cocokkan `card.columnId` dengan `board.columns[*].id` untuk mengetahui posisi kolom kartu (misal `todo`, `in_progress`, `review`, `done`).',
+              'Tips hemat token untuk AI: jalankan `flowboard ls -l` atau `flowboard cat <CARD-ID>` daripada membaca seluruh file JSON berukuran besar sekaligus.',
             ],
+          },
+          {
+            id: 'aturan-ubah-backlog',
+            heading: '3. Apa yang BOLEH & DILARANG Diubah di `backlog.json`',
+            body: 'Menjaga batas ini mencegah error saat pertama kali push maupun konflik revisi di server:',
+            bullets: [
+              'BOLEH diubah: `board.cards[*].columnId` (harus memakai ID kolom valid di `board.columns`), `title`, `description`, `priority`, `workType`, `epic`/`module`, `assignee`, `labels`, `checklist`, `startDate`, `dueDate`, `blockedBy`.',
+              'BOLEH ditambah: Kartu baru di `board.cards[]` (wajib memiliki `id` unik baru dan `columnId` yang valid), atau modul/label baru di `board.modules` & `board.labels`.',
+              'DILARANG diubah: `format`, `project`, `revision`, `pulledAt`, `pushedAt`, dan `baseBoard` di level root.',
+              'DILARANG diubah: `id` kartu yang sudah ada (mengubah ID akan dianggap menghapus kartu lama dan memutus komentar/histori).',
+              'DILARANG disimpan: Jangan menaruh password, API key, token, `.env`, atau source code sensitif ke dalam `backlog.json`.',
+            ],
+            code: {
+              label: 'Urutan Wajib Setelah Mengubah .kanban/backlog.json',
+              snippet:
+                '# Cara paling aman tanpa sentuh JSON mentah:\nflowboard mv PP-001 review --local\n\n# Setelah edit manual atau oleh AI, wajib validasi dulu:\nflowboard validate\nflowboard diff\nflowboard push',
+            },
             tip: {
-              tone: 'info',
-              text: 'Untuk skenario coding yang butuh branch, Pull Request, dan merge terpisah, gunakan webhook GitHub/GitLab (Mode Online) agar status PR terhubung langsung ke kartu Kanban.',
+              tone: 'warn',
+              text: 'Format ringkas (misalnya `assignee: "Putu"`, `labels: ["API"]`, `module: "Payment"`) tetap didukung dan otomatis dinormalisasi saat push, namun `flowboard validate` akan memberi peringatan ramah bila ditemukan.',
+            },
+          },
+        ],
+      },
+      {
+        id: 'troubleshooting',
+        group: 'integrations',
+        title: 'Mengatasi Masalah (Troubleshooting & FAQ)',
+        modeScope: 'both',
+        summary:
+          'Solusi cepat untuk kendala yang paling sering ditemui: konflik revisi saat push, error saat membuka board hasil push CLI, mode lokal/online tertukar, hingga akses WiFi LAN di Ubuntu.',
+        tryHref: '/docs?topic=cli-vscode',
+        tryLabel: 'Lihat Panduan CLI',
+        sections: [
+          {
+            id: 'konflik-revisi',
+            heading: '1. Push Ditolak dengan Error "Konflik revision (HTTP 409)"',
+            body: 'Artinya rekan tim lain sudah lebih dulu menyimpan perubahan baru di website/CLI sementara `.kanban/backlog.json` Anda masih memakai nomor revisi lama.',
+            steps: [
+              'Tenang — file lokal Anda tetap aman dan tidak ditimpa.',
+              'Jalankan `flowboard stat` dan `flowboard diff` untuk melihat daftar kartu yang baru Anda ubah secara lokal.',
+              'Salin/cadangkan `.kanban/backlog.json` ke file sementara (`cp .kanban/backlog.json /tmp/backlog-cadangan.json`).',
+              'Tarik versi server terbaru dengan `flowboard pull --force`, terapkan ulang perubahan Anda di atasnya (atau pakai `flowboard mv ... --local`), lalu jalankan `flowboard validate && flowboard push`.',
+            ],
+          },
+          {
+            id: 'error-backlog-push',
+            heading: '2. Muncul Error di Board Website Setelah Push Pertama `backlog.json`',
+            body: 'Jika Anda atau AI membuat `backlog.json` secara manual, sering kali ada field opsional seperti `labels`, `checklist`, `assignee`, atau `columnId` yang hilang atau formatnya ringkas.',
+            bullets: [
+              'Selalu jalankan `flowboard validate` sebelum `flowboard push` untuk memastikan semua `columnId` terdaftar di `board.columns` dan tidak ada duplikat `id` kartu.',
+              'FlowBoard web & API kini otomatis menormalisasi format ringkas (`assignee` teks, `labels` string array, `module`, dan `checklist` kosong) saat dibaca maupun disimpan.',
+            ],
+          },
+          {
+            id: 'mode-online-lokal-tertukar',
+            heading: '3. Mode Online/Lokal Terasa Berpindah Sendiri atau Fitur Tidak Muncul',
+            body: 'FlowBoard menyimpan mode pilihan Anda (Online atau Lokal) secara persisten di browser sehingga tidak akan berubah sendiri selama Anda tidak menekan tombol saklarnya.',
+            bullets: [
+              'Jika tautan dibuka dengan parameter `?local=1` (misal dari bookmark LAN lama), halaman masuk ke Mode Lokal; hapus `?local=1` atau klik saklar Mode Online di pojok kanan atas untuk kembali ke Cloud.',
+              'Fitur seperti Git Webhook, ChatOps, dan API Tester sengaja disembunyikan pada Mode Lokal agar tidak terjadi error jaringan.',
+            ],
+          },
+          {
+            id: 'lan-ubuntu-terblokir',
+            heading: '4. Rekan Satu WiFi Tidak Bisa Membuka Alamat IP LAN Host Ubuntu',
+            body: 'Biasanya firewall `ufw` di Ubuntu memblokir koneksi masuk pada port 3000 atau perangkat tidak berada pada subnet WiFi yang sama.',
+            code: {
+              label: 'Cek port & firewall di Host Ubuntu',
+              snippet:
+                'sudo ufw allow 3000/tcp\nss -tulpn | grep 3000\nhostname -I',
             },
           },
         ],
@@ -403,7 +621,7 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
   },
   en: {
     brandTag: 'Documentation',
-    searchPlaceholder: 'Search modules, guides, or topics…',
+    searchPlaceholder: 'Search modules, Ubuntu CLI, .kanban, or fixes…',
     noSearchResults: 'No documentation topics match your search.',
     workspaceLink: 'Workspace',
     boardLink: 'Open Board',
@@ -412,87 +630,110 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
     nextLabel: 'Next',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
-    scopeBoth: 'Available in Local & Online Mode',
+    scopeBoth: 'Available in both Local & Online Mode',
     scopeOnline: 'Online Mode Only (Automatically hidden in Local Mode)',
     howToTitle: 'How to Use',
-    menuTitle: 'Modules',
+    menuTitle: 'Topics',
     groups: {
-      'getting-started': 'Getting Started',
-      modules: 'Core Modules',
-      integrations: 'Collaboration & CLI',
+      'getting-started': 'Getting Started & Setup',
+      modules: 'Workspace Modules',
+      integrations: 'Ubuntu CLI, .kanban/ & Help',
     },
     articles: [
       {
         id: 'getting-started',
         group: 'getting-started',
-        title: 'Quick Start & Mode Selection',
+        title: 'Quick Start & Connection Modes',
         modeScope: 'both',
         summary:
-          'Use FlowBoard right away on your device with zero login (Local & WiFi LAN Mode), or connect cloud accounts and PostgreSQL (Online Mode).',
+          'Understand Local Mode (Offline / WiFi LAN) vs Online Mode (Cloud & Team), and start your first project cleanly in 2 minutes.',
         tryHref: '/board',
-        tryLabel: 'Open Board',
+        tryLabel: 'Open Board Now',
         sections: [
           {
             id: 'perbedaan-mode',
-            heading: 'Pick the Right Mode',
-            body: 'The Local / Online switcher sits in the top-right bar. Cloud-only features (Git Webhooks, ChatOps, Email Invites, API Tester) stay hidden while in Local Mode so every visible button works reliably.',
-            bullets: [
-              'Local Mode: Stores data directly in your browser/desktop app and syncs with devices on the same WiFi network.',
-              'Online Mode: Sign in with your account, invite teammates by email, wire GitHub/GitLab webhooks, send ChatOps alerts, and persist to Neon/PostgreSQL.',
-            ],
+            heading: 'Local Mode vs Online Mode Comparison',
+            body: 'FlowBoard persists your chosen mode in the browser so it stays sticky across navigation until you explicitly switch it from the top-right toggle.',
+            table: {
+              headers: ['Dimension', 'Local Mode (Offline / WiFi LAN)', 'Online Mode (Cloud)'],
+              rows: [
+                ['Account Sign-In', 'Not required (start immediately)', 'Sign in with account credentials'],
+                ['Storage Backend', 'Browser, Rust Desktop SSD, or LAN host', 'PostgreSQL / Neon Cloud & multi-device sync'],
+                ['Collaboration', 'Same WiFi network via Host LAN IP', 'Across the internet with cloud accounts & PATs'],
+                ['Cloud Integrations', 'Automatically hidden to stay error-free', 'Active (Git Webhooks, ChatOps, API Studio)'],
+              ],
+            },
           },
           {
             id: 'langkah-pertama',
-            heading: 'Start in 1 Minute',
-            body: 'You can test every core module locally without registering an account.',
+            heading: 'First Project in 2 Minutes',
+            body: 'Follow these four quick steps to set up your board without configuration friction:',
             steps: [
-              'Open Workspace or click Start in Local Mode from the login screen.',
-              'Select or create your first project, then click Open Board.',
-              'Use the top navigation bar to switch cleanly across Board, Ops & QA, Docs, Diagrams & DB, Workflows & Rules, and WiFi Team.',
+              'Choose your mode in the top-right corner: pick Local Mode to try immediately without an account, or Online Mode to sign in.',
+              'Open Workspace -> create a project, then click Open Board.',
+              'Configure columns and optional WIP limits (e.g. Backlog -> To Do -> In Progress -> Review -> Done).',
+              'Click + Add Card to create your first task with priority, assignee, module, and subtask checklist.',
             ],
             tip: {
               tone: 'info',
-              text: 'Every local change saves automatically and can be pushed or synced to an Online database whenever you switch modes.',
+              text: 'Your active Online or Local mode stays saved across pages and reloads until you explicitly toggle it.',
             },
+          },
+          {
+            id: 'navigasi-utama',
+            heading: 'Top Navigation Overview',
+            body: 'All workspace modules share the currently selected project:',
+            bullets: [
+              'Board: Drag-and-drop Kanban plus List, Calendar, and Timeline views.',
+              'Ops & QA: Sprints, Test Cases & Runs, semantic releases, deploy environments, and incidents.',
+              'Docs & Diagrams: Versioned BRD/SRS/ADR specs, Mermaid/RAPTOR diagrams, and ERD-to-SQL builder.',
+              'Workflows & Rules: Custom column DoD rules, Trigger -> Action automations, and Design Tokens.',
+              'Team & Members: Manage WiFi LAN device roles (Local Mode) or cloud members (Online Mode).',
+            ],
           },
         ],
       },
       {
         id: 'local-online-db',
         group: 'getting-started',
-        title: 'Local Mode & Custom Database / Neon',
+        title: 'Storage Backends, Ubuntu PostgreSQL & Neon',
         modeScope: 'both',
         summary:
-          'Connect Local Mode to browser/WiFi storage, your own local PostgreSQL server, or your own Neon cloud database URL.',
+          'Choose where boards live: zero-setup browser/SSD storage, self-hosted PostgreSQL on Ubuntu, or your own Neon Serverless database.',
         tryHref: '/dashboard',
         tryLabel: 'Open Connection Settings',
         sections: [
           {
             id: 'opsi-penyimpanan',
-            heading: 'Three Storage Options',
-            body: 'Click the Local / Online badge in the top bar to open Connection Mode & Database Settings.',
-            bullets: [
-              'Browser & Local WiFi Server: Zero setup required—works instantly solo or across a local WiFi team.',
-              'Self-Hosted Local PostgreSQL: Enter your local Postgres URL (for example postgresql://user:pass@localhost:5432/flowboard).',
-              'Bring Your Own Neon Database: Paste your Neon Connection String so local work backs up directly into your private Postgres instance.',
-            ],
+            heading: 'Four Available Storage Backends',
+            body: 'Click the Local / Online badge in the top bar to switch modes or attach a custom PostgreSQL / Neon database.',
+            table: {
+              headers: ['Backend', 'Best For', 'Setup Effort'],
+              rows: [
+                ['Browser Local Storage', 'Fast solo work or quick trials', 'Zero setup'],
+                ['Rust Desktop / WiFi LAN Host', 'Offline office teams on the same WiFi', 'Run npm run start:lan'],
+                ['Local PostgreSQL (Ubuntu)', 'Self-hosted on-premise database', 'Paste postgresql://localhost:5432/...'],
+                ['Personal Neon Database', 'Private cloud Postgres persistence', 'Paste Neon connection string'],
+              ],
+            },
           },
           {
-            id: 'cara-konek-db',
-            heading: 'How to Connect Your Own PostgreSQL or Neon',
-            body: 'No manual code or config file edits are required—paste your connection URL directly in the UI.',
-            steps: [
-              'Click the Local / Online indicator in the header and switch to Database Settings.',
-              'Paste your PostgreSQL or Neon connection string into the Database URL field.',
-              'Click Test & Save Connection. FlowBoard validates the database, prepares required tables, and syncs your workspace.',
-            ],
+            id: 'postgres-ubuntu',
+            heading: 'Setting Up Local PostgreSQL on Ubuntu',
+            body: 'To run FlowBoard against a local PostgreSQL server on Ubuntu 22.04/24.04, create a database and paste its URL in the UI:',
             code: {
-              label: 'Sample Connection String',
-              snippet: 'postgresql://neondb_owner:PASSWORD@ep-your-db.us-east-2.aws.neon.tech/neondb?sslmode=require',
+              label: 'Ubuntu Terminal (Local PostgreSQL)',
+              snippet:
+                'sudo apt update && sudo apt install -y postgresql postgresql-contrib\nsudo -u postgres psql -c "CREATE USER flowboard WITH PASSWORD \'secret123\';"\nsudo -u postgres psql -c "CREATE DATABASE flowboard OWNER flowboard;"',
             },
+            steps: [
+              'Open Workspace -> Database Settings inside FlowBoard.',
+              'Paste: postgresql://flowboard:secret123@localhost:5432/flowboard',
+              'Click Test & Save Connection. Required tables are created automatically.',
+            ],
             tip: {
               tone: 'warn',
-              text: 'Database passwords are always masked when displayed back and stored strictly inside local server config.',
+              text: 'Connection string passwords are masked on display and stored isolated inside your local server configuration.',
             },
           },
         ],
@@ -500,33 +741,43 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'lan-roles',
         group: 'getting-started',
-        title: 'WiFi LAN Collaboration & Roles',
+        title: 'WiFi LAN Collaboration & Role Permissions Matrix',
         modeScope: 'both',
         summary:
-          'Collaborate over the same WiFi by sharing your local network link, securing entry with an optional PIN, and assigning Admin, Developer, or Viewer roles.',
+          'Share an offline board across laptops and phones on the same WiFi, set an optional PIN, and control role & visibility boundaries.',
         tryHref: '/project-members',
-        tryLabel: 'Open WiFi Team Manager',
+        tryLabel: 'Open Team Settings',
         sections: [
           {
             id: 'cara-gabung-wifi',
-            heading: 'How Teammates Join on the Same WiFi',
-            body: 'Your main machine acts as the Host. Other laptops or phones on the same WiFi simply open the link in any browser—no cloud account required.',
+            heading: 'Joining Over WiFi LAN (Including Ubuntu Hosts)',
+            body: 'One computer runs as the Host. Other laptops and phones on the same WiFi open the LAN URL in any browser without needing cloud accounts.',
             steps: [
-              'On the Host computer, open WiFi Team to view the live network address (e.g. http://192.168.1.15:3000/board?local=1).',
-              'Share that link with teammates connected to the same WiFi network.',
-              'When they open the URL, their device appears automatically under Connected Devices.',
-              'If a Join PIN is enabled, teammates enter it once to unlock their session.',
+              'Start the LAN server (`npm run start:lan`) on the Host PC and open WiFi Team to view the LAN URL (e.g. http://192.168.1.15:3000/board?local=1).',
+              'On an Ubuntu host with `ufw` enabled, allow port 3000 first so teammates can reach the server.',
+              'Share the LAN URL with teammates. Connected devices automatically register in the Connected Devices table.',
+              'Optionally set a Network PIN and assign Admin, Developer, or Viewer roles per device.',
             ],
+            code: {
+              label: 'Allow LAN port 3000 on Ubuntu ufw',
+              snippet: 'sudo ufw allow 3000/tcp\nsudo ufw status',
+            },
           },
           {
-            id: 'hak-akses-peran',
-            heading: 'Permissions by Role: Admin, Developer & Viewer',
-            body: 'The Host (Admin) can update any connected device role directly inside WiFi Team.',
-            bullets: [
-              'Admin (Host): Full access—edit board items, set network PINs, change peer roles, and disconnect devices.',
-              'Developer: Create, edit, and move cards, author docs, draw diagrams, plan sprints, and run QA test cases.',
-              'Viewer: Read-only access across all modules without accidental edits.',
-            ],
+            id: 'matriks-peran',
+            heading: 'Role & Card Visibility Access Matrix',
+            body: 'FlowBoard enforces permissions and three card visibility tiers (Internal, Shared, Confidential):',
+            table: {
+              headers: ['Role', 'Shared Cards', 'Internal Cards', 'Confidential Cards', 'CLI Access'],
+              rows: [
+                ['Owner / Admin', 'View & Edit', 'View & Edit', 'View & Manage', 'Full Pull & Push'],
+                ['Developer', 'View & Edit', 'View & Edit', 'Hidden', 'Board & CLI Pull/Push'],
+                ['QA / Tester', 'Verify & Comment', 'Test Runs & Escalate Bugs', 'Hidden', 'QA Run + Verification'],
+                ['DevOps / SRE', 'View & Edit', 'Deploys, Envs & Incidents', 'Hidden', 'CLI Ops & Audit Tail'],
+                ['Security', 'View & Verify', 'Findings & Audit Logs', 'Allowed', 'Audit + Secret Checks'],
+                ['Viewer / Stakeholder', 'View & Comment', 'Hidden', 'Hidden', 'Read-only'],
+              ],
+            },
           },
         ],
       },
@@ -536,27 +787,28 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         title: 'Kanban Board, List, Calendar & Timeline',
         modeScope: 'both',
         summary:
-          'Manage daily execution across 4 synchronized views over one shared dataset: drag-and-drop Kanban, List, Calendar, and Timeline.',
+          'Manage daily delivery across four synchronized views: Kanban drag-and-drop, List, Calendar, and Timeline.',
         tryHref: '/board',
-        tryLabel: 'Open Board',
+        tryLabel: 'Open Kanban Board',
         sections: [
           {
-            id: 'cara-pakai-board',
-            heading: 'Working with Columns & Cards',
-            body: 'Each card holds Markdown notes, subtasks, priority, labels, due dates, assignees, and comments.',
-            steps: [
-              'Click + Add Card at the bottom of any column, or drag cards across columns to update workflow stage.',
-              'Click any card to edit checklists, link it to a Sprint or Epic, or paste Markdown code snippets.',
-              'Switch between Board, List, Calendar, and Timeline tabs at the top-left of the board to inspect schedules.',
+            id: 'empat-tampilan',
+            heading: 'Four Synchronized Views',
+            body: 'Switch views anytime from the top of the board:',
+            bullets: [
+              'Kanban Board: Drag and drop cards across status columns with column WIP limit indicators.',
+              'List View: Scan priorities, modules, and assignees across many cards in a compact table.',
+              'Calendar View: Track due dates across the month.',
+              'Timeline View: Inspect start-to-due schedules and card dependencies (`blockedBy`).',
             ],
           },
           {
-            id: 'command-filter',
-            heading: 'Quick Search & Saved Filters',
-            body: 'Press Ctrl+K (or Cmd+K on Mac) anywhere to search across cards, specs, diagrams, and QA cases or jump between modules.',
+            id: 'isi-kartu',
+            heading: 'Card Details & Quick Shortcuts',
+            body: 'Click any card to manage Markdown descriptions, checklists, priorities, labels, work types, and dependencies. Press Ctrl+K (or Cmd+K on Mac) anywhere to jump across cards, docs, and modules.',
             tip: {
               tone: 'info',
-              text: 'Column WIP limits highlight bottlenecks when too many cards pile up in active columns.',
+              text: 'Use column WIP limits to surface bottlenecks before too many tasks pile up in In Progress.',
             },
           },
         ],
@@ -564,147 +816,132 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'ops-qa',
         group: 'modules',
-        title: 'Ops & QA (Sprints, Test Cases, Releases & Security)',
+        title: 'Ops & QA (Sprints, Test Runs, Releases & Incidents)',
         modeScope: 'both',
         summary:
-          'Coordinate delivery from planning to verification: manage Sprints, run structured QA Test Cases, track version releases, and log security/incidents.',
+          'Plan point-weighted Sprints, execute QA test suites, escalate failures straight into Bug cards, and track deployments and incidents.',
         tryHref: '/operations',
         tryLabel: 'Open Ops & QA',
         sections: [
           {
             id: 'tab-perencanaan',
-            heading: '1. Sprints & Backlog Traceability',
-            body: 'Group board cards into timed Sprints and inspect Requirement-to-QA traceability.',
+            heading: '1. Sprints & Traceability Matrix',
+            body: 'Group board cards into active Sprints and inspect Requirement -> Card -> QA coverage in one table.',
             steps: [
-              'Open Ops & QA and stay on the Sprints & Backlog tab.',
-              'Create a Sprint and mark it Active.',
-              'Link board cards into the Sprint so completion metrics update automatically.',
+              'Open Ops & QA -> Sprints & Backlog and create a Sprint with start/end dates.',
+              'Attach Kanban cards to track Sprint completion automatically.',
+              'Mark the Sprint Active during execution and inspect the Traceability Matrix before release.',
             ],
           },
           {
             id: 'tab-qa',
-            heading: '2. QA Test Cases & Test Runs',
-            body: 'Create test cases, bulk-paste rows from Excel/CSV, execute Pass/Fail runs, and escalate failures straight into Board Bug cards.',
-            steps: [
-              'Switch to QA & Quality -> Test Cases or Test Runs.',
-              'Add cases inline or use Bulk Import to paste spreadsheet rows.',
-              'Click Escalate Bug on a failed test run to create a tracked bug card directly on the board.',
-            ],
-            tip: {
-              tone: 'info',
-              text: 'In Online Mode an additional API Testing Studio sub-tab lets you probe REST endpoints and wire CI/CD webhooks. In Local Mode those cloud-only tools are hidden.',
-            },
+            heading: '2. Test Cases, Test Runs & Bug Escalation',
+            body: 'Author structured QA test cases (or bulk-import from spreadsheets), record Pass/Fail runs, and click Escalate Bug on failures to create a linked Kanban Bug card.',
           },
           {
             id: 'tab-rilis-security',
-            heading: '3. Releases, Environments & Security',
-            body: 'Track Semantic Release versions, Staging/Production environment health, UAT sign-offs, security findings, and incident timelines.',
+            heading: '3. Releases, Environments, Security & Incidents',
+            body: 'Track semantic releases, Staging/Production deploy versions, Confidential security findings (CVSS, OWASP/CWE), and production incident timelines.',
           },
         ],
       },
       {
         id: 'docs-diagrams',
         group: 'modules',
-        title: 'Spec Docs, Flow Diagrams & DB Schema (ERD)',
+        title: 'Spec Documents, Flow Diagrams & ERD Schemas',
         modeScope: 'both',
         summary:
-          'Write structured specs (BRD/SRS/ADR/Runbooks), sketch Mermaid/RAPTOR flow diagrams, and design relational database schemas with instant SQL DDL.',
+          'Author versioned specifications (BRD/SRS/ADR/Runbook), build Mermaid/RAPTOR diagrams, and export PostgreSQL DDL from visual ERD tables.',
         tryHref: '/project-content',
         tryLabel: 'Open Docs & Diagrams',
         sections: [
           {
             id: 'dokumen-specs',
-            heading: 'Spec Documents, Version Diff & Review Comments',
-            body: 'Keep engineering and product documentation side by side with version history, line-by-line diffs, and review threads.',
-            steps: [
-              'Open Docs, click + New Document, and select a category (BRD, SRS, ADR, or Runbook).',
-              'Open Version History after edits to inspect a line-by-line diff across revisions.',
-              'Post review comments or click Convert to Board Card to turn a spec bullet straight into an actionable task.',
-            ],
+            heading: 'Versioned Specs, Line Diff & Card Conversion',
+            body: 'Every document saves revisions with side-by-side diffing, review comments, and one-click conversion into Kanban cards.',
           },
           {
             id: 'diagram-dan-erd',
-            heading: 'Flow Diagrams & ERD Schema Builder',
-            body: 'Use the Diagrams & DB dropdown in the top bar to switch directly between Flow Diagrams and ERD Database Schemas.',
-            bullets: [
-              'Flow & Architecture Diagrams: Build Mermaid, PlantUML, or visual RAPTOR flowcharts with live preview.',
-              'Database Schema (ERD): Define tables, columns, keys, and relationships and copy clean PostgreSQL DDL.',
-            ],
+            heading: 'Flow Diagrams & Visual ERD Builder',
+            body: 'Render Mermaid, PlantUML, or RAPTOR diagrams with live preview, and model database tables/relations to copy ready-to-run SQL DDL.',
           },
         ],
       },
       {
         id: 'workflows-rules',
         group: 'modules',
-        title: 'Workflows, Automations, Filters & Design Tokens',
+        title: 'Workflows, Automation Rules, Filters & Design Tokens',
         modeScope: 'both',
         summary:
-          'Define stage guardrails, no-code Trigger -> Action automations, reusable board filters, and shareable CSS Design System tokens.',
+          'Customize stage rules, automate Trigger -> Action card updates, save filtered views, and manage Design System tokens.',
         tryHref: '/project-tools',
         tryLabel: 'Open Workflows & Rules',
         sections: [
           {
             id: 'workflows-automations',
-            heading: 'Visual Workflows, Feature Tree & Automation Rules',
-            body: 'Standardize how cards move across columns without writing custom scripts.',
-            steps: [
-              'Inspect the Feature Tree (Epic -> Task -> Subtask) and Definition of Done per stage inside Workflows & Tree.',
-              'Create no-code Trigger -> Action rules in Automations (for example, auto-tag or log an event when a card enters Done).',
-              'Save frequent priority/tag queries inside Saved Filters for one-click access on the Board.',
-            ],
+            heading: 'Feature Tree, Stage DoD & Automations',
+            body: 'View Epic -> Task -> Subtask trees, define Definition of Done per column, and automate card labels or activity logs when cards transition.',
           },
           {
             id: 'design-system',
-            heading: 'Design Tokens & Frame Annotations',
-            body: 'Store design system colors and spacing tokens with CSS export, and drop review pins onto UI mockup frames inside the Design System tab.',
+            heading: 'Design Tokens & Mockup Frame Pins',
+            body: 'Store color/spacing tokens, verify WCAG AA contrast, export CSS/Tailwind variables, and pin review comments directly onto UI mockup frames.',
           },
         ],
       },
       {
         id: 'import-csv',
         group: 'modules',
-        title: 'Import Tasks from CSV / Excel',
+        title: 'CSV / Excel Bulk Import & Export',
         modeScope: 'both',
         summary:
-          'Bulk import existing tasks from spreadsheets directly into your Kanban columns in seconds.',
+          'Turn spreadsheets from Excel or Google Sheets into Kanban cards in seconds in both Local and Online modes.',
         tryHref: '/import',
         tryLabel: 'Open CSV Import',
         sections: [
           {
-            id: 'cara-impor',
-            heading: 'How to Import a CSV File',
-            body: 'Upload a .csv file or paste comma-separated rows exported from Excel or Google Sheets.',
-            steps: [
-              'Open Import CSV from the top bar.',
-              'Select or paste your CSV (row 1 headers such as title, description, priority, epic).',
-              'Map columns to target board columns and click Import. Cards appear on the board right away in both Local and Online Mode.',
-            ],
+            id: 'format-kolom-csv',
+            heading: 'Supported CSV Headers',
+            body: 'Include clear column headers on row 1 so FlowBoard maps fields automatically:',
+            table: {
+              headers: ['Header', 'Required?', 'Example'],
+              rows: [
+                ['title', 'Yes', 'Implement QRIS payment webhook'],
+                ['description', 'No', 'Verify SHA-512 signature & log event'],
+                ['columnId / status', 'No (default backlog)', 'todo, in_progress, review, done'],
+                ['priority', 'No', 'urgent, high, medium, low, none'],
+                ['epic / module', 'No', 'Payment Gateway'],
+                ['assignee', 'No', 'Putu'],
+                ['labels', 'No', 'API, backend'],
+                ['dueDate', 'No', '2026-12-20'],
+              ],
+            },
           },
         ],
       },
       {
         id: 'online-integrations',
         group: 'integrations',
-        title: 'Online-Only Features',
+        title: 'Features Exclusive to Online Mode',
         modeScope: 'online',
         summary:
-          'External cloud integrations that are automatically hidden in Local Mode and revealed whenever Online Mode is active.',
+          'External cloud integrations that stay hidden in Local Mode and activate automatically when Online Mode is selected.',
         tryHref: '/dashboard',
         tryLabel: 'Open Online Workspace',
         sections: [
           {
             id: 'daftar-fitur-online',
-            heading: 'Features Exclusive to Online Mode',
-            body: 'To keep Local Mode offline-clean and error-free, these four cloud-dependent modules appear only in Online Mode:',
+            heading: 'Four Online-Only Cloud Integrations',
+            body: 'To keep Local Mode fast and error-free offline, these four cloud integrations appear only in Online Mode:',
             bullets: [
-              'Email Invites & Ownership Transfer (Members): Invite cloud accounts by email, resend/revoke invites, or transfer project ownership.',
-              'Git & Webhooks (Docs & Git): Connect GitHub/GitLab webhooks to link commits and Pull Requests automatically onto cards.',
-              'Notifications & ChatOps (Workflows & Rules): Dispatch automated updates to Telegram, Discord, or Slack channels.',
-              'API Testing Studio & CI/CD Webhooks (Ops & QA): Run HTTP API checks and integrate external QA pipelines via Personal Access Tokens.',
+              'Cloud Memberships & Ownership Transfer (Members): Invite cloud accounts and manage ownership.',
+              'Git & Webhooks (Docs & Git): Connect GitHub/GitLab webhooks so commits and PRs referencing FB-123 link automatically.',
+              'Notifications & ChatOps (Workflows & Rules): Send alerts to Telegram, Discord, or Slack.',
+              'API Testing Studio & CI/CD Webhooks (Ops & QA): Run HTTP test collections and trigger runners via Personal Access Tokens.',
             ],
             tip: {
               tone: 'warn',
-              text: 'If you do not see these tabs in the top bar, check the connection switch in the top-right—you are currently in Local Mode.',
+              text: 'If these tabs are hidden, check the connection switch in the top-right corner—you are currently in Local Mode.',
             },
           },
         ],
@@ -712,42 +949,147 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       {
         id: 'cli-vscode',
         group: 'integrations',
-        title: 'Headless CLI, VS Code & Conflict Resolution',
+        title: 'Ubuntu Linux CLI, Role Manuals (man) & VS Code',
         modeScope: 'both',
         summary:
-          'Control boards from the terminal or VS Code, and understand how FlowBoard prevents accidental overwrites during concurrent edits.',
+          'Install FlowBoard CLI on Ubuntu Linux, run Linux-style commands (`ls`, `cat`, `grep`, `mv`, `ps`, `stat`, `tail -f`, `deploy`, `validate`), and open tailored playbooks with `flowboard man`.',
         tryHref: '/dashboard',
         tryLabel: 'Open CLI & Security',
         sections: [
           {
-            id: 'perintah-cli',
-            heading: 'Common FlowBoard CLI Commands',
-            body: 'Developers can inspect backlog status, create cards, and sync JSON snapshots from any terminal or editor extension.',
+            id: 'install-ubuntu',
+            heading: '1. Installing on Ubuntu Linux & Enabling Autocomplete',
+            body: 'FlowBoard CLI works natively in Ubuntu Bash/Zsh (22.04/24.04+) and VS Code terminals while keeping your source code completely local.',
             code: {
-              label: 'Sample CLI commands',
+              label: 'Ubuntu Terminal Setup & Bash Autocomplete',
               snippet:
-                'flowboard status --project PRJ-01\nflowboard card create --title "Fix login validation" --priority high\nflowboard sync pull --out .flowboard-snapshot.json',
+                'sudo apt update && sudo apt install -y nodejs npm jq\nsudo npm install --global ./cli\nflowboard completion bash >> ~/.bashrc && source ~/.bashrc\nflowboard --version',
             },
-            bullets: [
-              'Board & Card CRUD: Create cards, shift columns, filter priorities, and toggle subtasks cleanly.',
-              'Sync Pull & Push: Pull local project snapshots or push status updates straight from VS Code.',
-              'Scoped PATs (Online Mode): Generate Personal Access Tokens inside Workspace -> Security & API for CI/CD authentication.',
+            steps: [
+              'Or download the standalone `flowboard-ubuntu-x64` binary from GitHub Releases, `chmod +x flowboard-ubuntu-x64`, and move it to `/usr/local/bin/flowboard`.',
+              'Authenticate with `flowboard login` (or `export FLOWBOARD_TOKEN=fb_pat_...` in CI/CD).',
+              'Link your repo folder with `flowboard link <project-key>`, set your role (`flowboard role devops`), and run `flowboard pull`.',
             ],
           },
           {
-            id: 'penyelesaian-konflik',
-            heading: 'How Concurrent Edit Conflicts Are Handled',
-            body: 'FlowBoard protects project snapshots using Optimistic Locking (a sequential revision number) across both WiFi LAN and Online cloud saves.',
-            steps: [
-              'Every workspace snapshot carries a sequential revision counter.',
-              'If Device A and Device B open revision 4, and Device A saves first, the host advances to revision 5.',
-              'When Device B tries to save stale revision 4, the server returns HTTP 409 Conflict instead of silently overwriting Device A.',
-              'Device B reloads the latest revision 5 snapshot and replays its edit cleanly on top.',
-            ],
-            tip: {
-              tone: 'info',
-              text: 'For code changes requiring Git branches, Pull Requests, and line-level merges, pair Online Mode with GitHub/GitLab webhooks to link PR status to Kanban cards.',
+            id: 'perintah-linux',
+            heading: '2. Linux-Style CLI Commands',
+            body: 'Supports short flags (`-s`, `-p`, `-m`, `-a`, `-l`, `-q`, `-f`, `-n`) and `--json` / `-o json` for `jq` pipelines:',
+            table: {
+              headers: ['Command', 'Purpose & Ubuntu Example'],
+              rows: [
+                ['ls [target]', 'List tasks (`flowboard ls -s todo -l`), `ls cols`, `ls modules`, `ls envs`, `ls projects`. Add `-q` for IDs only.'],
+                ['cat <ID>', 'Inspect full card details (`flowboard cat PP-001` or `flowboard cat PP-001 --json | jq .card`).'],
+                ['grep "<pattern>"', 'Search local backlog (`flowboard grep "Midtrans" -s todo`, `-c` to count).'],
+                ['mv <ID> <column>', 'Move card locally (`flowboard mv PP-001 review --local`) or directly via server API (`flowboard mv PP-001 review`).'],
+                ['stat', 'Show project key, active role, local vs server revision, diff counts, and `.kanban/*.md` status.'],
+                ['ps', 'Show active (`in_progress`/`review`) cards, deploy environments, and latest incidents.'],
+                ['tail -n 20 [-f]', 'Print audit log events; add `-f` to live-follow every 3 seconds like `tail -f`.'],
+                ['deploy <env> <ver>', 'Record CI/CD deployment (`flowboard deploy production 1.4.2 -s succeeded -c $(git rev-parse --short HEAD)`).'],
+                ['validate | check', 'Verify JSON schema, valid `columnId`, unique IDs, and zero secrets (exits 1 on failure).'],
+                ['guide', 'Create or refresh `.kanban/README.md` and `.kanban/AI_CONTEXT.md` offline.'],
+              ],
             },
+          },
+          {
+            id: 'mode-peran-man',
+            heading: '3. Role-Tailored Playbooks (`role` & `man`)',
+            body: 'Set your role once (`flowboard role <role>`) and run `flowboard man` anytime for a role-specific cheat-sheet:',
+            table: {
+              headers: ['Role (Aliases)', 'Key Daily Commands'],
+              rows: [
+                ['devops (ops, sre)', 'stat, ps, env ls, deploy, tail -f, incident open/close'],
+                ['developer (dev)', 'pull, ls -s todo -l, cat, grep, context --budget, mv, validate, push'],
+                ['qa (tester)', 'ls -s review -l, cat, qa ls, qa run, task comment, mv done'],
+                ['security (sec)', 'validate, tail -n 50, grep "security", audit --json'],
+                ['pm_po (pm, po)', 'stat, ls modules, ls cols, task new, doc search, release ls'],
+                ['designer (ui, ux)', 'ls -m "UI", cat, cat flow.mmd | diagram push <ID> -'],
+                ['analyst (ba)', 'pull, cat spec.md | doc push <ID> -, doc search, grep'],
+              ],
+            },
+          },
+        ],
+      },
+      {
+        id: 'kanban-folder-ai',
+        group: 'integrations',
+        title: '.kanban/ Folder Guide, backlog.json & AI Context',
+        modeScope: 'both',
+        summary:
+          'Learn what each file inside `.kanban/` does (`project.json`, `backlog.json`, `README.md`, `AI_CONTEXT.md`), how to read `backlog.json`, and strict rules on what may or must not be edited.',
+        tryHref: '/dashboard',
+        tryLabel: 'Open Workspace',
+        sections: [
+          {
+            id: 'isi-folder-kanban',
+            heading: '1. Files Inside `.kanban/`',
+            body: 'Every `link`, `pull`, `push`, `mv --local`, `role`, `init`, or `guide` updates these files inside `.kanban/`:',
+            table: {
+              headers: ['File', 'Purpose', 'Manual / AI Editing'],
+              rows: [
+                ['project.json', 'Stores the linked project key and name.', 'DO NOT edit manually — use `flowboard link <key>`.'],
+                ['backlog.json', 'Stores `baseBoard` (diff baseline) and `board` (working copy).', 'LIMITED — edit only inside `board`.'],
+                ['README.md', 'Live project context, column/WIP table, modules, assignees, JSON guide & edit rules.', 'Auto-generated by CLI.'],
+                ['AI_CONTEXT.md', 'Compact schema & edit-permission guardrails for AI coding agents.', 'Auto-generated by CLI.'],
+              ],
+            },
+          },
+          {
+            id: 'cara-baca-backlog-json',
+            heading: '2. How Humans & AI Should Read `backlog.json`',
+            body: 'To understand current task statuses without token waste or stale state:',
+            steps: [
+              'Always read `board.columns` and `board.cards` — NEVER read `baseBoard`, which is only the baseline archive used by `flowboard diff`.',
+              'Match `card.columnId` against `board.columns[*].id` to determine each card’s column.',
+              'Prefer `flowboard ls -l` and `flowboard cat <CARD-ID>` for compact, token-efficient inspection.',
+            ],
+          },
+          {
+            id: 'aturan-ubah-backlog',
+            heading: '3. Editable vs Prohibited Fields',
+            body: 'Follow these boundaries before running `flowboard push`:',
+            bullets: [
+              'MAY edit: `board.cards[*]` (`columnId` using valid column IDs, `title`, `description`, `priority`, `workType`, `epic`/`module`, `assignee`, `labels`, `checklist`, `startDate`, `dueDate`, `blockedBy`), adding new cards with unique IDs, or adding `board.modules` / `board.labels`.',
+              'MUST NOT edit: `format`, `project`, `revision`, `pulledAt`, `pushedAt`, `baseBoard`, or existing card `id` values.',
+              'NEVER store: passwords, tokens, API keys, `.env` contents, or proprietary source code inside `backlog.json`.',
+            ],
+            code: {
+              label: 'Safe Update Sequence',
+              snippet:
+                'flowboard mv PP-001 review --local\nflowboard validate\nflowboard diff\nflowboard push',
+            },
+          },
+        ],
+      },
+      {
+        id: 'troubleshooting',
+        group: 'integrations',
+        title: 'Troubleshooting & Practical FAQ',
+        modeScope: 'both',
+        summary:
+          'Fast answers for revision conflicts (HTTP 409), first-push validation errors, mode persistence, and Ubuntu WiFi LAN firewall rules.',
+        tryHref: '/docs?topic=cli-vscode',
+        tryLabel: 'Open Ubuntu CLI Guide',
+        sections: [
+          {
+            id: 'konflik-revisi',
+            heading: '1. Push Rejected With Revision Conflict (HTTP 409)',
+            body: 'Someone else pushed newer changes while your local `.kanban/backlog.json` was on an older revision.',
+            steps: [
+              'Your local file remains untouched and safe.',
+              'Run `flowboard stat` and `flowboard diff` to inspect your local changes, and back up `.kanban/backlog.json` if needed.',
+              'Run `flowboard pull --force`, reapply your edits (or run `flowboard mv ... --local`), then run `flowboard validate && flowboard push`.',
+            ],
+          },
+          {
+            id: 'error-backlog-push',
+            heading: '2. Board Error After Manual or AI-Edited Push',
+            body: 'Run `flowboard validate` before `flowboard push` to catch unknown `columnId` values, duplicate card IDs, or missing required fields. Both the API and web UI also normalize shorthand card fields (`assignee`, `labels`, `module`) automatically.',
+          },
+          {
+            id: 'lan-ubuntu-terblokir',
+            heading: '3. Teammates on WiFi Cannot Reach Ubuntu Host',
+            body: 'Ensure both devices share the same WiFi subnet and allow TCP port 3000 through Ubuntu firewall (`sudo ufw allow 3000/tcp`).',
           },
         ],
       },

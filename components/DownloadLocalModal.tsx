@@ -38,7 +38,7 @@ interface NetworkInfoResponse {
 const COPY = {
   id: {
     title: 'Unduh Aplikasi PC/Laptop, Rust Desktop & Mode Lokal',
-    desc: 'Pasang versi ringan untuk Windows/macOS/Linux (PWA atau Rust Tauri v2), atur Mode Online vs Offline Lokal, atau bagikan lewat WiFi LAN.',
+    desc: 'Pasang versi ringan untuk Windows/macOS/Ubuntu Linux (PWA atau Rust Tauri v2), atur Mode Online vs Offline Lokal, atau bagikan lewat WiFi LAN.',
     tabApp: 'Aplikasi PC / Laptop',
     tabOffline: 'Mode Online / Offline',
     tabLan: 'Server WiFi LAN',
@@ -51,12 +51,12 @@ const COPY = {
     rustDesc:
       'Menggunakan WebView bawaan OS tanpa membundel Chromium penuh sehingga hemat RAM (~40–60 MB), cepat dibuka offline, dan menyimpan workspace lokal secara atomik langsung ke disk.',
     rustBenefits: [
-      'Binary installer ringkas untuk Windows (.exe/.msi), macOS (.dmg), dan Linux (.AppImage/.deb)',
+      'Binary installer ringkas untuk Windows (.exe/.msi), macOS (.dmg), dan Ubuntu Linux (.deb/.AppImage)',
       'Punya pengaturan Mode Online (Cloud/LAN) & Mode Offline (100% Lokal di SSD)',
       'Menyimpan workspace.json & backup harian 7 hari terakhir secara aman di komputer Anda',
     ],
     rustCmdLabel: 'Kompilasi & Jalankan dari Terminal (membutuhkan Node.js + Rust Cargo):',
-    dlRustSh: 'Unduh Installer Mac/Linux (.sh)',
+    dlRustSh: 'Unduh Installer Ubuntu/Mac (.sh)',
     dlRustBat: 'Unduh Installer Windows (.bat)',
     modeHeadline: 'Pengaturan Mode Online vs Offline (Lokal)',
     modeSub:
@@ -80,7 +80,7 @@ const COPY = {
   },
   en: {
     title: 'Download PC/Laptop App, Rust Desktop & Offline Mode',
-    desc: 'Install lightweight desktop builds for Windows/macOS/Linux (PWA or Rust Tauri v2), switch between Online and Offline Local mode, or host over WiFi LAN.',
+    desc: 'Install lightweight desktop builds for Windows/macOS/Ubuntu Linux (PWA or Rust Tauri v2), switch between Online and Offline Local mode, or host over WiFi LAN.',
     tabApp: 'PC / Laptop App',
     tabOffline: 'Online / Offline Mode',
     tabLan: 'WiFi LAN Server',
@@ -93,12 +93,12 @@ const COPY = {
     rustDesc:
       'Uses the OS native WebView instead of bundling Chromium—keeping RAM usage ultra-low (~40–60 MB) with atomic Rust SSD persistence and instant offline boot.',
     rustBenefits: [
-      'Compact native installers for Windows (.exe/.msi), macOS (.dmg), and Linux (.AppImage/.deb)',
+      'Compact native installers for Windows (.exe/.msi), macOS (.dmg), and Ubuntu Linux (.deb/.AppImage)',
       'Built-in Online (Cloud/LAN) & Offline (100% Local SSD) mode switcher',
       'Atomic workspace.json saves + 7-day rolling daily JSON backups on your PC/laptop',
     ],
     rustCmdLabel: 'Build Native Desktop Installer (requires Node.js + Rust Cargo):',
-    dlRustSh: 'Download Mac/Linux Builder (.sh)',
+    dlRustSh: 'Download Ubuntu/Mac Builder (.sh)',
     dlRustBat: 'Download Windows Builder (.bat)',
     modeHeadline: 'Online vs Offline (Local) Mode Setting',
     modeSub:

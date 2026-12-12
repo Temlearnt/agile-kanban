@@ -25,7 +25,6 @@ import {
   Layers3,
   ShieldCheck,
   Terminal,
-  Workflow,
 } from 'lucide-react';
 import { useLanguage, type Lang } from '../lib/i18n';
 import { LanguageToggle } from './LanguageToggle';
@@ -377,11 +376,11 @@ const CONTENT = {
           cta: 'Baca panduan CLI',
         },
         {
-          href: 'https://github.com/Temlearnt/agile-kanban/blob/main/docs/EMAIL.md',
-          icon: Workflow,
-          title: 'Konfigurasi Email',
-          desc: 'Pengaturan Resend dan trusted domain Neon Auth.',
-          cta: 'Baca panduan email',
+          href: '/docs',
+          icon: BookOpen,
+          title: 'Pusat Dokumentasi',
+          desc: 'Panduan lengkap Mode Lokal, CLI Ubuntu, Ops & QA, dan .kanban/.',
+          cta: 'Buka dokumentasi',
         },
       ],
     },
@@ -696,11 +695,11 @@ const CONTENT = {
           cta: 'Read CLI guide',
         },
         {
-          href: 'https://github.com/Temlearnt/agile-kanban/blob/main/docs/EMAIL.md',
-          icon: Workflow,
-          title: 'Email Configuration',
-          desc: 'Resend API setup and Neon Auth trusted domains.',
-          cta: 'Read email guide',
+          href: '/docs',
+          icon: BookOpen,
+          title: 'Documentation Portal',
+          desc: 'Complete guides for Local Mode, Ubuntu CLI, Ops & QA, and .kanban/.',
+          cta: 'Open documentation',
         },
       ],
     },
@@ -1590,14 +1589,9 @@ export function LandingPageClient() {
           <div className="mt-14 grid gap-6 border-t border-slate-800 pt-10 sm:grid-cols-2 lg:grid-cols-4">
             {t.architecture.resources.map((resource) => {
               const Icon = resource.icon;
-              return (
-                <a
-                  key={resource.title}
-                  href={resource.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="group block rounded-lg p-2 transition-colors hover:bg-slate-800/60"
-                >
+              const isExternal = resource.href.startsWith('http');
+              const cardContent = (
+                <>
                   <Icon className="h-4 w-4 text-indigo-400" />
                   <h3 className="mt-3 text-sm font-semibold text-white">
                     {resource.title}
@@ -1607,9 +1601,28 @@ export function LandingPageClient() {
                   </p>
                   <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-indigo-300 group-hover:text-indigo-200">
                     {resource.cta}
-                    <ExternalLink className="h-3 w-3" />
+                    {isExternal ? <ExternalLink className="h-3 w-3" /> : <ArrowRight className="h-3 w-3" />}
                   </span>
+                </>
+              );
+              return isExternal ? (
+                <a
+                  key={resource.title}
+                  href={resource.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="group block rounded-lg p-2 transition-colors hover:bg-slate-800/60"
+                >
+                  {cardContent}
                 </a>
+              ) : (
+                <Link
+                  key={resource.title}
+                  href={resource.href}
+                  className="group block rounded-lg p-2 transition-colors hover:bg-slate-800/60"
+                >
+                  {cardContent}
+                </Link>
               );
             })}
           </div>

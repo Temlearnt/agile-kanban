@@ -65,7 +65,10 @@ export default function DocsPage() {
           sec.heading.toLowerCase().includes(q) ||
           sec.body.toLowerCase().includes(q) ||
           sec.steps?.some((s) => s.toLowerCase().includes(q)) ||
-          sec.bullets?.some((b) => b.toLowerCase().includes(q))
+          sec.bullets?.some((b) => b.toLowerCase().includes(q)) ||
+          sec.code?.snippet.toLowerCase().includes(q) ||
+          sec.tip?.text.toLowerCase().includes(q) ||
+          sec.table?.rows.some((row) => row.some((cell) => cell.toLowerCase().includes(q)))
       );
     });
   }, [docPack.articles, searchQuery]);
@@ -360,6 +363,43 @@ export default function DocsPage() {
                       );
                     })}
                   </ul>
+                )}
+
+                {section.table && section.table.rows.length > 0 && (
+                  <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                    <table className="w-full border-collapse text-left text-sm">
+                      <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600 dark:bg-slate-900/90 dark:text-slate-300">
+                        <tr>
+                          {section.table.headers.map((header) => (
+                            <th
+                              key={header}
+                              className="border-b border-slate-200 px-4 py-2.5 dark:border-slate-800"
+                            >
+                              {header}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 bg-white dark:divide-slate-800/80 dark:bg-slate-950/40">
+                        {section.table.rows.map((row, rowIdx) => (
+                          <tr key={rowIdx} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
+                            {row.map((cell, cellIdx) => (
+                              <td
+                                key={cellIdx}
+                                className={`px-4 py-2.5 align-top leading-relaxed ${
+                                  cellIdx === 0
+                                    ? 'font-mono text-xs font-semibold text-indigo-700 dark:text-indigo-300'
+                                    : 'text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
 
                 {section.code && (
