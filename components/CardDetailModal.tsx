@@ -11,15 +11,20 @@ import {
   CardBugReport,
   CardBugDraft,
   CardLabel,
+  CardTimeEntry,
+  ChecklistItem,
+  CustomFieldDefinition,
   DesignLink,
   ItemAttachment,
   Priority,
+  RecurrenceConfig,
   UserRole,
   WorkType,
 } from '../lib/types';
 import { useLanguage, type Lang } from '../lib/i18n';
 import { DEFAULT_PROJECT_LABELS } from '../lib/local-store';
 import { validateSafeImageSource } from '../lib/ux-helpers.mjs';
+import { buildAiTaskHandoffPrompt, buildGitBranchSlug } from '../lib/feature-engines.mjs';
 import { MarkdownNotesEditor } from './MarkdownNotesEditor';
 import { Modal } from './Modal';
 import {
@@ -52,6 +57,10 @@ import {
   Pencil,
   KanbanSquare,
   ChevronUp,
+  Sparkles,
+  Repeat,
+  Flag,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 
@@ -89,9 +98,18 @@ interface CardDetailModalProps {
         | 'estimatedHours'
         | 'loggedHours'
         | 'blockedBy'
+        | 'isMilestone'
+        | 'customFields'
+        | 'recurrence'
+        | 'timeEntries'
+        | 'checklist'
+        | 'deletedAt'
+        | 'deletedBy'
       >
     >
   ) => void;
+  customFieldDefinitions?: CustomFieldDefinition[];
+  allCards?: KanbanCard[];
   comments: CardComment[];
   onAddComment: (cardId: string, text: string) => void;
   history: CardHistoryItem[];
@@ -310,6 +328,7 @@ const COPY: Record<
     };
     copyBranch: string;
     copyEmbed: string;
+    copyAiPrompt: string;
     copied: string;
     mentionHint: string;
     codeHint: string;
@@ -317,6 +336,15 @@ const COPY: Record<
     timerStart: string;
     timerPause: string;
     timerApply: string;
+    timerNotePlaceholder: string;
+    timeEntriesHeading: string;
+    subtaskMetaAria: string;
+    subtaskUnassigned: string;
+    milestoneToggle: string;
+    recurrenceLabel: string;
+    recurrences: Record<RecurrenceConfig['frequency'], string>;
+    customFieldsTitle: string;
+    customFieldEmpty: string;
     editChecklistAria: string;
     promoteChecklistTitle: string;
     previewToggle: string;
@@ -506,6 +534,7 @@ const COPY: Record<
     },
     copyBranch: 'Salin Git Branch',
     copyEmbed: 'Salin Embed Tag',
+    copyAiPrompt: 'Salin AI Handoff Prompt',
     copied: 'Tersalin!',
     mentionHint: 'Mention:',
     codeHint: 'Dukung ```kode``` & @username',
@@ -513,6 +542,20 @@ const COPY: Record<
     timerStart: 'Mulai',
     timerPause: 'Jeda',
     timerApply: 'Catat',
+    timerNotePlaceholder: 'Catatan sesi kerja (opsional)...',
+    timeEntriesHeading: 'Riwayat Sesi Kerja',
+    subtaskMetaAria: 'Atur PIC, tenggat & prioritas sub-tugas',
+    subtaskUnassigned: 'Belum ada PIC',
+    milestoneToggle: 'Tandai sebagai Milestone (◆ Gantt)',
+    recurrenceLabel: 'Tugas Berulang',
+    recurrences: {
+      none: 'Sekali (Tidak berulang)',
+      daily: 'Harian (Daily)',
+      weekly: 'Mingguan (Weekly)',
+      monthly: 'Bulanan (Monthly)',
+    },
+    customFieldsTitle: 'Custom Fields Proyek',
+    customFieldEmpty: 'Belum ada custom field yang didefinisikan di board.',
     editChecklistAria: 'Ubah teks sub-tugas',
     promoteChecklistTitle: 'Jadikan Kartu Kanban terpisah',
     previewToggle: 'Pratinjau frame',
@@ -701,6 +744,7 @@ const COPY: Record<
     },
     copyBranch: 'Copy Git Branch',
     copyEmbed: 'Copy Embed Tag',
+    copyAiPrompt: 'Copy AI Handoff Prompt',
     copied: 'Copied!',
     mentionHint: 'Mention:',
     codeHint: 'Supports ```code``` & @username',
@@ -708,6 +752,20 @@ const COPY: Record<
     timerStart: 'Start',
     timerPause: 'Pause',
     timerApply: 'Log',
+    timerNotePlaceholder: 'Work session note (optional)...',
+    timeEntriesHeading: 'Time Log Entries',
+    subtaskMetaAria: 'Configure subtask owner, due date & priority',
+    subtaskUnassigned: 'Unassigned',
+    milestoneToggle: 'Mark as Milestone (◆ Gantt)',
+    recurrenceLabel: 'Recurring Schedule',
+    recurrences: {
+      none: 'One-time (None)',
+      daily: 'Daily',
+      weekly: 'Weekly',
+      monthly: 'Monthly',
+    },
+    customFieldsTitle: 'Project Custom Fields',
+    customFieldEmpty: 'No custom fields defined on this board yet.',
     editChecklistAria: 'Edit subtask text',
     promoteChecklistTitle: 'Promote to standalone Kanban card',
     previewToggle: 'Preview frame',
@@ -822,6 +880,8 @@ function CardDetailModalContent({
   onMarkDone,
   assigneeOptions = [],
   dependencyOptions = [],
+  customFieldDefinitions = [],
+  allCards = [],
 }: CardDetailModalProps) {
   const { lang } = useLanguage();
   const copy = COPY[lang];
@@ -854,6 +914,7 @@ function CardDetailModalContent({
   const [newCommentText, setNewCommentText] = useState('');
   const [editingChecklistId, setEditingChecklistId] = useState<string | null>(null);
   const [editingChecklistText, setEditingChecklistText] = useState('');
+  const [openMetaChecklistId, setOpenMetaChecklistId] = useState<string | null>(null);
 
   // Bugs
   const [showNewBugForm, setShowNewBugForm] = useState(false);
@@ -892,9 +953,10 @@ function CardDetailModalContent({
   const [planningSaved, setPlanningSaved] = useState(false);
 
   // Worklog & clipboard feedback
-  const [copiedKey, setCopiedKey] = useState<'branch' | 'embed' | ''>('');
+  const [copiedKey, setCopiedKey] = useState<'branch' | 'embed' | 'ai' | ''>('');
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
+  const [timerNote, setTimerNote] = useState('');
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -1374,106 +1436,180 @@ function CardDetailModalContent({
                 <div className="flex flex-col gap-2">
                   {checklist.map((item) => {
                     const isEditingThis = editingChecklistId === item.id;
+                    const isMetaOpen = openMetaChecklistId === item.id;
+                    const patchChecklistMeta = (patch: Partial<ChecklistItem>) => {
+                      if (!onUpdateCardDetails) return;
+                      const nextList = checklist.map((entry) =>
+                        entry.id === item.id ? { ...entry, ...patch } : entry
+                      );
+                      onUpdateCardDetails(card.id, { checklist: nextList });
+                    };
                     return (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40"
+                        className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40"
                       >
-                        {isEditingThis ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              if (editingChecklistText.trim() && onUpdateChecklistItemText) {
-                                onUpdateChecklistItemText(
-                                  card.id,
-                                  item.id,
-                                  editingChecklistText.trim()
-                                );
-                              }
-                              setEditingChecklistId(null);
-                            }}
-                            className="flex flex-1 items-center gap-1.5"
-                          >
-                            <input
-                              autoFocus
-                              value={editingChecklistText}
-                              onChange={(e) => setEditingChecklistText(e.target.value)}
-                              className="flex-1 rounded border border-indigo-300 bg-white px-2 py-1 text-xs text-slate-900 focus:outline-none dark:border-indigo-600 dark:bg-slate-900 dark:text-white"
-                            />
-                            <button
-                              type="submit"
-                              className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                        <div className="flex items-center justify-between gap-2">
+                          {isEditingThis ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (editingChecklistText.trim() && onUpdateChecklistItemText) {
+                                  onUpdateChecklistItemText(
+                                    card.id,
+                                    item.id,
+                                    editingChecklistText.trim()
+                                  );
+                                }
+                                setEditingChecklistId(null);
+                              }}
+                              className="flex flex-1 items-center gap-1.5"
                             >
-                              {copy.saveBtn}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingChecklistId(null)}
-                              className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                            >
-                              {copy.cancelBtn}
-                            </button>
-                          </form>
-                        ) : (
-                          <>
-                            <label className="flex flex-1 cursor-pointer select-none items-center gap-2.5">
                               <input
-                                type="checkbox"
-                                checked={item.completed}
-                                disabled={!canEdit}
-                                onChange={() => onToggleChecklistItem(card.id, item.id)}
-                                className="h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60 dark:border-slate-700"
+                                autoFocus
+                                value={editingChecklistText}
+                                onChange={(e) => setEditingChecklistText(e.target.value)}
+                                className="flex-1 rounded border border-indigo-300 bg-white px-2 py-1 text-xs text-slate-900 focus:outline-none dark:border-indigo-600 dark:bg-slate-900 dark:text-white"
                               />
-                              <span
-                                className={`text-sm ${
-                                  item.completed
-                                    ? 'text-slate-400 line-through dark:text-slate-500'
-                                    : 'text-slate-700 dark:text-slate-200'
-                                }`}
+                              <button
+                                type="submit"
+                                className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
                               >
-                                {item.text}
-                              </span>
-                            </label>
-
-                            {canEdit && (
-                              <div className="flex shrink-0 items-center gap-1">
-                                {onUpdateChecklistItemText && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingChecklistId(item.id);
-                                      setEditingChecklistText(item.text);
-                                    }}
-                                    className="p-1 text-slate-400 transition-colors hover:text-indigo-600"
-                                    title={copy.editChecklistAria}
-                                    aria-label={copy.editChecklistAria}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                {onPromoteChecklistItem && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onPromoteChecklistItem(card, item.id, item.text)}
-                                    className="p-1 text-slate-400 transition-colors hover:text-emerald-600"
-                                    title={copy.promoteChecklistTitle}
-                                    aria-label={copy.promoteChecklistTitle}
-                                  >
-                                    <KanbanSquare className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteChecklistItem(card.id, item.id)}
-                                  className="p-1 text-slate-400 transition-colors hover:text-rose-500"
-                                  title={copy.deleteItemTitle}
-                                  aria-label={copy.deleteItemAria}
+                                {copy.saveBtn}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingChecklistId(null)}
+                                className="rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:text-slate-300"
+                              >
+                                {copy.cancelBtn}
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <label className="flex flex-1 cursor-pointer select-none items-center gap-2.5">
+                                <input
+                                  type="checkbox"
+                                  checked={item.completed}
+                                  disabled={!canEdit}
+                                  onChange={() => onToggleChecklistItem(card.id, item.id)}
+                                  className="h-4 w-4 cursor-pointer rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60 dark:border-slate-700"
+                                />
+                                <span
+                                  className={`text-sm ${
+                                    item.completed
+                                      ? 'text-slate-400 line-through dark:text-slate-500'
+                                      : 'text-slate-700 dark:text-slate-200'
+                                  }`}
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            )}
-                          </>
+                                  {item.text}
+                                </span>
+                              </label>
+
+                              {canEdit && (
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {onUpdateCardDetails && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setOpenMetaChecklistId((cur) => (cur === item.id ? null : item.id))
+                                      }
+                                      className={`p-1 transition-colors ${
+                                        isMetaOpen || item.assignee || item.dueDate || (item.priority && item.priority !== 'none')
+                                          ? 'text-indigo-600'
+                                          : 'text-slate-400 hover:text-indigo-600'
+                                      }`}
+                                      title={copy.subtaskMetaAria}
+                                      aria-label={copy.subtaskMetaAria}
+                                    >
+                                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  {onUpdateChecklistItemText && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingChecklistId(item.id);
+                                        setEditingChecklistText(item.text);
+                                      }}
+                                      className="p-1 text-slate-400 transition-colors hover:text-indigo-600"
+                                      title={copy.editChecklistAria}
+                                      aria-label={copy.editChecklistAria}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  {onPromoteChecklistItem && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onPromoteChecklistItem(card, item.id, item.text)}
+                                      className="p-1 text-slate-400 transition-colors hover:text-emerald-600"
+                                      title={copy.promoteChecklistTitle}
+                                      aria-label={copy.promoteChecklistTitle}
+                                    >
+                                      <KanbanSquare className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteChecklistItem(card.id, item.id)}
+                                    className="p-1 text-slate-400 transition-colors hover:text-rose-500"
+                                    title={copy.deleteItemTitle}
+                                    aria-label={copy.deleteItemAria}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+
+                        {(item.assignee || item.dueDate || (item.priority && item.priority !== 'none')) &&
+                          !isMetaOpen && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-6 font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                              {item.assignee && <span>@{item.assignee}</span>}
+                              {item.dueDate && <span className="tabular-nums">{item.dueDate}</span>}
+                              {item.priority && item.priority !== 'none' && (
+                                <span className="uppercase text-amber-600 dark:text-amber-400">
+                                  {item.priority}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                        {isMetaOpen && canEdit && onUpdateCardDetails && (
+                          <div className="mt-2 grid gap-1.5 border-t border-slate-200/80 pt-2 sm:grid-cols-3 dark:border-slate-700">
+                            <select
+                              value={item.assignee || ''}
+                              onChange={(e) => patchChecklistMeta({ assignee: e.target.value || undefined })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              <option value="">{copy.subtaskUnassigned}</option>
+                              {mergedAssignees.map((name) => (
+                                <option key={name} value={name}>
+                                  {name}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="date"
+                              value={item.dueDate || ''}
+                              onChange={(e) => patchChecklistMeta({ dueDate: e.target.value || undefined })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            />
+                            <select
+                              value={item.priority || 'none'}
+                              onChange={(e) => patchChecklistMeta({ priority: e.target.value as Priority })}
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              <option value="none">{copy.priorities.none}</option>
+                              <option value="low">{copy.priorities.low}</option>
+                              <option value="medium">{copy.priorities.medium}</option>
+                              <option value="high">{copy.priorities.high}</option>
+                              <option value="urgent">{copy.priorities.urgent}</option>
+                            </select>
+                          </div>
                         )}
                       </div>
                     );
@@ -2887,55 +3023,204 @@ function CardDetailModalContent({
                 </div>
               )}
 
-              {/* Compact Worklog Timer */}
+              {/* Milestone & Recurring Schedule */}
+              <div className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+                <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Flag className="h-3.5 w-3.5 text-amber-500" />
+                    {copy.milestoneToggle}
+                  </span>
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={Boolean(card.isMilestone)}
+                    onChange={(e) => onUpdateCardDetails(card.id, { isMilestone: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                </label>
+
+                <div>
+                  <label className="mb-1 flex items-center gap-1 text-[10px] text-slate-500">
+                    <Repeat className="h-3 w-3" />
+                    {copy.recurrenceLabel}
+                  </label>
+                  <select
+                    disabled={!canEdit}
+                    value={card.recurrence?.frequency || 'none'}
+                    onChange={(e) => {
+                      const freq = e.target.value as RecurrenceConfig['frequency'];
+                      onUpdateCardDetails(card.id, {
+                        recurrence: { frequency: freq, interval: 1 },
+                      });
+                    }}
+                    className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    <option value="none">{copy.recurrences.none}</option>
+                    <option value="daily">{copy.recurrences.daily}</option>
+                    <option value="weekly">{copy.recurrences.weekly}</option>
+                    <option value="monthly">{copy.recurrences.monthly}</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Compact Worklog Stopwatch + Session Entries */}
               {canEdit && (
-                <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2 dark:border-slate-700">
-                  <div className="flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 text-indigo-600" />
-                    <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
-                      {formattedTimer}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setTimerRunning((r) => !r)}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${
-                        timerRunning
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
-                          : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                      }`}
-                    >
-                      {timerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-                      <span>{timerRunning ? copy.timerPause : copy.timerStart}</span>
-                    </button>
-                    {(timerSeconds > 0 || timerRunning) && (
+                <div className="space-y-2 border-t border-slate-200 pt-2 dark:border-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                      <span className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-white">
+                        {formattedTimer}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          const addedHours = Math.max(
-                            0.1,
-                            Number((timerSeconds / 3600).toFixed(2))
-                          );
-                          const totalHours = Number(
-                            ((Number(loggedHoursInput) || 0) + addedHours).toFixed(2)
-                          );
-                          setTimerRunning(false);
-                          setTimerSeconds(0);
-                          setLoggedHoursInput(String(totalHours));
-                          onUpdateCardDetails(card.id, { loggedHours: totalHours });
-                          setPlanningSaved(true);
-                          window.setTimeout(() => setPlanningSaved(false), 1800);
-                        }}
-                        className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700"
+                        onClick={() => setTimerRunning((r) => !r)}
+                        className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${
+                          timerRunning
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                            : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        }`}
                       >
-                        <Square className="h-2.5 w-2.5" />
-                        <span>{copy.timerApply}</span>
+                        {timerRunning ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                        <span>{timerRunning ? copy.timerPause : copy.timerStart}</span>
                       </button>
-                    )}
+                      {(timerSeconds > 0 || timerRunning) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const elapsedSec = Math.max(60, timerSeconds);
+                            const minutes = Math.max(1, Math.round(elapsedSec / 60));
+                            const addedHours = Math.max(
+                              0.05,
+                              Number((elapsedSec / 3600).toFixed(2))
+                            );
+                            const totalHours = Number(
+                              ((Number(loggedHoursInput) || 0) + addedHours).toFixed(2)
+                            );
+                            const nowMs = Date.now();
+                            const entry: CardTimeEntry = {
+                              id: `te-${nowMs.toString(36)}`,
+                              startedAt: new Date(nowMs - elapsedSec * 1000).toISOString(),
+                              endedAt: new Date(nowMs).toISOString(),
+                              minutes,
+                              userName: userName || 'Developer',
+                              note: timerNote.trim() || undefined,
+                            };
+                            const nextEntries = [...(card.timeEntries || []), entry];
+                            setTimerRunning(false);
+                            setTimerSeconds(0);
+                            setTimerNote('');
+                            setLoggedHoursInput(String(totalHours));
+                            onUpdateCardDetails(card.id, {
+                              loggedHours: totalHours,
+                              timeEntries: nextEntries,
+                            });
+                            setPlanningSaved(true);
+                            window.setTimeout(() => setPlanningSaved(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700"
+                        >
+                          <Square className="h-2.5 w-2.5" />
+                          <span>{copy.timerApply}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {(timerRunning || timerSeconds > 0) && (
+                    <input
+                      value={timerNote}
+                      onChange={(e) => setTimerNote(e.target.value)}
+                      placeholder={copy.timerNotePlaceholder}
+                      className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  )}
+                  {Array.isArray(card.timeEntries) && card.timeEntries.length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        {copy.timeEntriesHeading} ({card.timeEntries.length})
+                      </span>
+                      <div className="max-h-24 space-y-1 overflow-y-auto pr-0.5">
+                        {card.timeEntries.slice(-4).reverse().map((te) => (
+                          <div
+                            key={te.id}
+                            className="flex items-center justify-between gap-2 rounded border border-slate-200/80 bg-white px-2 py-1 text-[10px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                          >
+                            <span className="truncate">
+                              {te.userName}
+                              {te.note ? ` · ${te.note}` : ''}
+                            </span>
+                            <span className="shrink-0 font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
+                              {te.minutes}m
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Custom Fields */}
+          {onUpdateCardDetails && customFieldDefinitions.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-[#F8F9FB] p-3 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+              <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {copy.customFieldsTitle}
+              </span>
+              <div className="space-y-2">
+                {customFieldDefinitions.map((field) => {
+                  const val = card.customFields?.[field.key] ?? '';
+                  const setFieldVal = (raw: string) => {
+                    const nextFields = { ...(card.customFields || {}) };
+                    if (!raw) {
+                      delete nextFields[field.key];
+                    } else {
+                      nextFields[field.key] = field.type === 'number' ? Number(raw) : raw;
+                    }
+                    onUpdateCardDetails(card.id, { customFields: nextFields });
+                  };
+                  return (
+                    <label key={field.id} className="block text-[10px] text-slate-500">
+                      {field.label}
+                      {field.type === 'select' ? (
+                        <select
+                          disabled={!canEdit}
+                          value={String(val)}
+                          onChange={(e) => setFieldVal(e.target.value)}
+                          className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        >
+                          <option value="">-</option>
+                          {(field.options || []).map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type={
+                            field.type === 'number'
+                              ? 'number'
+                              : field.type === 'date'
+                                ? 'date'
+                                : field.type === 'url'
+                                  ? 'url'
+                                  : 'text'
+                          }
+                          disabled={!canEdit}
+                          value={String(val)}
+                          onChange={(e) => setFieldVal(e.target.value)}
+                          placeholder={field.type === 'url' ? 'https://...' : field.label}
+                          className="mt-1 w-full rounded border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -3027,15 +3312,7 @@ function CardDetailModalContent({
             <button
               type="button"
               onClick={() => {
-                const slug =
-                  (card.title || card.id)
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-')
-                    .replace(/^-+|-+$/g, '')
-                    .slice(0, 36) || card.id;
-                const branch = itemKey
-                  ? `feat/${itemKey.toLowerCase()}-${slug}`
-                  : `feat/${slug}`;
+                const branch = buildGitBranchSlug(itemKey || card.id, card.title);
                 void navigator.clipboard.writeText(branch);
                 setCopiedKey('branch');
                 window.setTimeout(() => setCopiedKey(''), 1800);
@@ -3048,6 +3325,28 @@ function CardDetailModalContent({
                 <GitBranch className="h-3.5 w-3.5 text-indigo-500" />
               )}
               <span>{copiedKey === 'branch' ? copy.copied : copy.copyBranch}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const prompt = buildAiTaskHandoffPrompt(
+                  card,
+                  { columns, cards: allCards.length > 0 ? allCards : [card] },
+                  projectKey || 'workspace'
+                );
+                void navigator.clipboard.writeText(prompt);
+                setCopiedKey('ai');
+                window.setTimeout(() => setCopiedKey(''), 1800);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
+            >
+              {copiedKey === 'ai' ? (
+                <Check className="h-3.5 w-3.5 text-emerald-500" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+              )}
+              <span>{copiedKey === 'ai' ? copy.copied : copy.copyAiPrompt}</span>
             </button>
 
             <button

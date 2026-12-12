@@ -175,6 +175,7 @@ const COPY = {
     projDiagrams: 'Diagram Alur',
     projSchema: 'Skema Database (ERD)',
     projMembers: 'Anggota & Peran',
+    projIntake: 'Form Intake & UAT',
     projImport: 'Impor CSV',
     noQuickProjects: 'Buat proyek untuk membuka pintasan modul.',
     scopedHint: 'Menampilkan proyek milik Anda atau yang dibagikan ke email ini.',
@@ -383,6 +384,7 @@ const COPY = {
     projDiagrams: 'Flow Diagrams',
     projSchema: 'DB Schema (ERD)',
     projMembers: 'Members & Roles',
+    projIntake: 'Intake & UAT Form',
     projImport: 'Import CSV',
     noQuickProjects: 'Create a project to unlock module shortcuts.',
     scopedHint: 'Shows projects you own or workspaces shared with your email.',
@@ -1461,6 +1463,11 @@ export default function DashboardPage() {
                         },
                       ]
                     : []),
+                  {
+                    href: `/intake?project=${encodeURIComponent(activeProject.project_key)}${isLocalMode ? '&local=1' : ''}`,
+                    label: t.projIntake,
+                    Icon: CheckSquare,
+                  },
                   {
                     href: `/import?project=${encodeURIComponent(activeProject.project_key)}`,
                     label: t.projImport,

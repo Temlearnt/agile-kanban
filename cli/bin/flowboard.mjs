@@ -2,20 +2,25 @@
 import { createInterface } from 'node:readline';
 import { stdin, stdout } from 'node:process';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  buildCliHandoffPrompt,
   cardAssigneeName,
   cardEpicName,
   cardLabelNames,
+  evaluateCliCardVerify,
   normalizeCliRole,
   ROLE_PLAYBOOKS,
   SUPPORTED_ROLES,
   syncKanbanGuides,
   validateBacklogSnapshot,
 } from '../lib/kanban-guide.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const appDir = path.join(homedir(), '.flowboard');
 const authPath = path.join(appDir, 'auth.json');
@@ -174,6 +179,7 @@ const flagsWithValue = new Set([
   '--epic',
   '--assignee', '-a',
   '--output', '-o',
+  '--out',
   '--content',
 ]);
 
@@ -1457,6 +1463,127 @@ async function printRoleManual() {
   console.log(`\n${color.muted('Folder .kanban/: baca .kanban/README.md dan .kanban/AI_CONTEXT.md untuk konteks proyek & aturan edit backlog.json.')}`);
 }
 
+async function readGitWorkspaceSummary() {
+  try {
+    const [statusRes, diffRes] = await Promise.all([
+      execFileAsync('git', ['status', '--short'], { cwd: process.cwd(), timeout: 4000 }).catch(() => ({ stdout: '' })),
+      execFileAsync('git', ['diff', '--stat'], { cwd: process.cwd(), timeout: 4000 }).catch(() => ({ stdout: '' })),
+    ]);
+    const gitStatusLines = String(statusRes.stdout || '')
+      .split(/\r?\n/)
+      .map((l) => l.trimEnd())
+      .filter(Boolean);
+    return { gitStatusLines, gitDiffStat: String(diffRes.stdout || '').trim() };
+  } catch {
+    return { gitStatusLines: [], gitDiffStat: '' };
+  }
+}
+
+async function handleHandoffCommand() {
+  const positional = positionalArguments();
+  const cardId = positional[0];
+  if (!cardId) throw new Error('Gunakan handoff <CARD-ID> [--out <file.md>] [--remote] [--json].');
+  const activeRole = await getActiveRole().catch(() => 'developer');
+  const useRemote = hasFlag('--remote');
+  let snapshot = !useRemote ? await readJson(backlogPath, null) : null;
+  let card = null;
+
+  if (snapshot?.board?.cards && !useRemote) {
+    const targetLow = cardId.trim().toLowerCase();
+    card = snapshot.board.cards.find((c) => String(c?.id || '').toLowerCase() === targetLow) || null;
+  }
+
+  if (!card) {
+    const project = await requireProject();
+    const auth = await requireAuth();
+    const data = await apiRequest(auth, `/api/board?project=${encodeURIComponent(project.key)}`);
+    if (!data?.project?.data) throw new Error(`Kartu '${cardId}' tidak ditemukan di lokal maupun server.`);
+    snapshot = {
+      project: { key: data.project.project_key, name: data.project.name },
+      board: data.project.data,
+    };
+    const targetLow = cardId.trim().toLowerCase();
+    card = (data.project.data.cards || []).find((c) => String(c?.id || '').toLowerCase() === targetLow) || null;
+  }
+
+  if (!card) throw new Error(`Kartu '${cardId}' tidak ditemukan.`);
+
+  const { branch, prompt: handoffPrompt } = buildCliHandoffPrompt(card, snapshot, {
+    projectKey: snapshot?.project?.key || 'workspace',
+    activeRole,
+  });
+
+  const outFile = optionValue('--out', '');
+  if (outFile) {
+    const resolvedOut = path.resolve(process.cwd(), outFile);
+    await writeFile(resolvedOut, `${handoffPrompt}\n`, 'utf8');
+    if (jsonOutput) {
+      emit('', { cardId: card.id, branch, outFile: path.relative(process.cwd(), resolvedOut), prompt: handoffPrompt });
+    } else {
+      console.log(color.success(`Prompt AI Handoff untuk ${card.id} ditulis ke ${path.relative(process.cwd(), resolvedOut)} (branch: ${branch}).`));
+    }
+    return;
+  }
+
+  if (jsonOutput) {
+    emit('', { cardId: card.id, branch, role: activeRole, prompt: handoffPrompt });
+    return;
+  }
+  console.log(handoffPrompt);
+}
+
+async function handleVerifyCommand() {
+  const positional = positionalArguments();
+  const cardId = positional[0] || '';
+  const strict = hasFlag('--strict');
+  const snapshot = await readJson(backlogPath, null);
+  const { gitStatusLines, gitDiffStat } = await readGitWorkspaceSummary();
+
+  const report = evaluateCliCardVerify({
+    cardId,
+    snapshot,
+    gitStatusLines,
+    gitDiffStat,
+    strict,
+  });
+
+  if (jsonOutput) {
+    emit('', report);
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+
+  showHeader(
+    cardId ? `Pre-Push Verify · ${cardId.toUpperCase()}` : 'Pre-Push Verify · Workspace',
+    report.card ? `${report.card.id} (${report.card.columnId}) · branch: ${report.card.branchSlug}` : 'Pemeriksaan backlog & git workspace'
+  );
+  console.log(
+    `1. Schema & Zero-Secret : ${report.validation.ok ? color.success('OK') : ansi('31;1', `GAGAL (${report.validation.errors.length})`)} (${report.validation.stats.cards} kartu)`
+  );
+  if (report.card) {
+    console.log(
+      `2. Checklist DoD       : ${report.checklistTotal === 0 ? '0 item' : `${report.checklistDone}/${report.checklistTotal} selesai`}`
+    );
+    console.log(
+      `3. Blockers (blockedBy): ${report.blockersPending.length === 0 ? color.success('Tidak ada blocker tertunda') : color.warning(`${report.blockersPending.length} blocker belum Done`)}`
+    );
+  }
+  console.log(
+    `4. Git Workspace       : ${report.gitStatusLines.length ? `${report.gitStatusLines.length} file berubah` : 'bersih / non-git'}`
+  );
+  if (report.gitDiffStat) {
+    console.log(color.muted(report.gitDiffStat));
+  }
+  for (const w of report.warnings) console.log(color.warning(`  ! ${w}`));
+  for (const e of report.errors) console.error(ansi('31;1', `  x ${e}`));
+
+  if (report.ok) {
+    console.log(color.success('\nVERIFIED — Siap untuk `flowboard push` atau membuka Pull Request.'));
+  } else {
+    process.exitCode = 1;
+  }
+}
+
 function printGeneralHelp() {
   console.log(`FlowBoard CLI v${cliVersion} — CLI nyaman per peran & ramah Ubuntu Linux
 
@@ -1464,6 +1591,8 @@ Perintah Bergaya Linux / Ubuntu (Cepat untuk DevOps, Engineer, QA & AI):
   ls [tasks|cols|modules|envs|releases|incidents|projects]
                                Daftar item/modul/kolom (-s, -p, -m, -a, -l, -q, --me)
   cat <CARD-ID>                Tampilkan detail lengkap 1 kartu (--local / --remote / --json)
+  handoff <CARD-ID>            Generate AI Coding Task Handoff prompt + branch (--out, --json)
+  verify [CARD-ID]             Verifikasi schema, secret, checklist, blocker & git (--strict)
   grep "<kata>"                Cari kartu pada backlog lokal (-s, -p, -q, -c)
   mv <CARD-ID> <kolom>         Pindah kartu (--local untuk .kanban/backlog.json, default API)
   ps                           Lihat task aktif, environment deploy & insiden terbaru
@@ -1546,6 +1675,10 @@ try {
     emit(color.success('Panduan .kanban/README.md dan .kanban/AI_CONTEXT.md berhasil dibuat/diperbarui.'), res);
   } else if (command === 'validate' || command === 'check') {
     await handleValidateCommand();
+  } else if (command === 'handoff') {
+    await handleHandoffCommand();
+  } else if (command === 'verify') {
+    await handleVerifyCommand();
   } else if (command === 'ls') {
     await handleLsCommand();
   } else if (command === 'cat') {
@@ -1713,7 +1846,7 @@ try {
     for (const ev of rows) console.log(`${ev.created_at} · ${ev.action} · ${ev.target_type}:${ev.target_id}`);
   } else if (command === 'completion') {
     const shell = (args[0] || 'bash').toLowerCase();
-    const cmds = 'init context role man guide validate check ls cat grep mv stat ps tail logs deploy doctor login logout link config whoami task release env incident qa audit diff pull push status watch doc diagram completion update';
+    const cmds = 'init context role man guide validate check handoff verify ls cat grep mv stat ps tail logs deploy doctor login logout link config whoami task release env incident qa audit diff pull push status watch doc diagram completion update';
     if (shell === 'zsh') {
       console.log(`#compdef flowboard\n_flowboard() { compadd ${cmds}; }\ncompdef _flowboard flowboard`);
     } else {

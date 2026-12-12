@@ -23,11 +23,18 @@ import {
   ProjectModule,
   ProjectTheme,
   BoardSnapshot,
+  CustomFieldDefinition,
 } from '../../lib/types';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { generateId, getNowIso } from '../../lib/utils';
 import { matchesSmartBoardQuery, mergeBoardSnapshots } from '../../lib/ux-helpers.mjs';
 import { normalizeBoardSnapshot } from '../../lib/board-schema';
+import { evaluateWorkflowGateFailures, isDoneColumnLike } from '../../lib/workflow-gates.mjs';
+import {
+  getUpcomingDeadlineCards,
+  parseMentionHandles,
+  spawnNextRecurringCard,
+} from '../../lib/feature-engines.mjs';
 import {
   DEFAULT_PROJECT_LABELS,
   DEFAULT_PROJECT_THEME,
@@ -39,11 +46,19 @@ import {
   getBrowserLocalProjects,
   getCachedCloudBoard,
   getOfflineMutationQueue,
+  getReadLocalNotificationIds,
+  hasConfidentialPassphrase,
   hydrateLocalStoreFromDesktop,
+  isConfidentialUnlocked,
   listAllCachedAndLocalProjects,
+  listRevisionCheckpoints,
+  markLocalNotificationRead,
   removeOfflineMutation,
+  saveRevisionCheckpoint,
+  setConfidentialPassphrase,
   shouldUseLocalWorkspace,
   upsertBrowserLocalProject,
+  verifyConfidentialPassphrase,
   type LocalProjectRecord,
 } from '../../lib/local-store';
 import { useProjectLive } from '../../lib/use-project-live';
@@ -54,6 +69,15 @@ import { SettingsModal } from '../../components/SettingsModal';
 import { HistoryDrawer } from '../../components/HistoryDrawer';
 import { DownloadLocalModal } from '../../components/DownloadLocalModal';
 import { LanCollaborationModal } from '../../components/LanCollaborationModal';
+import { BoardGanttChart } from '../../components/BoardGanttChart';
+import {
+  ConfidentialLockModal,
+  CustomFieldsManagerModal,
+  RecycleBinModal,
+  TimeTravelReplayModal,
+  ConflictMergeModal,
+  type ConflictMergeState,
+} from '../../components/BoardPowerTools';
 import {
   ensureLanSessionToken,
   lanAuthHeaders,
@@ -90,6 +114,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Users,
+  History,
+  Lock,
+  Sliders,
+  Inbox,
 } from 'lucide-react';
 
 type SavedBoardFilter = { id: string; name: string; query: Record<string, unknown> };
@@ -288,6 +316,12 @@ const BOARD_COPY = {
     calUnscheduled: 'Belum Dijadwalkan',
     calDays: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
     timelineToday: 'Hari Ini',
+    trashBtn: 'Sampah',
+    replayBtn: 'Replay',
+    customFieldsBtn: 'Custom Fields',
+    bulkAssign: 'Tugaskan ke…',
+    intakeBtn: 'Form Intake',
+    confLockBtn: 'Kunci Conf.',
   },
   en: {
     defaultUser: 'User',
@@ -482,6 +516,12 @@ const BOARD_COPY = {
     calUnscheduled: 'Unscheduled Items',
     calDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
     timelineToday: 'Today',
+    trashBtn: 'Trash',
+    replayBtn: 'Replay',
+    customFieldsBtn: 'Custom Fields',
+    bulkAssign: 'Assign PIC…',
+    intakeBtn: 'Intake Form',
+    confLockBtn: 'Conf. Lock',
   },
 } as const;
 
@@ -506,15 +546,24 @@ export default function BoardPage() {
   const [comments, setComments] = useState<CardComment[]>([]);
   const [projectLabels, setProjectLabels] = useState<CardLabel[]>(DEFAULT_PROJECT_LABELS);
   const [projectModules, setProjectModules] = useState<ProjectModule[]>([]);
+  const [customFieldDefs, setCustomFieldDefs] = useState<CustomFieldDefinition[]>([]);
   const [projectTheme, setProjectTheme] = useState<ProjectTheme>(DEFAULT_PROJECT_THEME);
   const [isLocalMode, setIsLocalMode] = useState(false);
   const [bugReports, setBugReports] = useState<Record<string, CardBugReport[]>>({});
   const [designLinks, setDesignLinks] = useState<Record<string, DesignLink[]>>({});
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [readLocalNotifs, setReadLocalNotifs] = useState<Set<string>>(new Set());
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
+  const [activeCardModal, setActiveCardModal] = useState<KanbanCard | null>(null);
+  const [isTimeTravelOpen, setIsTimeTravelOpen] = useState(false);
+  const [isCustomFieldsOpen, setIsCustomFieldsOpen] = useState(false);
+  const [conflictState, setConflictState] = useState<ConflictMergeState | null>(null);
+  const [confLockMode, setConfLockMode] = useState<'unlock' | 'setup' | null>(null);
+  const [pendingConfTarget, setPendingConfTarget] = useState<{ card: KanbanCard; tab: 'detail' | 'comments' | 'history' } | null>(null);
   const [archiveSearch, setArchiveSearch] = useState('');
   const [isModulesOpen, setIsModulesOpen] = useState(false);
   const [newModuleName, setNewModuleName] = useState('');
@@ -571,6 +620,7 @@ export default function BoardPage() {
     comments: CardComment[];
     labels: CardLabel[];
     modules: ProjectModule[];
+    customFieldDefinitions: CustomFieldDefinition[];
     theme: ProjectTheme;
   }>({
     columns,
@@ -579,6 +629,7 @@ export default function BoardPage() {
     comments,
     labels: DEFAULT_PROJECT_LABELS,
     modules: [],
+    customFieldDefinitions: [],
     theme: DEFAULT_PROJECT_THEME,
   });
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -591,18 +642,28 @@ export default function BoardPage() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const addToast = useCallback((type: 'success' | 'warning' | 'error' | 'info', title: string, message?: string) => {
-    const newToast: ToastMessage = {
-      id: generateId('toast'),
-      type,
-      title,
-      message,
-    };
-    setToasts((prev) => [...prev, newToast]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== newToast.id));
-    }, 4500);
-  }, []);
+  const addToast = useCallback(
+    (
+      type: 'success' | 'warning' | 'error' | 'info',
+      title: string,
+      message?: string,
+      options?: { actionLabel?: string; onAction?: () => void; durationMs?: number }
+    ) => {
+      const newToast: ToastMessage = {
+        id: generateId('toast'),
+        type,
+        title,
+        message,
+        actionLabel: options?.actionLabel,
+        onAction: options?.onAction,
+      };
+      setToasts((prev) => [...prev, newToast]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== newToast.id));
+      }, options?.durationMs ?? 4500);
+    },
+    []
+  );
 
   const authHeader = useCallback(async () => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -645,18 +706,6 @@ export default function BoardPage() {
     setUnreadNotifications(Number(body.unread) || 0);
   }, [authHeader]);
 
-  const markNotificationsRead = async (id?: number) => {
-    if (!neon) return;
-    try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: await authHeader() },
-        body: JSON.stringify(id ? { id } : { markAllRead: true }),
-      });
-      await loadNotifications();
-    } catch { /* notifikasi akan dimuat ulang pada pemeriksaan berikutnya */ }
-  };
-
   useEffect(() => {
     let cancelled = false;
     const applyLoadedProject = (proj: {
@@ -675,6 +724,7 @@ export default function BoardPage() {
         comments: normalized.comments,
         labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
         modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+        customFieldDefinitions: Array.isArray(normalized.customFieldDefinitions) ? normalized.customFieldDefinitions : [],
         theme: normalized.theme || DEFAULT_PROJECT_THEME,
       };
       const resolvedName = proj.name || t.defaultProject;
@@ -689,7 +739,9 @@ export default function BoardPage() {
       setComments(nextBoard.comments);
       setProjectLabels(nextBoard.labels);
       setProjectModules(nextBoard.modules);
+      setCustomFieldDefs(nextBoard.customFieldDefinitions);
       setProjectTheme(nextBoard.theme);
+      setReadLocalNotifs(getReadLocalNotificationIds(proj.project_key || projectKeyRef.current));
       ensureDailyBackup(proj.project_key || projectKeyRef.current, resolvedName, {
         schemaVersion: 2,
         ...nextBoard,
@@ -938,6 +990,7 @@ export default function BoardPage() {
           comments: normalized.comments,
           labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
           modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+          customFieldDefinitions: Array.isArray(normalized.customFieldDefinitions) ? normalized.customFieldDefinitions : [],
           theme: normalized.theme || DEFAULT_PROJECT_THEME,
         };
         boardRef.current = nextBoard;
@@ -948,7 +1001,9 @@ export default function BoardPage() {
         setComments(nextBoard.comments);
         setProjectLabels(nextBoard.labels);
         setProjectModules(nextBoard.modules);
+        setCustomFieldDefs(nextBoard.customFieldDefinitions);
         setProjectTheme(nextBoard.theme);
+        saveRevisionCheckpoint(projectKey, Number(data.revision), { schemaVersion: 2, ...nextBoard }, 'LAN Sync');
       } catch {
         // ignore transient LAN polling error
       }
@@ -972,6 +1027,7 @@ export default function BoardPage() {
         comments: normalized.comments,
         labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : DEFAULT_PROJECT_LABELS,
         modules: Array.isArray(normalized.modules) ? normalized.modules : [],
+        customFieldDefinitions: Array.isArray(normalized.customFieldDefinitions) ? normalized.customFieldDefinitions : [],
         theme: normalized.theme || DEFAULT_PROJECT_THEME,
       };
       boardRef.current = nextBoard;
@@ -983,7 +1039,9 @@ export default function BoardPage() {
       setComments(nextBoard.comments);
       setProjectLabels(nextBoard.labels);
       setProjectModules(nextBoard.modules);
+      setCustomFieldDefs(nextBoard.customFieldDefinitions);
       setProjectTheme(nextBoard.theme);
+      saveRevisionCheckpoint(projectKey, Number(data.revision), { schemaVersion: 2, ...nextBoard }, 'Cloud Sync');
       cacheCloudBoard(projectKey, {
         project_key: projectKey,
         name: data.name || projectName,
@@ -1084,7 +1142,6 @@ export default function BoardPage() {
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
 
   // Modals & Drawers State
-  const [activeCardModal, setActiveCardModal] = useState<KanbanCard | null>(null);
   const [isNewCardModalOpen, setIsNewCardModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
@@ -1257,6 +1314,7 @@ export default function BoardPage() {
       comments: [...boardRef.current.comments],
       labels: [...boardRef.current.labels],
       modules: [...boardRef.current.modules],
+      customFieldDefinitions: [...boardRef.current.customFieldDefinitions],
       theme: { ...boardRef.current.theme },
     };
     const next = { ...boardRef.current, ...patch };
@@ -1270,6 +1328,7 @@ export default function BoardPage() {
     if (isLocalMode || !neon || !userIdRef.current) {
       const nextRev = revisionRef.current + 1;
       revisionRef.current = nextRev;
+      saveRevisionCheckpoint(projectKeyRef.current, nextRev, nextSnapshot);
       const localRecord: LocalProjectRecord = {
         project_key: projectKeyRef.current,
         name: projectName,
@@ -1295,6 +1354,16 @@ export default function BoardPage() {
             revisionRef.current = Number(body.revision || nextRev);
           } else if (res.status === 403 || res.status === 409) {
             const body = await res.json().catch(() => ({}));
+            if (res.status === 409 && body.serverData) {
+              setConflictState({
+                message: body.error || 'Perangkat lain memperbarui board secara bersamaan.',
+                localSnapshot: nextSnapshot,
+                serverSnapshot: normalizeBoardSnapshot(body.serverData),
+                serverRevision: Number(body.serverRevision || expectedRevision),
+                conflictCardIds: [],
+              });
+              return;
+            }
             boardRef.current = previousSnapshot;
             revisionRef.current = expectedRevision;
             setColumns(previousSnapshot.columns);
@@ -1303,6 +1372,7 @@ export default function BoardPage() {
             setComments(previousSnapshot.comments);
             setProjectLabels(previousSnapshot.labels);
             setProjectModules(previousSnapshot.modules);
+            setCustomFieldDefs(previousSnapshot.customFieldDefinitions);
             setProjectTheme(previousSnapshot.theme);
             addToast(
               'warning',
@@ -1360,6 +1430,16 @@ export default function BoardPage() {
       if (!response.ok) {
         pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
         const msg = result.error || 'Versi server berubah. Muat ulang website untuk memuat versi terbaru.';
+        if (response.status === 409 && result.serverData) {
+          setConflictState({
+            message: msg,
+            localSnapshot: nextSnapshot,
+            serverSnapshot: normalizeBoardSnapshot(result.serverData),
+            serverRevision: Number(result.serverRevision || expectedRevision),
+            conflictCardIds: Array.isArray(result.conflictCardIds) ? result.conflictCardIds : [],
+          });
+          return;
+        }
         boardRef.current = previousSnapshot;
         setColumns(previousSnapshot.columns);
         setCards(previousSnapshot.cards);
@@ -1367,6 +1447,7 @@ export default function BoardPage() {
         setComments(previousSnapshot.comments);
         setProjectLabels(previousSnapshot.labels);
         setProjectModules(previousSnapshot.modules);
+        setCustomFieldDefs(previousSnapshot.customFieldDefinitions);
         setProjectTheme(previousSnapshot.theme);
         setActiveCardModal((open) =>
           open ? previousSnapshot.cards.find((c) => c.id === open.id) || null : null
@@ -1386,11 +1467,16 @@ export default function BoardPage() {
           comments: normalized.comments,
           labels: Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : boardRef.current.labels,
           modules: Array.isArray(normalized.modules) ? normalized.modules : boardRef.current.modules,
+          customFieldDefinitions: Array.isArray(normalized.customFieldDefinitions)
+            ? normalized.customFieldDefinitions
+            : boardRef.current.customFieldDefinitions,
           theme: normalized.theme || boardRef.current.theme,
         };
         boardRef.current = latest;
         setColumns(latest.columns); setCards(latest.cards); setHistory(latest.history); setComments(latest.comments);
-        setProjectLabels(latest.labels); setProjectModules(latest.modules); setProjectTheme(latest.theme);
+        setProjectLabels(latest.labels); setProjectModules(latest.modules);
+        setCustomFieldDefs(latest.customFieldDefinitions); setProjectTheme(latest.theme);
+        saveRevisionCheckpoint(projectKeyRef.current, Number(result.revision), { schemaVersion: 2, ...latest });
         cacheCloudBoard(projectKeyRef.current, {
           project_key: projectKeyRef.current,
           name: projectName,
@@ -1452,6 +1538,13 @@ export default function BoardPage() {
         | 'estimatedHours'
         | 'loggedHours'
         | 'blockedBy'
+        | 'isMilestone'
+        | 'customFields'
+        | 'recurrence'
+        | 'timeEntries'
+        | 'checklist'
+        | 'deletedAt'
+        | 'deletedBy'
       >
     >
   ) => {
@@ -1570,26 +1663,11 @@ export default function BoardPage() {
     saveBoardPart({ modules: next });
   };
 
-  const handleShiftCardSchedule = (targetCard: KanbanCard, deltaDays: number) => {
-    const baseDue = targetCard.dueDate || todayIso || new Date().toISOString().slice(0, 10);
-    const nextDue = new Date(`${baseDue}T00:00:00Z`);
-    nextDue.setUTCDate(nextDue.getUTCDate() + deltaDays);
-    const patch: { dueDate: string; startDate?: string } = {
-      dueDate: nextDue.toISOString().slice(0, 10),
-    };
-    if (targetCard.startDate) {
-      const nextStart = new Date(`${targetCard.startDate}T00:00:00Z`);
-      nextStart.setUTCDate(nextStart.getUTCDate() + deltaDays);
-      patch.startDate = nextStart.toISOString().slice(0, 10);
-    }
-    handleUpdateCardDetails(targetCard.id, patch);
-  };
-
   const loadAttachmentsForCard = useCallback(async (cardId: string) => {
     if (!neon || !cardId) return;
     try {
       const res = await fetch(
-        `/api/attachments?project=${encodeURIComponent(projectKeyRef.current)}&cardId=${encodeURIComponent(cardId)}`,
+        `/api/attachments?project=${encodeURIComponent(projectKey)}&cardId=${encodeURIComponent(cardId)}`,
         { headers: { Authorization: await authHeader() }, cache: 'no-store' }
       );
       if (!res.ok) return;
@@ -1604,7 +1682,27 @@ export default function BoardPage() {
     } catch {
       // ignore transient errors
     }
-  }, [authHeader]);
+  }, [authHeader, projectKey]);
+
+  const openCardDetail = useCallback(
+    (card: KanbanCard, tab: 'detail' | 'comments' | 'history' = 'detail') => {
+      if (
+        isLocalMode &&
+        card.visibility === 'confidential' &&
+        hasConfidentialPassphrase(projectKey) &&
+        !isConfidentialUnlocked(projectKey)
+      ) {
+        setPendingConfTarget({ card, tab });
+        setConfLockMode('unlock');
+        return;
+      }
+      setFocusedCardId(card.id);
+      setModalInitialTab(tab);
+      setActiveCardModal(card);
+      void loadAttachmentsForCard(card.id);
+    },
+    [isLocalMode, loadAttachmentsForCard, projectKey]
+  );
 
   const itemKeyByCardId = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1637,10 +1735,7 @@ export default function BoardPage() {
           (detail.key && itemKeyByCardId[c.id]?.toLowerCase() === detail.key.toLowerCase())
       );
       if (found) {
-        setFocusedCardId(found.id);
-        setModalInitialTab('detail');
-        setActiveCardModal(found);
-        void loadAttachmentsForCard(found.id);
+        openCardDetail(found, 'detail');
       }
     };
     window.addEventListener('flowboard:board-action', onBoardAction);
@@ -1649,7 +1744,7 @@ export default function BoardPage() {
       window.removeEventListener('flowboard:board-action', onBoardAction);
       window.removeEventListener('flowboard:open-board-card', onOpenCardByKey);
     };
-  }, [cards, columns, itemKeyByCardId, loadAttachmentsForCard, userRole]);
+  }, [cards, columns, itemKeyByCardId, openCardDetail, userRole]);
 
   useEffect(() => {
     if (isAppLoading || cards.length === 0) return;
@@ -1666,13 +1761,10 @@ export default function BoardPage() {
     if (!matchedCard) return;
     deepLinkOpenedRef.current = itemParam;
     const timer = window.setTimeout(() => {
-      setFocusedCardId(matchedCard.id);
-      setModalInitialTab('detail');
-      setActiveCardModal(matchedCard);
-      void loadAttachmentsForCard(matchedCard.id);
+      openCardDetail(matchedCard, 'detail');
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [isAppLoading, cards, itemKeyByCardId, loadAttachmentsForCard]);
+  }, [isAppLoading, cards, itemKeyByCardId, openCardDetail]);
 
   const uploadAttachment = async (cardId: string, file: File) => {
     if (!neon) throw new Error('Autentikasi belum siap.');
@@ -1836,7 +1928,7 @@ export default function BoardPage() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  // --- MOVE & REORDER CARD LOGIC WITH WIP LIMIT VALIDATION ---
+  // --- MOVE & REORDER CARD LOGIC WITH WIP LIMIT + WORKFLOW BLOCKER GATE + RECURRING TASKS ---
   const handleMoveCard = (cardId: string, targetColId: string, insertBeforeCardId?: string) => {
     const card = cards.find((c) => c.id === cardId);
     if (!card) return;
@@ -1861,9 +1953,34 @@ export default function BoardPage() {
 
     if (!targetCol) return;
 
+    // Evaluate dependency blockers before transition
+    const preflightGate = evaluateWorkflowGateFailures({
+      workflowStates: [],
+      bugsByCardId: bugReports,
+      designsByCardId: designLinks,
+      movedCards: [
+        {
+          id: card.id,
+          title: card.title,
+          fromColumnId: card.columnId,
+          toColumnId: targetColId,
+          targetColumnName: targetCol.name,
+        },
+      ],
+      allCards: cards.filter((c) => !c.archived && !c.deletedAt),
+      columns,
+      enforceBlockers: true,
+    });
+    if (preflightGate.blocked && preflightGate.failures.length > 0) {
+      addToast('warning', t.gateBlockedTitle, preflightGate.failures[0].reason);
+      return;
+    }
+
     // Check WIP limit on target column
     if (targetCol.wipLimit !== null) {
-      const currentCardsInTarget = cards.filter((c) => !c.archived && c.columnId === targetColId).length;
+      const currentCardsInTarget = cards.filter(
+        (c) => !c.archived && !c.deletedAt && c.columnId === targetColId
+      ).length;
       if (currentCardsInTarget >= targetCol.wipLimit) {
         addToast(
           'warning',
@@ -1885,6 +2002,19 @@ export default function BoardPage() {
           : without.concat(movedCard);
     } else {
       updatedCards = cards.map((c) => (c.id === cardId ? movedCard : c));
+    }
+
+    let spawnedRecurringCard: KanbanCard | null = null;
+    if (
+      isDoneColumnLike(targetCol.id, targetCol.name) &&
+      card.recurrence?.frequency &&
+      card.recurrence.frequency !== 'none'
+    ) {
+      const resetColId = columns[0]?.id || 'todo';
+      spawnedRecurringCard = spawnNextRecurringCard(movedCard, resetColId) as KanbanCard | null;
+      if (spawnedRecurringCard) {
+        updatedCards = [spawnedRecurringCard, ...updatedCards];
+      }
     }
 
     saveCards(updatedCards);
@@ -1914,6 +2044,14 @@ export default function BoardPage() {
       'Kartu Berhasil Dipindahkan',
       `"${card.title}" dipindahkan ke ${targetCol.name}.`
     );
+
+    if (spawnedRecurringCard) {
+      addToast(
+        'info',
+        lang === 'id' ? 'Tugas Berulang Dibuat' : 'Recurring Task Created',
+        `${spawnedRecurringCard.title} (${spawnedRecurringCard.dueDate || '—'})`
+      );
+    }
 
     if (/done|selesai|complete/i.test(targetCol.name)) {
       const openBugs = (bugReports[cardId] || []).filter(
@@ -2032,26 +2170,58 @@ export default function BoardPage() {
     addToast('success', 'Kartu Berhasil Dibuat', `"${newCard.title}" siap dikerjakan.`);
   };
 
-  const handleDeleteCard = (cardId: string) => {
+  const handleRestoreFromTrash = (cardId: string) => {
+    const updated = boardRef.current.cards.map((c) =>
+      c.id === cardId ? { ...c, deletedAt: undefined, deletedBy: undefined, updatedAt: getNowIso() } : c
+    );
+    saveCards(updated);
+    addToast('success', t.cardRestoredToast, lang === 'id' ? 'Kartu dikembalikan ke papan.' : 'Card restored from Recycle Bin.');
+  };
 
+  const handlePurgeCard = (cardId: string) => {
+    saveCards(boardRef.current.cards.filter((c) => c.id !== cardId));
+    addToast('info', lang === 'id' ? 'Dihapus Permanen' : 'Permanently Deleted');
+  };
+
+  const handleEmptyTrash = () => {
+    saveCards(boardRef.current.cards.filter((c) => !c.deletedAt));
+    addToast('info', lang === 'id' ? 'Recycle Bin Dikosongkan' : 'Recycle Bin Emptied');
+  };
+
+  const handleDeleteCard = (cardId: string) => {
     const card = cards.find((c) => c.id === cardId);
-    const updated = cards.filter((c) => c.id !== cardId);
+    if (!card) return;
+    if (card.deletedAt) {
+      handlePurgeCard(cardId);
+      return;
+    }
+    const now = getNowIso();
+    const updated = cards.map((c) =>
+      c.id === cardId ? { ...c, deletedAt: now, deletedBy: userName, pinned: false, updatedAt: now } : c
+    );
     saveCards(updated);
 
-    if (card) {
-      const historyEntry: CardHistoryItem = {
-        id: generateId('hist'),
-        cardId,
-        cardTitle: card.title,
-        action: 'Menghapus kartu',
-        userName,
-        userRole,
-        timestamp: getNowIso(),
-      };
-      saveHistory([historyEntry, ...history]);
-    }
+    const historyEntry: CardHistoryItem = {
+      id: generateId('hist'),
+      cardId,
+      cardTitle: card.title,
+      action: 'Memindahkan kartu ke Recycle Bin',
+      userName,
+      userRole,
+      timestamp: now,
+    };
+    saveHistory([historyEntry, ...history]);
 
-    addToast('info', 'Kartu Dihapus', 'Kartu telah berhasil dihapus dari papan.');
+    addToast(
+      'info',
+      lang === 'id' ? 'Dipindahkan ke Recycle Bin' : 'Moved to Recycle Bin',
+      `"${card.title}"`,
+      {
+        actionLabel: lang === 'id' ? 'Urungkan' : 'Undo',
+        durationMs: 8000,
+        onAction: () => handleRestoreFromTrash(cardId),
+      }
+    );
   };
 
   const toggleCardSelection = (cardId: string) => {
@@ -2097,13 +2267,55 @@ export default function BoardPage() {
     setSelectedCardIds([]);
   };
 
+  const handleBulkAssign = (assigneeName: string) => {
+    if (!assigneeName || selectedCardIds.length === 0) return;
+    const selectedSet = new Set(selectedCardIds);
+    const initials = assigneeName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'PIC';
+    saveCards(
+      cards.map((c) =>
+        selectedSet.has(c.id)
+          ? { ...c, assignee: { name: assigneeName, initials }, updatedAt: getNowIso() }
+          : c
+      )
+    );
+    addToast('success', lang === 'id' ? 'PIC Diperbarui' : 'Assignee Updated', `${selectedCardIds.length} → ${assigneeName}`);
+    setSelectedCardIds([]);
+  };
+
   const handleBulkDelete = () => {
     if (selectedCardIds.length === 0) return;
-    const selectedSet = new Set(selectedCardIds);
+    const selectedIdsSnapshot = [...selectedCardIds];
+    const selectedSet = new Set(selectedIdsSnapshot);
     const count = selectedSet.size;
-    saveCards(cards.filter((c) => !selectedSet.has(c.id)));
+    const now = getNowIso();
+    saveCards(
+      cards.map((c) =>
+        selectedSet.has(c.id) ? { ...c, deletedAt: now, deletedBy: userName, pinned: false, updatedAt: now } : c
+      )
+    );
     setSelectedCardIds([]);
-    addToast('info', 'Kartu Dihapus', `${count} kartu dihapus dari papan.`);
+    addToast(
+      'info',
+      lang === 'id' ? 'Dipindahkan ke Recycle Bin' : 'Moved to Recycle Bin',
+      `${count} ${t.cardsSuffix}`,
+      {
+        actionLabel: lang === 'id' ? 'Urungkan' : 'Undo',
+        durationMs: 8000,
+        onAction: () => {
+          const restoreSet = new Set(selectedIdsSnapshot);
+          saveCards(
+            boardRef.current.cards.map((c) =>
+              restoreSet.has(c.id) ? { ...c, deletedAt: undefined, deletedBy: undefined, updatedAt: getNowIso() } : c
+            )
+          );
+        },
+      }
+    );
   };
 
   // --- CHECKLIST HANDLERS ---
@@ -2249,11 +2461,32 @@ export default function BoardPage() {
     addToast('success', t.checklistPromotedTitle, `"${text}" -> ${targetCol?.name || targetColId}`);
   };
 
-  // --- COMMENTS HANDLER ---
+  // --- COMMENTS HANDLER (Cloud + Local Offline @mention) ---
   const handleAddComment = async (cardId: string, text: string) => {
-    if (!neon) return;
+    const clean = text.trim();
+    if (!clean) return;
+    if (isLocalMode || !neon || !userIdRef.current) {
+      const localComment: CardComment = {
+        id: generateId('cmt'),
+        cardId,
+        userName,
+        userRole,
+        text: clean,
+        createdAt: getNowIso(),
+      };
+      const nextComments = [...comments, localComment];
+      setComments(nextComments);
+      saveBoardPart({ comments: nextComments }, [cardId]);
+      const mentions = parseMentionHandles(clean);
+      addToast(
+        'success',
+        lang === 'id' ? 'Komentar Tersimpan' : 'Comment Saved',
+        mentions.length > 0 ? `@${mentions.join(', @')}` : undefined
+      );
+      return;
+    }
     try {
-      const response = await fetch('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: JSON.stringify({ project: projectKeyRef.current, cardId, text }) });
+      const response = await fetch('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await neon.auth.getJWTToken(false)}` }, body: JSON.stringify({ project: projectKeyRef.current, cardId, text: clean }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Komentar gagal dikirim.');
       const saved = result.comment as CardComment;
@@ -2315,6 +2548,9 @@ export default function BoardPage() {
     const nextLabels =
       Array.isArray(normalized.labels) && normalized.labels.length > 0 ? normalized.labels : projectLabels;
     const nextModules = Array.isArray(normalized.modules) ? normalized.modules : projectModules;
+    const nextCustomFields = Array.isArray(normalized.customFieldDefinitions)
+      ? normalized.customFieldDefinitions
+      : customFieldDefs;
     const nextTheme = normalized.theme || projectTheme;
 
     setColumns(nextColumns);
@@ -2323,6 +2559,7 @@ export default function BoardPage() {
     setComments(nextComments);
     setProjectLabels(nextLabels);
     setProjectModules(nextModules);
+    setCustomFieldDefs(nextCustomFields);
     setProjectTheme(nextTheme);
     saveBoardPart({
       columns: nextColumns,
@@ -2331,6 +2568,7 @@ export default function BoardPage() {
       comments: nextComments,
       labels: nextLabels,
       modules: nextModules,
+      customFieldDefinitions: nextCustomFields,
       theme: nextTheme,
     });
   };
@@ -2357,6 +2595,7 @@ export default function BoardPage() {
                 comments,
                 labels: projectLabels,
                 modules: projectModules,
+                customFieldDefinitions: customFieldDefs,
                 theme: projectTheme,
               },
               parsed
@@ -2371,6 +2610,7 @@ export default function BoardPage() {
               comments: parsed.comments || [],
               labels: parsed.labels || projectLabels,
               modules: parsed.modules || [],
+              customFieldDefinitions: parsed.customFieldDefinitions || customFieldDefs,
               theme: parsed.theme || projectTheme,
             });
           }
@@ -2388,13 +2628,89 @@ export default function BoardPage() {
   const handleRestoreSnapshot = (snapshot: BoardSnapshot) => {
     if (!snapshot || !Array.isArray(snapshot.cards) || !Array.isArray(snapshot.columns)) return;
     applyImportedSnapshot(snapshot);
-    addToast('success', t.cardRestoredToast, 'Snapshot harian berhasil dipulihkan.');
+    addToast('success', t.cardRestoredToast, 'Snapshot berhasil dipulihkan.');
   };
 
-  // Separate active cards from archived cards (OpenBoard Archive Parity)
-  const activeCards = useMemo(() => cards.filter((c) => !c.archived), [cards]);
-  const archivedCards = useMemo(() => cards.filter((c) => Boolean(c.archived)), [cards]);
+  // Separate active cards, archived cards, and soft-deleted Recycle Bin cards
+  const activeCards = useMemo(() => cards.filter((c) => !c.archived && !c.deletedAt), [cards]);
+  const archivedCards = useMemo(() => cards.filter((c) => Boolean(c.archived) && !c.deletedAt), [cards]);
+  const trashedCards = useMemo(() => cards.filter((c) => Boolean(c.deletedAt)), [cards]);
   const pinnedCards = useMemo(() => activeCards.filter((c) => Boolean(c.pinned)), [activeCards]);
+
+  // Smart In-App Notifications (@mentions + Deadline H-1) merged cleanly for both Local & Online mode
+  const smartLocalNotifications = useMemo(() => {
+    const items: Array<{
+      id: string;
+      kind: string;
+      item_key?: string | null;
+      item_title?: string | null;
+      created_at: string;
+      cardId?: string;
+    }> = [];
+    if (todayIso) {
+      const dueSoon = getUpcomingDeadlineCards(activeCards, columns, todayIso);
+      for (const d of dueSoon) {
+        const due = d.card.dueDate || '';
+        items.push({
+          id: `due-${d.card.id}-${due}`,
+          kind:
+            d.status === 'overdue'
+              ? 'deadline.overdue'
+              : d.status === 'today'
+                ? 'deadline.today'
+                : 'deadline.h-1',
+          item_key: due,
+          item_title: d.card.title,
+          created_at: due ? `${due}T09:00:00Z` : '',
+          cardId: d.card.id,
+        });
+      }
+    }
+    for (const cmt of comments.slice(-20)) {
+      const mentions = parseMentionHandles(cmt.text || '');
+      if (mentions.length === 0) continue;
+      const targetCard = activeCards.find((c) => c.id === cmt.cardId);
+      if (!targetCard) continue;
+      items.push({
+        id: `mention-${cmt.id}`,
+        kind: `mention @${mentions.join(', @')}`,
+        item_key: cmt.userName,
+        item_title: `${targetCard.title}: "${cmt.text.slice(0, 48)}"`,
+        created_at: cmt.createdAt || '',
+        cardId: cmt.cardId,
+      });
+    }
+    return [...items].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20);
+  }, [activeCards, columns, comments, todayIso]);
+
+  const effectiveUnreadCount = useMemo(() => {
+    const localUnread = smartLocalNotifications.filter((n) => !readLocalNotifs.has(n.id)).length;
+    return isLocalMode ? localUnread : unreadNotifications + localUnread;
+  }, [isLocalMode, unreadNotifications, smartLocalNotifications, readLocalNotifs]);
+
+  const markNotificationsRead = async (id?: number | string) => {
+    if (typeof id === 'string') {
+      const next = markLocalNotificationRead(projectKey, id);
+      setReadLocalNotifs(next);
+      return;
+    }
+    if (isLocalMode || !neon) {
+      let next = getReadLocalNotificationIds(projectKey);
+      for (const item of smartLocalNotifications) {
+        next = markLocalNotificationRead(projectKey, item.id);
+      }
+      setReadLocalNotifs(next);
+      return;
+    }
+    try {
+      await fetch('/api/notifications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: await authHeader() },
+        body: JSON.stringify(id ? { id } : { markAllRead: true }),
+      });
+      await loadNotifications();
+    } catch { /* notifikasi akan dimuat ulang pada pemeriksaan berikutnya */ }
+  };
 
   // Aggregate Modules / Epics with progress + pin state
   const modulesSummary = useMemo(() => {
@@ -2720,13 +3036,16 @@ export default function BoardPage() {
           isSettingsOpen ||
           isShortcutsModalOpen ||
           isArchiveOpen ||
+          isTrashOpen ||
+          isTimeTravelOpen ||
+          isCustomFieldsOpen ||
+          confLockMode ||
+          conflictState ||
           isModulesOpen ||
           isDownloadLocalOpen
       ),
       onOpenCard: (card, tab) => {
-        setModalInitialTab(tab);
-        setActiveCardModal(card);
-        void loadAttachmentsForCard(card.id);
+        openCardDetail(card, tab);
       },
       onMovePrev: (card) => {
         const colIdx = columns.findIndex((c) => c.id === card.columnId);
@@ -2797,6 +3116,11 @@ export default function BoardPage() {
     const cardQa = opsCardSignals.qaByCardId[card.id];
     const inActiveSprint = opsCardSignals.activeSprintCardIds.has(card.id);
     const cardKey = itemKeyByCardId[card.id];
+    const isConfMasked =
+      isLocalMode &&
+      card.visibility === 'confidential' &&
+      hasConfidentialPassphrase(projectKey) &&
+      !isConfidentialUnlocked(projectKey);
 
     return (
       <div
@@ -2820,12 +3144,7 @@ export default function BoardPage() {
           if (!isDraggable) return;
           handleDrop(e, column.id, card.id);
         }}
-        onClick={() => {
-          setFocusedCardId(card.id);
-          setModalInitialTab('detail');
-          setActiveCardModal(card);
-          void loadAttachmentsForCard(card.id);
-        }}
+        onClick={() => openCardDetail(card, 'detail')}
         className={`group p-3.5 rounded-xl bg-white dark:bg-slate-900 border transition-colors hover:border-indigo-300 flex flex-col gap-2 text-left select-none relative ${
           isDropBefore ? 'border-t-2 border-t-indigo-600' : ''
         } ${
@@ -3069,8 +3388,8 @@ export default function BoardPage() {
 
         {/* Card Description Snippet */}
         {roleLens !== 'pm' && card.description && (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
-            {card.description}
+          <p className={`text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed ${isConfMasked ? 'blur-xs select-none' : ''}`}>
+            {isConfMasked ? 'Confidential card locked' : card.description}
           </p>
         )}
 
@@ -3180,13 +3499,13 @@ export default function BoardPage() {
                 type="button"
                 onClick={() => setIsNotificationsOpen((open) => !open)}
                 className="relative rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-                aria-label={`${t.notifications}${unreadNotifications ? `, ${unreadNotifications} ${t.unreadLabel}` : ''}`}
+                aria-label={`${t.notifications}${effectiveUnreadCount ? `, ${effectiveUnreadCount} ${t.unreadLabel}` : ''}`}
                 aria-expanded={isNotificationsOpen}
               >
                 <Bell className="h-4 w-4" />
-                {unreadNotifications > 0 && (
+                {effectiveUnreadCount > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white tabular-nums">
-                    {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    {effectiveUnreadCount > 9 ? '9+' : effectiveUnreadCount}
                   </span>
                 )}
               </button>
@@ -3196,7 +3515,7 @@ export default function BoardPage() {
                     <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                       {t.notifications}
                     </p>
-                    {unreadNotifications > 0 && (
+                    {effectiveUnreadCount > 0 && (
                       <button
                         type="button"
                         onClick={() => void markNotificationsRead()}
@@ -3209,7 +3528,7 @@ export default function BoardPage() {
                   <div className="max-h-72 space-y-1 overflow-y-auto">
                     {notifications.map((notification) => (
                       <button
-                        key={notification.id}
+                        key={`srv-${notification.id}`}
                         type="button"
                         onClick={() => void markNotificationsRead(notification.id)}
                         className={`block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${notification.read_at ? 'opacity-60' : ''}`}
@@ -3226,7 +3545,35 @@ export default function BoardPage() {
                         </p>
                       </button>
                     ))}
-                    {!notifications.length && (
+                    {smartLocalNotifications.map((smart) => {
+                      const isRead = readLocalNotifs.has(smart.id);
+                      return (
+                        <button
+                          key={smart.id}
+                          type="button"
+                          onClick={() => {
+                            void markNotificationsRead(smart.id);
+                            if (smart.cardId) {
+                              const found = activeCards.find((c) => c.id === smart.cardId);
+                              if (found) {
+                                setIsNotificationsOpen(false);
+                                openCardDetail(found, 'detail');
+                              }
+                            }
+                          }}
+                          className={`block w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${isRead ? 'opacity-55' : ''}`}
+                        >
+                          <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                            {smart.item_key ? `${smart.item_key} · ` : ''}
+                            {smart.kind.replace(/[._]/g, ' ')}
+                          </p>
+                          {smart.item_title && (
+                            <p className="truncate text-[11px] text-slate-500">{smart.item_title}</p>
+                          )}
+                        </button>
+                      );
+                    })}
+                    {!notifications.length && !smartLocalNotifications.length && (
                       <p className="py-6 text-center text-xs text-slate-400">{t.noNotifications}</p>
                     )}
                   </div>
@@ -3605,23 +3952,79 @@ export default function BoardPage() {
               )}
             </button>
 
-            {isLocalMode && (
+            <button
+              type="button"
+              onClick={() => setIsTrashOpen(true)}
+              title={t.trashBtn}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">{t.trashBtn}</span>
+              {trashedCards.length > 0 && (
+                <span className="rounded bg-rose-100 px-1 font-mono text-[10px] font-semibold text-rose-700 tabular-nums dark:bg-rose-950 dark:text-rose-300">
+                  {trashedCards.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsTimeTravelOpen(true)}
+              title={t.replayBtn}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <History className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">{t.replayBtn}</span>
+            </button>
+
+            {userRole !== 'viewer' && (
               <button
                 type="button"
-                onClick={() => setIsLanCollabOpen(true)}
-                title={lang === 'id' ? 'Kolaborasi WiFi LAN & Role Anggota' : 'WiFi LAN Collab & Roles'}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                onClick={() => setIsCustomFieldsOpen(true)}
+                title={t.customFieldsBtn}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
               >
-                <Users className="h-3.5 w-3.5" />
-                <span className="hidden md:inline">
-                  {lang === 'id' ? 'Tim WiFi' : 'WiFi Team'} ({userRole})
-                </span>
-                {lanPeers.filter((p) => p.online).length > 1 && (
-                  <span className="rounded bg-emerald-600 px-1 font-mono text-[10px] text-white tabular-nums">
-                    {lanPeers.filter((p) => p.online).length}
-                  </span>
-                )}
+                <Sliders className="h-3.5 w-3.5" />
+                <span className="hidden 2xl:inline">{t.customFieldsBtn}</span>
               </button>
+            )}
+
+            <Link
+              href={`/intake?project=${encodeURIComponent(projectKey)}${isLocalMode ? '&local=1' : ''}`}
+              title={t.intakeBtn}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            >
+              <Inbox className="h-3.5 w-3.5" />
+              <span className="hidden 2xl:inline">{t.intakeBtn}</span>
+            </Link>
+
+            {isLocalMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfLockMode('setup')}
+                  title={t.confLockBtn}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLanCollabOpen(true)}
+                  title={lang === 'id' ? 'Kolaborasi WiFi LAN & Role Anggota' : 'WiFi LAN Collab & Roles'}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">
+                    {lang === 'id' ? 'Tim WiFi' : 'WiFi Team'} ({userRole})
+                  </span>
+                  {lanPeers.filter((p) => p.online).length > 1 && (
+                    <span className="rounded bg-emerald-600 px-1 font-mono text-[10px] text-white tabular-nums">
+                      {lanPeers.filter((p) => p.online).length}
+                    </span>
+                  )}
+                </button>
+              </>
             )}
 
             <button
@@ -3664,12 +4067,7 @@ export default function BoardPage() {
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    setFocusedCardId(pCard.id);
-                    setModalInitialTab('detail');
-                    setActiveCardModal(pCard);
-                    void loadAttachmentsForCard(pCard.id);
-                  }}
+                  onClick={() => openCardDetail(pCard, 'detail')}
                   className="max-w-[160px] truncate hover:text-indigo-600 dark:hover:text-indigo-400"
                 >
                   {itemKeyByCardId[pCard.id] ? `${itemKeyByCardId[pCard.id]} · ` : ''}
@@ -3749,6 +4147,18 @@ export default function BoardPage() {
                 <option value="medium">{t.prioMedium}</option>
                 <option value="low">{t.prioLow}</option>
                 <option value="none">{t.prioNone}</option>
+              </select>
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) handleBulkAssign(e.target.value);
+                }}
+                className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-100"
+              >
+                <option value="">{t.bulkAssign}</option>
+                {assigneeOptions.map((pic) => (
+                  <option key={pic} value={pic}>{pic}</option>
+                ))}
               </select>
               <button
                 type="button"
@@ -3992,10 +4402,7 @@ export default function BoardPage() {
                   {filteredCards.map((card) => (
                     <tr
                       key={card.id}
-                      onClick={() => {
-                        setActiveCardModal(card);
-                        void loadAttachmentsForCard(card.id);
-                      }}
+                      onClick={() => openCardDetail(card, 'detail')}
                       className="cursor-pointer border-b border-slate-100 hover:bg-indigo-50/40 dark:border-slate-800 dark:hover:bg-slate-800/60"
                     >
                       <td className="p-3.5 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
@@ -4137,10 +4544,7 @@ export default function BoardPage() {
                                 <button
                                   key={card.id}
                                   type="button"
-                                  onClick={() => {
-                                    setActiveCardModal(card);
-                                    void loadAttachmentsForCard(card.id);
-                                  }}
+                                  onClick={() => openCardDetail(card, 'detail')}
                                   className={`block w-full truncate rounded px-1.5 py-1 text-left text-[11px] font-medium transition-colors ${
                                     card.priority === 'high'
                                       ? 'bg-rose-50 text-rose-800 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-200'
@@ -4169,10 +4573,7 @@ export default function BoardPage() {
                         <button
                           key={card.id}
                           type="button"
-                          onClick={() => {
-                            setActiveCardModal(card);
-                            void loadAttachmentsForCard(card.id);
-                          }}
+                          onClick={() => openCardDetail(card, 'detail')}
                           className="rounded-lg border border-slate-200 bg-[#F8F9FB] px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
                           {itemKeyByCardId[card.id] ? (
@@ -4190,183 +4591,20 @@ export default function BoardPage() {
             );
           })()}
 
-          {boardView === 'timeline' && (() => {
-            const fallbackStart = todayIso || '2026-01-01';
-            const parsedRanges = filteredCards.map((card) => {
-              const startIso = card.startDate || card.createdAt?.slice(0, 10) || fallbackStart;
-              const endIso = card.dueDate || startIso;
-              const sMs = new Date(`${startIso}T00:00:00Z`).getTime();
-              const eMs = Math.max(sMs, new Date(`${endIso}T00:00:00Z`).getTime());
-              return { card, startIso, endIso, sMs, eMs };
-            });
-            const allMs = parsedRanges.flatMap((r) => [r.sMs, r.eMs]);
-            const rawMin = allMs.length ? Math.min(...allMs) : new Date(`${fallbackStart}T00:00:00Z`).getTime();
-            const rawMax = allMs.length ? Math.max(...allMs) : rawMin + 21 * 86400000;
-            const windowStartMs = rawMin - 2 * 86400000;
-            const windowEndMs = Math.max(rawMax + 3 * 86400000, windowStartMs + 14 * 86400000);
-            const totalWindowMs = Math.max(86400000, windowEndMs - windowStartMs);
-
-            const ticks: Array<{ label: string; leftPct: number }> = [];
-            for (let i = 0; i <= 4; i += 1) {
-              const tMs = windowStartMs + (totalWindowMs * i) / 4;
-              const d = new Date(tMs);
-              ticks.push({
-                label: d.toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
-                leftPct: i * 25,
-              });
-            }
-            const todayMs = todayIso ? new Date(`${todayIso}T00:00:00Z`).getTime() : null;
-            const todayPct =
-              todayMs !== null && todayMs >= windowStartMs && todayMs <= windowEndMs
-                ? ((todayMs - windowStartMs) / totalWindowMs) * 100
-                : null;
-
-            return (
-              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <p className="text-xs text-slate-500 dark:text-slate-400">{t.timelineHint}</p>
-
-                {/* Date Axis Header */}
-                <div className="hidden md:grid md:grid-cols-[minmax(200px,1fr)_2fr_auto] items-center gap-3 border-b border-slate-200 pb-2 dark:border-slate-800">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    {t.listTitle}
-                  </span>
-                  <div className="relative h-5 font-mono text-[10px] tabular-nums text-slate-400">
-                    {ticks.map((tick, idx) => (
-                      <span
-                        key={idx}
-                        style={{ left: `${tick.leftPct}%` }}
-                        className={`absolute top-0 ${idx === 4 ? '-translate-x-full' : idx > 0 ? '-translate-x-1/2' : ''}`}
-                      >
-                        {tick.label}
-                      </span>
-                    ))}
-                  </div>
-                  {userRole !== 'viewer' && <span className="w-16" />}
-                </div>
-
-                {parsedRanges.map(({ card, sMs, eMs }) => {
-                  const spanDays = Math.max(1, Math.ceil((eMs - sMs) / 86400000) + 1);
-                  const leftPct = Math.max(0, Math.min(96, ((sMs - windowStartMs) / totalWindowMs) * 100));
-                  const widthPct = Math.max(3, Math.min(100 - leftPct, ((spanDays * 86400000) / totalWindowMs) * 100));
-                  const blockerItems = Array.isArray(card.blockedBy) ? card.blockedBy : [];
-                  return (
-                    <div
-                      key={card.id}
-                      className="grid w-full grid-cols-1 items-center gap-3 rounded-lg border border-transparent p-2 transition-colors hover:border-slate-200 hover:bg-slate-50 md:grid-cols-[minmax(200px,1fr)_2fr_auto] dark:hover:border-slate-700 dark:hover:bg-slate-800/70"
-                    >
-                      <div className="min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveCardModal(card);
-                            void loadAttachmentsForCard(card.id);
-                          }}
-                          className="block w-full truncate text-left text-xs font-semibold text-slate-900 hover:text-indigo-600 dark:text-slate-100 dark:hover:text-indigo-400"
-                        >
-                          {itemKeyByCardId[card.id] ? (
-                            <span className="mr-1.5 font-mono text-[10px] text-indigo-600 dark:text-indigo-400">
-                              {itemKeyByCardId[card.id]}
-                            </span>
-                          ) : null}
-                          {card.title}
-                        </button>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                          <span>
-                            {card.startDate ? `${card.startDate} → ` : ''}
-                            {card.dueDate || t.noTarget}
-                          </span>
-                          {blockerItems.length > 0 && (
-                            <span className="inline-flex flex-wrap items-center gap-1 text-amber-700 dark:text-amber-300">
-                              · {t.blockedByLabel}
-                              {blockerItems.map((b) => {
-                                const found = cards.find(
-                                  (c) =>
-                                    c.id === b ||
-                                    c.title === b ||
-                                    itemKeyByCardId[c.id]?.toLowerCase() === b.toLowerCase()
-                                );
-                                return (
-                                  <button
-                                    key={b}
-                                    type="button"
-                                    onClick={() => {
-                                      if (found) {
-                                        setActiveCardModal(found);
-                                        void loadAttachmentsForCard(found.id);
-                                      }
-                                    }}
-                                    className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300"
-                                  >
-                                    {found ? itemKeyByCardId[found.id] || found.title.slice(0, 14) : b}
-                                  </button>
-                                );
-                              })}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveCardModal(card);
-                          void loadAttachmentsForCard(card.id);
-                        }}
-                        className="relative h-5 w-full overflow-hidden rounded-full bg-slate-100 text-left dark:bg-slate-800"
-                        title={`${spanDays} ${t.daysSuffix}`}
-                      >
-                        {todayPct !== null && (
-                          <span
-                            title={t.timelineToday}
-                            style={{ left: `${todayPct}%` }}
-                            className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-500/80"
-                          />
-                        )}
-                        <span
-                          className={`absolute top-0.5 h-4 rounded-full ${
-                            card.priority === 'urgent'
-                              ? 'bg-rose-700'
-                              : card.priority === 'high'
-                                ? 'bg-rose-500'
-                                : card.priority === 'medium'
-                                  ? 'bg-indigo-600 dark:bg-indigo-500'
-                                  : 'bg-slate-500'
-                          }`}
-                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                        />
-                      </button>
-
-                      {userRole !== 'viewer' && (
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleShiftCardSchedule(card, -1)}
-                            title={t.shiftMinusDay}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                          >
-                            -1d
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleShiftCardSchedule(card, 1)}
-                            title={t.shiftPlusDay}
-                            className="rounded-md border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-                          >
-                            +1d
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {filteredCards.length === 0 && (
-                  <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                    {t.noFilterMatch}
-                  </p>
-                )}
-              </div>
-            );
-          })()}
+          {boardView === 'timeline' && (
+            <BoardGanttChart
+              cards={filteredCards}
+              columns={columns}
+              itemKeyByCardId={itemKeyByCardId}
+              todayIso={todayIso}
+              userRole={userRole}
+              lang={lang}
+              onOpenCard={(card) => openCardDetail(card, 'detail')}
+              onUpdateSchedule={(card, startDate, dueDate) =>
+                handleUpdateCardDetails(card.id, { startDate, dueDate })
+              }
+            />
+          )}
         </div>}
       </main>
 
@@ -4419,6 +4657,8 @@ export default function BoardPage() {
         onMarkDone={handleMarkDone}
         assigneeOptions={assigneeOptions}
         dependencyOptions={dependencyOptions}
+        customFieldDefinitions={customFieldDefs}
+        allCards={activeCards}
       />
 
       <NewCardModal
@@ -4704,6 +4944,88 @@ export default function BoardPage() {
         onRoleUpdated={(me) => {
           setUserName(me.displayName);
           setUserRole(me.role);
+        }}
+      />
+
+      <RecycleBinModal
+        isOpen={isTrashOpen}
+        onClose={() => setIsTrashOpen(false)}
+        trashedCards={trashedCards}
+        columns={columns}
+        canEdit={userRole !== 'viewer'}
+        lang={lang}
+        onRestoreCard={handleRestoreFromTrash}
+        onPurgeCard={handlePurgeCard}
+        onEmptyTrash={handleEmptyTrash}
+      />
+
+      <ConflictMergeModal
+        conflict={conflictState}
+        columns={columns}
+        lang={lang}
+        onClose={() => setConflictState(null)}
+        onUseServerAll={() => {
+          if (!conflictState) return;
+          revisionRef.current = conflictState.serverRevision;
+          applyImportedSnapshot(conflictState.serverSnapshot);
+          setConflictState(null);
+        }}
+        onResolve={(mergedCards, serverRev) => {
+          revisionRef.current = serverRev;
+          saveCards(mergedCards);
+          setConflictState(null);
+          addToast('success', lang === 'id' ? 'Konflik Digabung' : 'Conflict Merged');
+        }}
+      />
+
+      <TimeTravelReplayModal
+        isOpen={isTimeTravelOpen}
+        onClose={() => setIsTimeTravelOpen(false)}
+        checkpoints={isTimeTravelOpen ? listRevisionCheckpoints(projectKey) : []}
+        canEdit={userRole !== 'viewer'}
+        lang={lang}
+        onRestoreSnapshot={handleRestoreSnapshot}
+      />
+
+      <CustomFieldsManagerModal
+        isOpen={isCustomFieldsOpen}
+        onClose={() => setIsCustomFieldsOpen(false)}
+        definitions={customFieldDefs}
+        lang={lang}
+        onSaveDefinitions={(nextDefs) => {
+          setCustomFieldDefs(nextDefs);
+          saveBoardPart({ customFieldDefinitions: nextDefs });
+        }}
+      />
+
+      <ConfidentialLockModal
+        isOpen={Boolean(confLockMode)}
+        mode={confLockMode || 'setup'}
+        onClose={() => {
+          setConfLockMode(null);
+          setPendingConfTarget(null);
+        }}
+        lang={lang}
+        onSubmitPassphrase={(pass) => {
+          if (confLockMode === 'unlock') {
+            const ok = verifyConfidentialPassphrase(projectKey, pass);
+            if (ok && pendingConfTarget) {
+              const target = pendingConfTarget;
+              setPendingConfTarget(null);
+              setFocusedCardId(target.card.id);
+              setModalInitialTab(target.tab);
+              setActiveCardModal(target.card);
+              void loadAttachmentsForCard(target.card.id);
+            }
+            return ok;
+          }
+          setConfidentialPassphrase(projectKey, pass);
+          addToast('success', lang === 'id' ? 'Passphrase Disimpan' : 'Passphrase Saved');
+          return true;
+        }}
+        onClearPassphrase={() => {
+          setConfidentialPassphrase(projectKey, '');
+          addToast('info', lang === 'id' ? 'Kunci Passphrase Dinonaktifkan' : 'Passphrase Lock Disabled');
         }}
       />
 

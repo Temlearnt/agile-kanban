@@ -413,6 +413,14 @@ export function GlobalCommandPalette() {
               run: () => go(`/operations${qs}&tab=security`),
             },
             {
+              id: 'intake-portal',
+              label: lang === 'id' ? 'Form Intake & Portal UAT Klien' : 'Intake Form & Shared UAT Portal',
+              hint: 'Intake',
+              keywords: 'intake form request bug uat client stakeholder public',
+              Icon: ClipboardCheck,
+              run: () => go(`/intake${qs}`),
+            },
+            {
               id: 'docs',
               label: lang === 'id' ? 'Dokumen Specs (BRD, SRS, ADR)' : 'Documents & Specs (BRD, SRS, ADR)',
               hint: 'G then D',

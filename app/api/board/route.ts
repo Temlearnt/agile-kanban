@@ -229,12 +229,14 @@ export async function PUT(request: Request) {
     if (Number(revision) !== Number(current.revision)) {
       const changedIds = Array.isArray(body.changedCardIds) ? [...new Set(body.changedCardIds.filter((id) => typeof id === 'string' && /^[\w-]{1,100}$/.test(id)))] : [];
       if (!changedIds.length || !body.baseItemRevisions || typeof body.baseItemRevisions !== 'object' || Array.isArray(body.baseItemRevisions)) {
-        return json({ error: 'Konflik revision. Perubahan board lain tersimpan; muat ulang lalu ulangi perubahan.' }, 409);
+        return json({ error: 'Konflik revision. Perubahan board lain tersimpan; tinjau perbedaan sebelum menyimpan.', serverData: currentBoard, serverRevision: Number(current.revision) }, 409);
       }
       const itemRows = await sql`SELECT legacy_card_id, revision FROM flowboard_items WHERE project_key = ${key} AND legacy_card_id = ANY(${changedIds}) AND deleted_at IS NULL`;
       const itemRevisionByCard = new Map(itemRows.map((item) => [item.legacy_card_id as string, Number(item.revision)]));
       const currentCardIds = new Set(currentBoard.cards.flatMap((card) => typeof (card as { id?: unknown }).id === 'string' ? [(card as { id: string }).id] : []));
-      if (hasCardRevisionConflict(changedIds, body.baseItemRevisions, itemRevisionByCard, currentCardIds)) return json({ error: `Konflik pada item ${changedIds.join(', ')}. Muat ulang item tersebut sebelum menyimpan.` }, 409);
+      if (hasCardRevisionConflict(changedIds, body.baseItemRevisions, itemRevisionByCard, currentCardIds)) {
+        return json({ error: `Konflik pada item ${changedIds.join(', ')}. Gunakan resolver konflik untuk memilih versi lokal atau server.`, serverData: currentBoard, serverRevision: Number(current.revision), conflictCardIds: changedIds }, 409);
+      }
       normalizedSnapshot = mergeChangedCards(currentBoard, normalizedSnapshot, changedIds);
       writeRevision = Number(current.revision);
     }
@@ -319,11 +321,12 @@ export async function PUT(request: Request) {
         if (code !== '42P01' && code !== '42703') throw error;
       }
 
-      if (workflowStates.some((s) => s.require_qa_pass || s.require_design_approved)) {
-        const movedIds = movedCards.map((c) => c.id);
-        const bugsByCardId: Record<string, Array<{ status?: unknown }>> = {};
-        const designsByCardId: Record<string, Array<{ review_status?: unknown }>> = {};
+      const hasWorkflowGates = workflowStates.some((s) => s.require_qa_pass || s.require_design_approved);
+      const bugsByCardId: Record<string, Array<{ status?: unknown }>> = {};
+      const designsByCardId: Record<string, Array<{ review_status?: unknown }>> = {};
 
+      if (hasWorkflowGates) {
+        const movedIds = movedCards.map((c) => c.id);
         try {
           const bugRows = await sql`
             SELECT item.legacy_card_id AS card_id, bug.status
@@ -361,24 +364,27 @@ export async function PUT(request: Request) {
           const code = (error as { code?: string })?.code;
           if (code !== '42P01' && code !== '42703') throw error;
         }
+      }
 
-        const gateResult = evaluateWorkflowGateFailures({
-          workflowStates,
-          bugsByCardId,
-          designsByCardId,
-          movedCards,
-        });
-        if (gateResult.blocked) {
-          const first = gateResult.failures[0];
-          return json(
-            {
-              error: `Transisi ke "${first.columnLabel}" ditolak gate alur kerja (${first.cardTitle}): ${first.reason}`,
-              code: 'WORKFLOW_GATE_BLOCKED',
-              gateFailures: gateResult.failures,
-            },
-            422
-          );
-        }
+      const gateResult = evaluateWorkflowGateFailures({
+        workflowStates,
+        bugsByCardId,
+        designsByCardId,
+        movedCards,
+        allCards: normalizedSnapshot.cards as Array<{ id: string; title?: string; columnId?: string; blockedBy?: string[]; deletedAt?: string; archived?: boolean; checklist?: Array<{ completed?: boolean }> }>,
+        columns: normalizedSnapshot.columns as Array<{ id: string; name?: string }>,
+        enforceBlockers: true,
+      });
+      if (gateResult.blocked) {
+        const first = gateResult.failures[0];
+        return json(
+          {
+            error: `Transisi ke "${first.columnLabel}" ditolak gate alur kerja (${first.cardTitle}): ${first.reason}`,
+            code: 'WORKFLOW_GATE_BLOCKED',
+            gateFailures: gateResult.failures,
+          },
+          422
+        );
       }
     }
   }

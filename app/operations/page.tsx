@@ -31,6 +31,12 @@ import {
 } from 'lucide-react';
 import { QaApiTester } from '../../components/QaApiTester';
 import { QaCase, QaCaseGrid } from '../../components/QaCaseGrid';
+import {
+  OpsIncidentPostMortemButton,
+  OpsPlanningAnalytics,
+  OpsReleaseGatekeeperPanel,
+  OpsSecuritySlaBadge,
+} from '../../components/OpsReleaseGatekeeper';
 import { SprintCharts, type SprintSnapshotRow } from '../../components/SprintCharts';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useHydrated } from '../../hooks/useHydratedReducedMotion';
@@ -42,6 +48,7 @@ import {
 } from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
 import { normalizeBoardSnapshot } from '../../lib/board-schema';
+import type { KanbanCard, KanbanColumn } from '../../lib/types';
 import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
 
@@ -472,6 +479,11 @@ export default function OperationsPage() {
   const [project, setProject] = useState('');
   const [projectName, setProjectName] = useState('');
   const [data, setData] = useState<OperationsData>(emptyData);
+  const [analyticsSnapshot, setAnalyticsSnapshot] = useState<{
+    columns: KanbanColumn[];
+    cards: KanbanCard[];
+    history: Row[];
+  }>({ columns: [], cards: [], history: [] });
   const [panel, setPanel] = useState<Panel>('planning');
   const [qaSubView, setQaSubView] = useState<'grid' | 'api' | 'coverage'>('grid');
   const [signoffs, setSignoffs] = useState<Row[]>([]);
@@ -503,6 +515,16 @@ export default function OperationsPage() {
   const isFormPanelOpen = (key: string, defaultOpen = false) =>
     openForms[key] ?? defaultOpen;
   const [copiedSnippetKey, setCopiedSnippetKey] = useState('');
+  const [reportDate, setReportDate] = useState('');
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) setReportDate(new Date().toISOString().slice(0, 10));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [bugModal, setBugModal] = useState<{
     open: boolean;
     cardId: string;
@@ -582,6 +604,11 @@ export default function OperationsPage() {
           setProjectName(localProj.name || key);
           const normalizedBoard = normalizeBoardSnapshot(localProj.data);
           const cols = normalizedBoard.columns;
+          setAnalyticsSnapshot({
+            columns: cols,
+            cards: normalizedBoard.cards,
+            history: (normalizedBoard.history || []) as unknown as Row[],
+          });
           const colMap = new Map<string, string>(cols.map((c) => [c.id, c.name || c.id]));
           const cards = normalizedBoard.cards;
           const boardCards: BoardSummaryCard[] = cards.map((c) => ({
@@ -700,6 +727,40 @@ export default function OperationsPage() {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || t.errLoad);
         setData({ ...emptyData, ...body });
+        const summaryCards = Array.isArray(body.boardCards) ? (body.boardCards as BoardSummaryCard[]) : [];
+        const derivedColsMap = new Map<string, KanbanColumn>();
+        summaryCards.forEach((c) => {
+          if (c.columnId && !derivedColsMap.has(c.columnId)) {
+            derivedColsMap.set(c.columnId, {
+              id: c.columnId,
+              name: c.columnName || c.columnId,
+              wipLimit: null,
+              color: '#5B55EA',
+              description: '',
+            });
+          }
+        });
+        setAnalyticsSnapshot({
+          columns: Array.from(derivedColsMap.values()),
+          cards: summaryCards.map((c) => ({
+            id: c.id,
+            columnId: c.columnId,
+            title: c.title,
+            description: '',
+            epic: c.epic || 'General',
+            priority: (c.priority as KanbanCard['priority']) || 'medium',
+            assignee: { name: c.assigneeName || 'Unassigned', initials: (c.assigneeName || 'U').slice(0, 2).toUpperCase() },
+            startDate: c.startDate || undefined,
+            dueDate: c.dueDate || undefined,
+            blockedBy: c.blockedBy || [],
+            estimatedHours: Number(c.estimatedHours || 0),
+            loggedHours: Number(c.loggedHours || 0),
+            checklist: [],
+            createdAt: c.createdAt || new Date().toISOString(),
+            updatedAt: c.createdAt || new Date().toISOString(),
+          })),
+          history: [],
+        });
         if (signoffRes && signoffRes.ok) {
           const sBody = await signoffRes.json();
           setSignoffs(Array.isArray(sBody.signoffs) ? sBody.signoffs : []);
@@ -1583,7 +1644,7 @@ export default function OperationsPage() {
     const latestRun = data.testRuns[0];
     const lines = [
       `# FlowBoard Executive Summary — ${project}`,
-      `Generated: ${new Date().toISOString().slice(0, 10)}`,
+      `Generated: ${reportDate || 'Snapshot'}`,
       '',
       '## 1. Sprint & Delivery',
       activeSprint
@@ -1707,7 +1768,7 @@ export default function OperationsPage() {
             </h1>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.subtitle}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="print:hidden flex flex-wrap items-center gap-2">
             {data.permissions.sprintManage && (
               <button
                 type="button"
@@ -1743,7 +1804,7 @@ export default function OperationsPage() {
         {/* Role-oriented Workspace Tabs */}
         <nav
           aria-label="Workspace modules"
-          className="mt-6 flex flex-wrap gap-2"
+          className="print:hidden mt-6 flex flex-wrap gap-2"
         >
           {([
             ['planning', t.tabPlanning, Layers],
@@ -1850,10 +1911,17 @@ export default function OperationsPage() {
           <div className="mt-5 grid gap-5 lg:grid-cols-2">
             {panel === 'planning' && (
               <>
-                <div className="lg:col-span-2">
+                <div className="lg:col-span-2 space-y-5">
                   <SprintCharts
                     snapshots={data.sprintSnapshots || []}
                     boardCards={data.boardCards}
+                    lang={lang}
+                  />
+                  <OpsPlanningAnalytics
+                    cards={analyticsSnapshot.cards}
+                    columns={analyticsSnapshot.columns}
+                    history={analyticsSnapshot.history}
+                    sprints={data.sprints}
                     lang={lang}
                   />
                 </div>
@@ -2731,85 +2799,19 @@ export default function OperationsPage() {
 
             {panel === 'release' && (
               <>
-                {/* DevOps DORA Metrics & Release Quality Gate */}
-                <div className="lg:col-span-2 grid gap-4 md:grid-cols-2">
-                  <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]">
-                    <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-                      {lang === 'id' ? 'Metrik DORA (DevOps & Delivery)' : 'DORA Engineering Metrics'}
-                    </h2>
-                    <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
-                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Frekuensi Rilis' : 'Deployment Frequency'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                          {kpis.releasedCount} {lang === 'id' ? 'rilis' : 'releases'}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
-                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Insiden Aktif' : 'Open Incidents'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                          {data.incidents.filter((i) => i.status !== 'resolved').length}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
-                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Tingkat Lulus QA' : 'QA Pass Rate'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                          {kpis.passRate}%
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-slate-100 bg-[#F8F9FB] p-3 dark:border-slate-800 dark:bg-slate-900">
-                        <span className="text-slate-500 dark:text-slate-400">{lang === 'id' ? 'Rata-rata MTTR Insiden' : 'Avg Incident MTTR'}</span>
-                        <p className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                          {(() => {
-                            const resolved = data.incidents.filter((i) => i.incident_started_at && i.incident_resolved_at);
-                            if (!resolved.length) return '—';
-                            const avgHrs =
-                              resolved.reduce(
-                                (sum, i) =>
-                                  sum +
-                                  Math.max(
-                                    0.1,
-                                    (Date.parse(String(i.incident_resolved_at)) - Date.parse(String(i.incident_started_at))) /
-                                      3_600_000
-                                  ),
-                                0
-                              ) / resolved.length;
-                            return `${avgHrs.toFixed(1)}h`;
-                          })()}
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-
-                  <section
-                    className={`rounded-xl border p-5 ${
-                      data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0)
-                        ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/30'
-                        : 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30'
-                    }`}
-                  >
-                    <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-slate-900 dark:text-white">
-                      {data.openCriticalBugs > 0 || (data.testRuns[0] && Number(data.testRuns[0].failed || 0) > 0) ? (
-                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                      ) : (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                      )}
-                      {lang === 'id' ? 'Quality Gate Kesiapan Rilis' : 'Release Readiness Quality Gate'}
-                    </h2>
-                    <ul className="mt-3 space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
-                      <li>
-                        • {lang === 'id' ? 'Bug kritis/tinggi terbuka:' : 'Open critical/high bugs:'}{' '}
-                        <b className="font-mono">{data.openCriticalBugs}</b>
-                      </li>
-                      <li>
-                        • {lang === 'id' ? 'Test Run terakhir gagal:' : 'Latest test run failures:'}{' '}
-                        <b className="font-mono">{data.testRuns[0] ? Number(data.testRuns[0].failed || 0) : 0}</b>
-                      </li>
-                      <li>
-                        • {lang === 'id' ? 'Insiden belum selesai:' : 'Unresolved incidents:'}{' '}
-                        <b className="font-mono">{data.incidents.filter((i) => i.status !== 'resolved').length}</b>
-                      </li>
-                    </ul>
-                  </section>
+                <div className="lg:col-span-2">
+                  <OpsReleaseGatekeeperPanel
+                    openCriticalBugs={data.openCriticalBugs}
+                    testRuns={data.testRuns}
+                    findings={data.findings}
+                    incidents={data.incidents}
+                    releases={data.releases}
+                    environments={data.environments}
+                    boardCards={data.boardCards}
+                    signoffs={signoffs}
+                    lang={lang}
+                    onJumpPanel={changePanel}
+                  />
                 </div>
 
                 {card(
@@ -3186,24 +3188,27 @@ export default function OperationsPage() {
                               )}
                             </p>
                           ) : null}
-                          {data.permissions.securityManage && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                updateForm('findingKey', String(finding.item_key));
-                                updateForm('cvssScore', String(finding.cvss_score ?? ''));
-                                updateForm(
-                                  'owaspCategory',
-                                  String(finding.owasp_category || '')
-                                );
-                                updateForm('cweId', String(finding.cwe_id || ''));
-                                setAcceptedRisk(Boolean(finding.accepted_risk));
-                              }}
-                              className="mt-2 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                            >
-                              {t.manageMitigation}
-                            </button>
-                          )}
+                          <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                            <OpsSecuritySlaBadge finding={finding} lang={lang} />
+                            {data.permissions.securityManage && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateForm('findingKey', String(finding.item_key));
+                                  updateForm('cvssScore', String(finding.cvss_score ?? ''));
+                                  updateForm(
+                                    'owaspCategory',
+                                    String(finding.owasp_category || '')
+                                  );
+                                  updateForm('cweId', String(finding.cwe_id || ''));
+                                  setAcceptedRisk(Boolean(finding.accepted_risk));
+                                }}
+                                className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                              >
+                                {t.manageMitigation}
+                              </button>
+                            )}
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -3305,6 +3310,11 @@ export default function OperationsPage() {
                               ))}
                             </ol>
                           )}
+                          <OpsIncidentPostMortemButton
+                            incident={incident}
+                            projectName={projectName || project}
+                            lang={lang}
+                          />
                         </li>
                       ))}
                     </ul>
@@ -3592,7 +3602,7 @@ export default function OperationsPage() {
 
       {/* Executive Sprint & Release Report Modal */}
       {showReportModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-[#111827]">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
               <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
@@ -3630,6 +3640,13 @@ export default function OperationsPage() {
           </div>
         </div>
       )}
+
+      {/* Clean Printable Report Sheet */}
+      <section className="hidden print:block mx-auto max-w-4xl p-6 text-slate-900">
+        <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed">
+          {buildMarkdownReport()}
+        </pre>
+      </section>
     </main>
   );
 }

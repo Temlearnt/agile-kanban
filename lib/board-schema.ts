@@ -1,12 +1,15 @@
 import type {
   BoardSnapshot,
   CardLabel,
+  CardTimeEntry,
   ChecklistItem,
+  CustomFieldDefinition,
   KanbanCard,
   KanbanColumn,
   Priority,
   ProjectModule,
   ProjectTheme,
+  RecurrenceConfig,
 } from './types';
 
 export const BOARD_SCHEMA_VERSION = 2;
@@ -157,11 +160,79 @@ function normalizeChecklistItem(value: unknown, idx: number): ChecklistItem | nu
   if (!isRecord(value)) return null;
   const text = typeof value.text === 'string' ? value.text : '';
   const id = typeof value.id === 'string' && value.id.trim() ? value.id : `cl-${idx + 1}`;
+  const assignee = typeof value.assignee === 'string' && value.assignee.trim() ? value.assignee.trim() : undefined;
+  const dueDate = typeof value.dueDate === 'string' && value.dueDate.trim() ? value.dueDate.trim() : undefined;
+  const rawPrio = typeof value.priority === 'string' ? value.priority.toLowerCase() : '';
+  const priority = VALID_PRIORITIES.has(rawPrio as Priority) ? (rawPrio as Priority) : undefined;
   return {
     id,
     text,
     completed: Boolean(value.completed),
+    ...(assignee ? { assignee } : {}),
+    ...(dueDate ? { dueDate } : {}),
+    ...(priority ? { priority } : {}),
   };
+}
+
+function normalizeTimeEntries(value: unknown): CardTimeEntry[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: CardTimeEntry[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const row = value[i];
+    if (!isRecord(row)) continue;
+    const minutes = Number(row.minutes);
+    if (!Number.isFinite(minutes) || minutes < 0) continue;
+    out.push({
+      id: typeof row.id === 'string' && row.id.trim() ? row.id.trim() : `te-${i + 1}`,
+      startedAt: typeof row.startedAt === 'string' ? row.startedAt : new Date().toISOString(),
+      endedAt: typeof row.endedAt === 'string' ? row.endedAt : new Date().toISOString(),
+      minutes: Math.round(minutes * 100) / 100,
+      userName: typeof row.userName === 'string' && row.userName.trim() ? row.userName.trim() : 'Team',
+      ...(typeof row.note === 'string' && row.note.trim() ? { note: row.note.trim() } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeRecurrence(value: unknown): RecurrenceConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const freq = typeof value.frequency === 'string' ? value.frequency : 'none';
+  if (freq !== 'daily' && freq !== 'weekly' && freq !== 'monthly') return undefined;
+  const interval = typeof value.interval === 'number' && Number.isFinite(value.interval) && value.interval >= 1 ? Math.floor(value.interval) : 1;
+  return {
+    frequency: freq,
+    interval,
+    ...(typeof value.lastSpawnedAt === 'string' && value.lastSpawnedAt.trim() ? { lastSpawnedAt: value.lastSpawnedAt.trim() } : {}),
+  };
+}
+
+function normalizeCustomFieldDefinitions(value: unknown): CustomFieldDefinition[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const out: CustomFieldDefinition[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const row = value[i];
+    if (!isRecord(row)) continue;
+    const label = typeof row.label === 'string' ? row.label.trim() : '';
+    const key = typeof row.key === 'string' && row.key.trim() ? slugifyToken(row.key) : slugifyToken(label);
+    if (!label || !key || seen.has(key)) continue;
+    seen.add(key);
+    const type =
+      row.type === 'number' || row.type === 'select' || row.type === 'date' || row.type === 'url'
+        ? row.type
+        : 'text';
+    const options = Array.isArray(row.options)
+      ? row.options.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+      : undefined;
+    out.push({
+      id: typeof row.id === 'string' && row.id.trim() ? row.id.trim() : `cf-${key}`,
+      key,
+      label,
+      type,
+      ...(options && options.length > 0 ? { options } : {}),
+    });
+  }
+  return out;
 }
 
 /** Normalizes a Kanban card entry so legacy/partial payloads never miss required arrays/objects. */
@@ -228,6 +299,16 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
     ? value.blockedBy.filter((entry): entry is string => typeof entry === 'string')
     : undefined;
 
+  const timeEntries = normalizeTimeEntries(value.timeEntries);
+  const recurrence = normalizeRecurrence(value.recurrence);
+  const customFields = isRecord(value.customFields)
+    ? (Object.fromEntries(
+        Object.entries(value.customFields).filter(
+          ([, val]) => typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val))
+        )
+      ) as Record<string, string | number>)
+    : undefined;
+
   const createdAt =
     typeof value.createdAt === 'string' && value.createdAt.trim()
       ? value.createdAt
@@ -250,6 +331,12 @@ export function normalizeKanbanCard(value: unknown, fallbackColumnId = 'backlog'
       initials: assigneeInitials,
     },
     ...(blockedBy ? { blockedBy } : {}),
+    ...(typeof value.isMilestone === 'boolean' ? { isMilestone: value.isMilestone } : {}),
+    ...(typeof value.deletedAt === 'string' && value.deletedAt.trim() ? { deletedAt: value.deletedAt.trim() } : {}),
+    ...(typeof value.deletedBy === 'string' && value.deletedBy.trim() ? { deletedBy: value.deletedBy.trim() } : {}),
+    ...(customFields && Object.keys(customFields).length > 0 ? { customFields } : {}),
+    ...(recurrence ? { recurrence } : {}),
+    ...(timeEntries ? { timeEntries } : {}),
     checklist,
     createdAt,
     updatedAt,
@@ -333,6 +420,7 @@ export function normalizeBoardSnapshot(value: unknown): BoardSnapshot {
     modules = Array.from(modMap.values());
   }
 
+  const customFieldDefinitions = normalizeCustomFieldDefinitions(source.customFieldDefinitions);
   const theme = isRecord(source.theme) ? (source.theme as unknown as ProjectTheme) : undefined;
 
   return {
@@ -344,6 +432,7 @@ export function normalizeBoardSnapshot(value: unknown): BoardSnapshot {
     comments,
     ...(labels ? { labels } : {}),
     ...(modules ? { modules } : {}),
+    ...(customFieldDefinitions ? { customFieldDefinitions } : {}),
     ...(theme ? { theme } : {}),
   };
 }

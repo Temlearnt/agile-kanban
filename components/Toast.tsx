@@ -8,6 +8,8 @@ export interface ToastMessage {
   type: 'success' | 'warning' | 'error' | 'info';
   title: string;
   message?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 interface ToastProps {
@@ -53,6 +55,18 @@ export function ToastContainer({ toasts, onDismiss }: ToastProps) {
               <p className="text-xs font-semibold leading-tight">{toast.title}</p>
               {toast.message && (
                 <p className="text-xs opacity-90 mt-1 leading-relaxed">{toast.message}</p>
+              )}
+              {toast.actionLabel && toast.onAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.onAction?.();
+                    onDismiss(toast.id);
+                  }}
+                  className="mt-2 inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                >
+                  {toast.actionLabel}
+                </button>
               )}
             </div>
             <button

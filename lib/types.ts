@@ -33,10 +33,38 @@ export interface ProjectTheme {
   grain?: boolean;
 }
 
+export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'url';
+
+export interface CustomFieldDefinition {
+  id: string;
+  key: string;
+  label: string;
+  type: CustomFieldType;
+  options?: string[];
+}
+
+export interface RecurrenceConfig {
+  frequency: 'none' | 'daily' | 'weekly' | 'monthly';
+  interval?: number;
+  lastSpawnedAt?: string;
+}
+
+export interface CardTimeEntry {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  minutes: number;
+  userName: string;
+  note?: string;
+}
+
 export interface ChecklistItem {
   id: string;
   text: string;
   completed: boolean;
+  assignee?: string;
+  dueDate?: string;
+  priority?: Priority;
 }
 
 export interface CardComment {
@@ -72,6 +100,9 @@ export interface KanbanCard {
   pinned?: boolean;
   archived?: boolean;
   archivedAt?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+  isMilestone?: boolean;
   visibility?: 'internal' | 'shared' | 'confidential';
   assignee: {
     name: string;
@@ -82,6 +113,9 @@ export interface KanbanCard {
   blockedBy?: string[];
   estimatedHours?: number;
   loggedHours?: number;
+  customFields?: Record<string, string | number>;
+  recurrence?: RecurrenceConfig;
+  timeEntries?: CardTimeEntry[];
   checklist: ChecklistItem[];
   createdAt: string;
   updatedAt: string;
@@ -197,6 +231,7 @@ export interface BoardSnapshot {
   comments: CardComment[];
   labels?: CardLabel[];
   modules?: ProjectModule[];
+  customFieldDefinitions?: CustomFieldDefinition[];
   theme?: ProjectTheme;
   [key: string]: unknown;
 }

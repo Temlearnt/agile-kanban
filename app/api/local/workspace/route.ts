@@ -126,7 +126,11 @@ export async function PUT(request: Request) {
     body.expectedRevision !== cur.revision
   ) {
     return json(
-      { error: 'Perubahan terbaru dari perangkat lain di WiFi terdeteksi. Papan disinkronkan ulang.' },
+      {
+        error: 'Perubahan terbaru dari perangkat lain di WiFi terdeteksi. Pilih versi lokal atau server untuk digabung.',
+        serverData: cur.data,
+        serverRevision: cur.revision,
+      },
       409
     );
   }

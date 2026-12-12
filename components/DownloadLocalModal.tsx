@@ -12,6 +12,7 @@ import {
   Laptop,
   RefreshCw,
   Terminal,
+  Upload,
   Wifi,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -19,8 +20,10 @@ import type { Lang } from '../lib/i18n';
 import { neon, isNeonConfigured } from '../lib/neon';
 import {
   buildStarterLocalProject,
+  exportLanWorkspaceBundle,
   getBrowserLocalProjects,
   getConnectionMode,
+  importLanWorkspaceBundle,
   setConnectionMode,
   syncCachedCloudProjectsToLocal,
   type ConnectionMode,
@@ -139,6 +142,7 @@ export function DownloadLocalModal({
   const [loadingNet, setLoadingNet] = useState(false);
   const [copiedId, setCopiedId] = useState('');
   const [mode, setMode] = useState<ConnectionMode>('online');
+  const [handoverMsg, setHandoverMsg] = useState('');
 
   const loadNet = async () => {
     setLoadingNet(true);
@@ -571,6 +575,74 @@ pause
                 <Download className="h-3.5 w-3.5" />
                 <span>{t.dlBat}</span>
               </button>
+            </div>
+
+            <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                {lang === 'id'
+                  ? 'Handover Host WiFi LAN (Pindah Laptop Host 1-Klik)'
+                  : 'WiFi LAN Host Handover (1-Click Host Transfer)'}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {lang === 'id'
+                  ? 'Jika laptop host WiFi akan pulang atau diganti, ekspor bundle JSON lalu impor di laptop host baru tanpa kehilangan papan & histori.'
+                  : 'If the LAN host laptop leaves, export a single bundle JSON and import it on another teammate’s laptop to resume hosting.'}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const bundle = exportLanWorkspaceBundle();
+                    downloadFile(
+                      `flowboard-lan-handover-${new Date().toISOString().slice(0, 10)}.json`,
+                      bundle,
+                      'application/json'
+                    );
+                    setHandoverMsg(
+                      lang === 'id'
+                        ? 'Bundle handover LAN berhasil diekspor.'
+                        : 'LAN handover bundle exported.'
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{lang === 'id' ? 'Ekspor Bundle Host (.json)' : 'Export Host Bundle (.json)'}</span>
+                </button>
+
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{lang === 'id' ? 'Impor Bundle Host (.json)' : 'Import Host Bundle (.json)'}</span>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      void file.text().then((raw) => {
+                        try {
+                          const res = importLanWorkspaceBundle(raw);
+                          setHandoverMsg(
+                            lang === 'id'
+                              ? `Berhasil mengimpor ${res.importedCount} proyek (${res.projectKeys.join(', ')}).`
+                              : `Imported ${res.importedCount} project(s) (${res.projectKeys.join(', ')}).`
+                          );
+                        } catch {
+                          setHandoverMsg(
+                            lang === 'id' ? 'Format file bundle tidak valid.' : 'Invalid handover bundle JSON.'
+                          );
+                        }
+                      });
+                    }}
+                  />
+                </label>
+              </div>
+              {handoverMsg && (
+                <p className="mt-2 text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                  {handoverMsg}
+                </p>
+              )}
             </div>
           </div>
         )}

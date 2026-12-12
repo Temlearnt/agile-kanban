@@ -48,6 +48,10 @@ flowboard ls envs | releases | incidents | projects
 
 flowboard cat PP-001                   # Detail lengkap kartu (deskripsi, checklist, PIC, relasi)
 flowboard cat PP-001 --json            # Output JSON terstruktur untuk jq / script
+flowboard handoff PP-001               # Hasilkan prompt AI Task Handoff + saran branch Git
+flowboard handoff PP-001 --out PROMPT.md # Simpan prompt AI ke file Markdown lokal
+flowboard verify PP-001                # Cek schema, bebas secret, checklist, blocker & git diff
+flowboard verify PP-001 --strict       # Gagal (exit 1) bila checklist atau blocker belum tuntas
 
 flowboard grep "Midtrans" -s todo      # Cari kata kunci pada judul, deskripsi, modul, checklist
 flowboard grep "bug" -c                # Hitung jumlah kartu yang cocok
@@ -70,6 +74,7 @@ Mendukung pipe stdin (memakai `-` atau pipe langsung):
 cat flow.mmd | flowboard diagram push DIAG-1 -
 cat spec.md | flowboard doc push DOC-1 -
 echo "Verified di staging" | flowboard task comment PP-037 -
+flowboard handoff PP-001 | xclip -selection clipboard   # Ubuntu X11 salin prompt ke clipboard
 ```
 
 ---
@@ -106,9 +111,9 @@ Setiap kali menjalankan `link`, `pull`, `push`, `mv --local`, `role`, `init`, at
 
 Ringkasan aturan edit `.kanban/backlog.json`:
 - **Selalu baca** `board.columns` & `board.cards` (jangan membaca `baseBoard` untuk status terkini).
-- **BOLEH diubah**: `board.cards[*]` (`columnId`, `title`, `description`, `priority`, `workType`, `epic`, `assignee`, `labels`, `checklist`, `startDate`, `dueDate`, `blockedBy`), menambah kartu baru dengan `id` unik & `columnId` valid, atau menambah `board.modules` / `board.labels`.
+- **BOLEH diubah**: `board.cards[*]` (`columnId`, `title`, `description`, `priority`, `workType`, `epic`, `assignee`, `labels`, `checklist`, `startDate`, `dueDate`, `blockedBy`, `isMilestone`, `recurrence`, `customFields`), menambah kartu baru dengan `id` unik & `columnId` valid, atau menambah `board.modules` / `board.labels`.
 - **DILARANG diubah**: `baseBoard`, `revision`, `format`, `project`, `pulledAt`, `pushedAt`, `id` kartu yang sudah ada, serta dilarang menulis secret/credential atau source code ke dalam `backlog.json`.
-- Setelah mengedit `.kanban/backlog.json`, jalankan `flowboard validate && flowboard diff` sebelum `flowboard push`.
+- Setelah mengedit `.kanban/backlog.json`, jalankan `flowboard verify <CARD-ID>` atau `flowboard validate && flowboard diff` sebelum `flowboard push`.
 
 ---
 

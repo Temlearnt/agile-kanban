@@ -619,3 +619,157 @@ export function searchProjectsLocally(projects: LocalProjectRecord[], query: str
   }
   return hits.slice(0, 30);
 }
+
+// --- Snapshot Revision History & Time-Travel Checkpoints (up to 25 per project) ---
+export interface BoardRevisionCheckpoint {
+  id: string;
+  projectKey: string;
+  revision: number;
+  label: string;
+  summary: string;
+  cardCount: number;
+  savedAt: string;
+  snapshot: BoardSnapshot;
+}
+
+const REVISION_HISTORY_PREFIX = 'flowboard.revisionCheckpoints.';
+const CONFIDENTIAL_PASSPHRASE_PREFIX = 'flowboard.confPassphrase.';
+const LOCAL_NOTIF_READ_PREFIX = 'flowboard.localNotifRead.';
+
+export function listRevisionCheckpoints(projectKey: string): BoardRevisionCheckpoint[] {
+  if (!projectKey) return [];
+  return safeReadJson<BoardRevisionCheckpoint[]>(`${REVISION_HISTORY_PREFIX}${projectKey}`, []);
+}
+
+export function saveRevisionCheckpoint(
+  projectKey: string,
+  revision: number,
+  snapshot: BoardSnapshot,
+  label = 'Auto checkpoint',
+  summary = ''
+): BoardRevisionCheckpoint[] {
+  if (!projectKey || typeof window === 'undefined') return [];
+  const list = listRevisionCheckpoints(projectKey);
+  const activeCount = (snapshot.cards || []).filter((c) => !c.archived && !c.deletedAt).length;
+  const latest = list[0];
+  if (latest && latest.revision === revision && latest.cardCount === activeCount && label === 'Auto checkpoint') {
+    return list;
+  }
+  const nextEntry: BoardRevisionCheckpoint = {
+    id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    projectKey,
+    revision,
+    label,
+    summary: summary || `${activeCount} kartu aktif`,
+    cardCount: activeCount,
+    savedAt: new Date().toISOString(),
+    snapshot,
+  };
+  const next = [nextEntry, ...list].slice(0, 25);
+  safeWriteJson(`${REVISION_HISTORY_PREFIX}${projectKey}`, next);
+  return next;
+}
+
+// --- Local Confidential Card Passphrase Lock ---
+function hashPassphraseSync(projectKey: string, passphrase: string): string {
+  const input = `${projectKey}::flowboard-conf::${passphrase}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b) >>> 0;
+  }
+  return `fb-v1-${h1.toString(16).padStart(8, '0')}-${h2.toString(16).padStart(8, '0')}`;
+}
+
+export function hasConfidentialPassphrase(projectKey: string): boolean {
+  if (!projectKey || typeof window === 'undefined') return false;
+  return Boolean(window.localStorage.getItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}${projectKey}`));
+}
+
+export function setConfidentialPassphrase(projectKey: string, passphrase: string): void {
+  if (!projectKey || typeof window === 'undefined') return;
+  const trimmed = passphrase.trim();
+  if (!trimmed) {
+    window.localStorage.removeItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}${projectKey}`);
+    window.sessionStorage.removeItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}unlocked.${projectKey}`);
+    return;
+  }
+  window.localStorage.setItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}${projectKey}`, hashPassphraseSync(projectKey, trimmed));
+  window.sessionStorage.setItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}unlocked.${projectKey}`, '1');
+}
+
+export function verifyConfidentialPassphrase(projectKey: string, passphrase: string): boolean {
+  if (!projectKey || typeof window === 'undefined') return false;
+  const expected = window.localStorage.getItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}${projectKey}`);
+  if (!expected) return true;
+  const matched = hashPassphraseSync(projectKey, passphrase.trim()) === expected;
+  if (matched) {
+    window.sessionStorage.setItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}unlocked.${projectKey}`, '1');
+  }
+  return matched;
+}
+
+export function isConfidentialUnlocked(projectKey: string): boolean {
+  if (!projectKey || typeof window === 'undefined') return true;
+  if (!hasConfidentialPassphrase(projectKey)) return true;
+  return window.sessionStorage.getItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}unlocked.${projectKey}`) === '1';
+}
+
+export function lockConfidentialSession(projectKey: string): void {
+  if (!projectKey || typeof window === 'undefined') return;
+  window.sessionStorage.removeItem(`${CONFIDENTIAL_PASSPHRASE_PREFIX}unlocked.${projectKey}`);
+}
+
+// --- Read-state tracking for Local Smart Notifications (@mentions + Deadline H-1) ---
+export function getReadLocalNotificationIds(projectKey: string): Set<string> {
+  if (!projectKey || typeof window === 'undefined') return new Set();
+  const ids = safeReadJson<string[]>(`${LOCAL_NOTIF_READ_PREFIX}${projectKey}`, []);
+  return new Set(ids);
+}
+
+export function markLocalNotificationRead(projectKey: string, notifId: string): Set<string> {
+  if (!projectKey || typeof window === 'undefined') return new Set();
+  const current = getReadLocalNotificationIds(projectKey);
+  current.add(notifId);
+  const pruned = Array.from(current).slice(-200);
+  safeWriteJson(`${LOCAL_NOTIF_READ_PREFIX}${projectKey}`, pruned);
+  return new Set(pruned);
+}
+
+// --- LAN Host Handover Bundle Export/Import ---
+export function exportLanWorkspaceBundle(projectKey?: string): string {
+  const projects = getBrowserLocalProjects();
+  const selected = projectKey ? projects.filter((p) => p.project_key === projectKey) : projects;
+  return JSON.stringify(
+    {
+      format: 'flowboard-lan-handover-v1',
+      exportedAt: new Date().toISOString(),
+      projects: selected.length > 0 ? selected : projects,
+    },
+    null,
+    2
+  );
+}
+
+export function importLanWorkspaceBundle(rawJson: string): { importedCount: number; projectKeys: string[] } {
+  const parsed = JSON.parse(rawJson) as { projects?: LocalProjectRecord[]; project_key?: string };
+  const incoming: LocalProjectRecord[] = Array.isArray(parsed.projects)
+    ? parsed.projects
+    : parsed && typeof parsed.project_key === 'string'
+      ? [parsed as LocalProjectRecord]
+      : [];
+  const valid = incoming.filter((p) => p && typeof p.project_key === 'string' && p.data && Array.isArray(p.data.cards));
+  for (const proj of valid) {
+    const existing = getBrowserLocalProject(proj.project_key);
+    const nextRevision = Math.max(Number(proj.revision || 1), Number(existing?.revision || 0) + 1);
+    upsertBrowserLocalProject({
+      ...proj,
+      role: 'admin',
+      revision: nextRevision,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  return { importedCount: valid.length, projectKeys: valid.map((p) => p.project_key) };
+}

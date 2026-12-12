@@ -65,18 +65,18 @@ export const ROLE_PLAYBOOKS = {
   developer: {
     label: 'Developer / Engineer',
     summary:
-      'Tarik backlog lokal ke .kanban/, inspeksi task dengan cepat dari terminal, buat context pack terarah untuk AI editor, lalu validasi sebelum push.',
+      'Tarik backlog lokal ke .kanban/, inspeksi task dengan cepat dari terminal, buat prompt AI handoff terarah, verifikasi DoD sebelum push, lalu sinkronkan.',
     dailyFlow: [
       'flowboard pull                         # Tarik snapshot terbaru ke .kanban/backlog.json',
       'flowboard ls -s todo -l                # Lihat daftar task To Do lengkap dengan PIC & prioritas',
       'flowboard cat PP-001                   # Baca detail kartu, deskripsi, dan checklist',
-      'flowboard grep "Midtrans"              # Cari kartu berdasarkan kata kunci / modul',
-      'flowboard context PP-001 --budget 4000 # Buat context pack hemat token di .flowboard/tasks/',
+      'flowboard handoff PP-001               # Generate prompt AI Handoff + saran nama branch Git',
+      'flowboard verify PP-001                # Cek schema, checklist, blocker & git diff sebelum PR/push',
       'flowboard mv PP-001 review             # Pindahkan status kartu langsung dari terminal',
-      'flowboard validate && flowboard diff   # Validasi format & cek diff sebelum push',
       'flowboard push                         # Kirim perubahan .kanban/backlog.json ke server',
     ],
     pipeExamples: [
+      'flowboard handoff PP-001 --out PROMPT.md # Simpan AI Task Handoff ke file',
       'flowboard ls --me -s in_progress       # Filter task milik Anda yang sedang berjalan',
       'flowboard mv PP-001 in_progress --local # Edit kolom di .kanban/backlog.json secara aman',
     ],
@@ -84,10 +84,11 @@ export const ROLE_PLAYBOOKS = {
   qa: {
     label: 'QA / Tester',
     summary:
-      'Pantau item siap uji di kolom Review/QA, baca detail acceptance & checklist, jalankan suite QA API, serta catat hasil uji langsung dari CLI.',
+      'Pantau item siap uji di kolom Review/QA, baca detail acceptance & checklist, verifikasi prasyarat kartu, jalankan suite QA API, serta catat hasil uji langsung dari CLI.',
     dailyFlow: [
       'flowboard ls -s review -l              # Lihat semua task yang masuk antrean Review & QA',
       'flowboard cat PP-037                   # Periksa deskripsi, modul, dan checklist item',
+      'flowboard verify PP-037 --strict       # Verifikasi checklist DoD & blocker kartu sudah tuntas',
       'flowboard qa ls                        # Lihat daftar koleksi QA API test',
       'flowboard qa run                       # Jalankan seluruh QA API test (exit 1 jika ada yang gagal)',
       'flowboard task comment PP-037 "Verified di staging" # Tambah komentar verifikasi QA',
@@ -452,6 +453,9 @@ Struktur root \`backlog.json\`:
 | \`checklist\` | \`array\` | Daftar \`{ "id": "cl-1", "text": "...", "completed": false }\`. |
 | \`startDate\`, \`dueDate\` | \`string\` | Format tanggal \`YYYY-MM-DD\`. |
 | \`blockedBy\` | \`string[]\` | Daftar \`id\` kartu lain yang memblokir kartu ini. |
+| \`isMilestone\` | \`boolean\` | Tandai sebagai tonggak rilis (*diamond marker*) pada Gantt Chart. |
+| \`recurrence\` | \`object\` | Pola ulang otomatis: \`{ "frequency": "none" \| "daily" \| "weekly" \| "monthly", "interval": 1 }\`. |
+| \`customFields\` | \`object\` | Nilai *custom field* proyek (key -> string/number/boolean). |
 | \`visibility\` | \`string\` | \`"internal"\` \| \`"shared"\` \| \`"confidential"\`. |
 
 ---
@@ -544,15 +548,195 @@ File ini adalah instruksi langsung untuk AI coding assistant (VS Code, Cursor, C
 ## Alur Kerja Wajib Setelah Mengubah \`.kanban/backlog.json\`
 Selalu verifikasi hasil edit Anda sebelum meminta user push:
 \`\`\`bash
-flowboard validate   # Pastikan JSON, columnId, id unik, dan zero-secret lolos
-flowboard diff       # Tampilkan perubahan terhadap baseBoard
-flowboard push       # Sinkronkan ke server (atau serahkan ke user)
+flowboard verify <CARD-ID> # Cek schema, zero-secret, status blocker, checklist & git diff
+flowboard validate         # Pastikan JSON, columnId, id unik, dan zero-secret lolos
+flowboard diff             # Tampilkan perubahan terhadap baseBoard
+flowboard push             # Sinkronkan ke server (atau serahkan ke user)
 \`\`\`
+Untuk menghasilkan prompt konteks AI terstruktur 1 kartu, jalankan \`flowboard handoff <CARD-ID>\`.
 Untuk memindahkan status kartu tanpa menyentuh JSON mentah, prioritaskan:
 \`\`\`bash
 flowboard mv <CARD-ID> <columnId> --local
 \`\`\`
 `;
+}
+
+export function buildCliGitBranchSlug(cardId, title) {
+  const safeId = String(cardId || 'task')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const slug = String(title || 'update')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 36);
+  return `feat/${safeId}${slug ? `-${slug}` : ''}`;
+}
+
+export function buildCliHandoffPrompt(
+  card,
+  snapshot = null,
+  { projectKey = 'workspace', activeRole = 'developer' } = {}
+) {
+  const board = snapshot?.board || { columns: [], cards: [] };
+  const columns = Array.isArray(board.columns) ? board.columns : [];
+  const allCards = Array.isArray(board.cards) ? board.cards : [];
+  const colName = columns.find((c) => c?.id === card?.columnId)?.name || card?.columnId || 'backlog';
+  const branch = buildCliGitBranchSlug(card?.id, card?.title);
+  const epic = cardEpicName(card) || '-';
+  const assignee = cardAssigneeName(card);
+  const labels = cardLabelNames(card);
+  const checklistLines =
+    Array.isArray(card?.checklist) && card.checklist.length > 0
+      ? card.checklist
+          .map(
+            (i) =>
+              `- [${i?.completed ? 'x' : ' '}] ${i?.text || ''}${
+                i?.assignee ? ` (@${i.assignee})` : ''
+              }${i?.priority ? ` [${i.priority}]` : ''}${i?.dueDate ? ` (due ${i.dueDate})` : ''}`
+          )
+          .join('\n')
+      : '- (Tidak ada checklist subtugas)';
+
+  const blockerLines =
+    Array.isArray(card?.blockedBy) && card.blockedBy.length > 0
+      ? card.blockedBy
+          .map((bid) => {
+            const b = allCards.find((c) => c?.id === bid);
+            return `- ${bid}: ${b?.title || 'Card'} (${b?.columnId || '?'})`;
+          })
+          .join('\n')
+      : '- Tidak ada blocker';
+
+  const customFieldLines =
+    card?.customFields && typeof card.customFields === 'object' && Object.keys(card.customFields).length > 0
+      ? Object.entries(card.customFields)
+          .map(([k, v]) => `- ${k}: ${String(v)}`)
+          .join('\n')
+      : '';
+
+  return {
+    branch,
+    prompt: [
+      `# AI Coding Task Handoff — [${card?.id}] ${card?.title || ''}`,
+      '',
+      `- **Project:** \`${snapshot?.project?.key || projectKey}\``,
+      `- **Role Focus:** \`${activeRole}\``,
+      `- **Suggested Git Branch:** \`git checkout -b ${branch}\``,
+      `- **Stage:** ${colName} | **Priority:** ${card?.priority || 'medium'} | **Type:** ${card?.workType || 'task'}`,
+      `- **Epic/Module:** ${epic} | **Assignee:** ${assignee}`,
+      labels.length ? `- **Labels:** ${labels.join(', ')}` : '',
+      `- **Schedule:** ${card?.startDate || '-'} -> ${card?.dueDate || '-'} | **Estimate:** ${card?.estimatedHours ?? '-'}h`,
+      '',
+      '## Specification & Acceptance Context',
+      card?.description?.trim() || '_Belum ada deskripsi rinci._',
+      '',
+      '## Definition of Done / Checklist',
+      checklistLines,
+      '',
+      '## Upstream Dependencies / Blockers',
+      blockerLines,
+      ...(customFieldLines ? ['', '## Custom Fields', customFieldLines] : []),
+      '',
+      '## Guardrails (.kanban/AI_CONTEXT.md)',
+      '- Baca `.kanban/AI_CONTEXT.md` dan ikuti konvensi arsitektur repo saat ini.',
+      `- Jalankan \`flowboard verify ${card?.id || '<CARD-ID>'}\` setelah selesai sebelum commit/push.`,
+      '- Jangan ubah `baseBoard`, `revision`, atau `id` kartu secara manual, dan jangan sertakan API key/secret.',
+    ]
+      .filter((line) => line !== undefined && line !== '')
+      .join('\n'),
+  };
+}
+
+function isDoneCol(colId, colName = '') {
+  return /(done|complete|selesai|closed|verified|launched)/i.test(`${colId || ''} ${colName || ''}`);
+}
+
+export function evaluateCliCardVerify({
+  cardId = '',
+  snapshot = null,
+  gitStatusLines = [],
+  gitDiffStat = '',
+  strict = false,
+} = {}) {
+  const errors = [];
+  const warnings = [];
+  const validation = snapshot ? validateBacklogSnapshot(snapshot) : { ok: false, errors: ['Snapshot .kanban/backlog.json tidak ditemukan.'], warnings: [], stats: { cards: 0, columns: 0, modules: 0 } };
+  if (!validation.ok) errors.push(...validation.errors);
+  if (validation.warnings?.length) warnings.push(...validation.warnings);
+
+  const cards = Array.isArray(snapshot?.board?.cards) ? snapshot.board.cards : [];
+  const columns = Array.isArray(snapshot?.board?.columns) ? snapshot.board.columns : [];
+  const colNameById = new Map(columns.map((c) => [c?.id, c?.name || c?.id]));
+
+  let card = null;
+  if (cardId) {
+    const targetLow = cardId.trim().toLowerCase();
+    card = cards.find((c) => String(c?.id || '').toLowerCase() === targetLow) || null;
+    if (!card) {
+      errors.push(`Kartu "${cardId}" tidak ditemukan pada backlog.`);
+    }
+  }
+
+  let checklistDone = 0;
+  let checklistTotal = 0;
+  const pendingChecklist = [];
+  const blockersPending = [];
+
+  if (card) {
+    const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+    checklistTotal = checklist.length;
+    for (const item of checklist) {
+      if (item?.completed) checklistDone += 1;
+      else pendingChecklist.push(String(item?.text || '(Checklist item)'));
+    }
+    if (pendingChecklist.length > 0) {
+      const msg = `${pendingChecklist.length}/${checklistTotal} checklist pada ${card.id} belum selesai.`;
+      if (strict) errors.push(msg);
+      else warnings.push(msg);
+    }
+
+    const blockers = Array.isArray(card.blockedBy) ? card.blockedBy : [];
+    for (const bid of blockers) {
+      const blockerCard = cards.find((c) => c?.id === bid);
+      if (!blockerCard) {
+        blockersPending.push({ id: bid, status: 'missing', title: 'Kartu tidak ditemukan' });
+      } else if (!isDoneCol(blockerCard.columnId, colNameById.get(blockerCard.columnId) || '')) {
+        blockersPending.push({ id: blockerCard.id, status: blockerCard.columnId, title: blockerCard.title });
+      }
+    }
+    if (blockersPending.length > 0) {
+      const msg = `${blockersPending.length} blocker belum selesai: ${blockersPending.map((b) => `${b.id} (${b.status})`).join(', ')}.`;
+      if (strict) errors.push(msg);
+      else warnings.push(msg);
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    strict,
+    card: card
+      ? {
+          id: card.id,
+          title: card.title,
+          columnId: card.columnId,
+          priority: card.priority || 'none',
+          branchSlug: buildCliGitBranchSlug(card.id, card.title),
+        }
+      : null,
+    validation,
+    checklistDone,
+    checklistTotal,
+    pendingChecklist,
+    blockersPending,
+    gitStatusLines: Array.isArray(gitStatusLines) ? gitStatusLines : [],
+    gitDiffStat: String(gitDiffStat || '').trim(),
+    warnings,
+    errors,
+  };
 }
 
 export async function syncKanbanGuides({

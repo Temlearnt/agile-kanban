@@ -32,6 +32,7 @@ import {
   RaptorFlowchartEditor,
   raptorNodesToMermaid,
 } from '../../components/RaptorFlowchartEditor';
+import { ImpactSimulatorPanel } from '../../components/ImpactSimulatorPanel';
 import { WordDocumentEditor, type EmbeddedCardRef } from '../../components/WordDocumentEditor';
 import { WorkspaceTopBar } from '../../components/WorkspaceTopBar';
 import { useHydrated } from '../../hooks/useHydratedReducedMotion';
@@ -42,6 +43,7 @@ import {
   mutateLocalModuleProject,
 } from '../../lib/local-module-store';
 import { isNeonConfigured, neon } from '../../lib/neon';
+import type { KanbanCard } from '../../lib/types';
 import { useProjectLive } from '../../lib/use-project-live';
 import { generateId, getNowIso } from '../../lib/utils';
 
@@ -469,6 +471,8 @@ export default function ProjectContentPage() {
   const [commentBody, setCommentBody] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
   const [boardCards, setBoardCards] = useState<EmbeddedCardRef[]>([]);
+  const [impactCards, setImpactCards] = useState<KanbanCard[]>([]);
+  const [impactTests, setImpactTests] = useState<Array<Record<string, unknown>>>([]);
   const [userName, setUserName] = useState('');
   const [userId, setUserId] = useState('');
 
@@ -658,6 +662,8 @@ export default function ProjectContentPage() {
             cols.map((c) => [c.id, c.name || c.id])
           );
           const rawCards = Array.isArray(localProj.data?.cards) ? localProj.data.cards : [];
+          setImpactCards(rawCards);
+          setImpactTests(Array.isArray(extra.testCases) ? extra.testCases : []);
           setBoardCards(
             rawCards.map((c) => ({
               id: c.id,
@@ -718,6 +724,7 @@ export default function ProjectContentPage() {
             cols.map((c: { id: string; name: string }) => [c.id, c.name])
           );
           const rawCards = Array.isArray(boardJson.project?.data?.cards) ? boardJson.project.data.cards : [];
+          setImpactCards(rawCards as KanbanCard[]);
           setBoardCards(
             rawCards.map(
               (c: {
@@ -2081,6 +2088,16 @@ export default function ProjectContentPage() {
                     : ''}
                 </span>
               </div>
+
+              {(activeTab === 'schema' || activeTab === 'document') && (
+                <ImpactSimulatorPanel
+                  initialQuery={activeTab === 'schema' ? `${title}\n${source}` : `${title}\n${content.slice(0, 1200)}`}
+                  cards={impactCards}
+                  testCases={impactTests}
+                  projectKey={project}
+                  lang={lang}
+                />
+              )}
             </section>
           </div>
         )}
