@@ -3,6 +3,7 @@ import { normalizeBoardSnapshot } from '../../../../lib/board-schema';
 import {
   createLocalProject,
   isLocalFileModeAllowed,
+  isLoopbackRequest,
   readLocalWorkspace,
   resolveLanCaller,
   writeLocalWorkspace,
@@ -28,6 +29,12 @@ export async function GET(request: Request) {
   const key = url.searchParams.get('project');
   const store = await readLocalWorkspace();
   const caller = await resolveLanCaller(request);
+  if (store.collaboration.joinPinHash && caller.peerId === 'lan-guest' && !isLoopbackRequest(request)) {
+    return json(
+      { error: 'PIN WiFi LAN diperlukan untuk mengakses workspace lokal ini.', needsPin: true },
+      401
+    );
+  }
   const cutoff = Date.now() - 35_000;
   const peers = store.collaboration.peers.map((p) => ({
     ...p,

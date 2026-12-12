@@ -3,6 +3,14 @@ import { json } from '../../../lib/api-auth';
 import { isLocalFileModeAllowed } from '../../../lib/local-file-db';
 
 export async function GET(request: Request) {
+  const localFileMode = isLocalFileModeAllowed();
+  if (!localFileMode) {
+    return json({
+      localFileMode: false,
+      lanUrls: [],
+    });
+  }
+
   const reqUrl = new URL(request.url);
   const port = reqUrl.port || (reqUrl.protocol === 'https:' ? '443' : '3000');
   const interfaces = os.networkInterfaces();
@@ -26,6 +34,6 @@ export async function GET(request: Request) {
     port,
     localUrl: `http://localhost:${port}`,
     lanUrls: lanAddresses,
-    localFileMode: isLocalFileModeAllowed(),
+    localFileMode: true,
   });
 }

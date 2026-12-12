@@ -95,7 +95,7 @@ test('LAN session HMAC tokens verify authentic claims and reject tampered signat
   assert.equal(verifyHmacClaims(token, 'different-secret'), null);
 });
 
-test('isLoopbackRequest distinguishes localhost Host vs LAN WiFi IP hosts', () => {
+test('isLoopbackRequest distinguishes localhost Host vs LAN WiFi IP hosts and blocks spoofed proxy headers', () => {
   const localReq = new Request('http://localhost:3000/api/local/session', {
     headers: { host: 'localhost:3000' },
   });
@@ -105,10 +105,30 @@ test('isLoopbackRequest distinguishes localhost Host vs LAN WiFi IP hosts', () =
   const proxiedLanReq = new Request('http://localhost:3000/api/local/session', {
     headers: { host: 'localhost:3000', 'x-forwarded-for': '192.168.1.44' },
   });
+  const multiHopSpoofReq = new Request('http://localhost:3000/api/local/session', {
+    headers: { host: 'localhost:3000', 'x-forwarded-for': '127.0.0.1, 192.168.1.44' },
+  });
+  const forwardedHostSpoofReq = new Request('http://localhost:3000/api/local/session', {
+    headers: { host: 'localhost:3000', 'x-forwarded-host': 'evil.example.com' },
+  });
 
   assert.equal(isLoopbackRequest(localReq), true);
   assert.equal(isLoopbackRequest(lanReq), false);
   assert.equal(isLoopbackRequest(proxiedLanReq), false);
+  assert.equal(isLoopbackRequest(multiHopSpoofReq), false);
+  assert.equal(isLoopbackRequest(forwardedHostSpoofReq), false);
+
+  const gitignore = readFileSync(path.join(root, '.gitignore'), 'utf8');
+  assert.match(gitignore, /\.aistudio\//);
+  assert.match(gitignore, /\.flowboard\//);
+  assert.match(gitignore, /\.kanban\//);
+  assert.match(gitignore, /\.env\*/);
+
+  const netInfo = readFileSync(path.join(root, 'app', 'api', 'network-info', 'route.ts'), 'utf8');
+  assert.match(netInfo, /if\s*\(!localFileMode\)/);
+
+  const wsRoute = readFileSync(path.join(root, 'app', 'api', 'local', 'workspace', 'route.ts'), 'utf8');
+  assert.match(wsRoute, /joinPinHash[\s\S]*needsPin:\s*true/);
 });
 
 test('Postgres and Neon URL validators accept valid connection strings, reject bad protocols, and mask secrets', () => {
