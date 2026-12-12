@@ -1,64 +1,36 @@
-export type DocModeScope = 'both' | 'online';
+import type {
+  DocArticle,
+  DocGroupId,
+  DocModeScope,
+  DocPlatformId,
+  DocRoleId,
+  DocSection,
+  DocTable,
+  DocsTranslation,
+} from './docs-types';
+import {
+  PLATFORM_GUIDES_EN,
+  PLATFORM_GUIDES_ID,
+  ROLE_GUIDES_EN,
+  ROLE_GUIDES_ID,
+} from './docs-guides-extra';
 
-export type DocGroupId = 'getting-started' | 'modules' | 'integrations';
-
-export interface DocTable {
-  headers: string[];
-  rows: string[][];
-}
-
-export interface DocSection {
-  id: string;
-  heading: string;
-  body: string;
-  steps?: string[];
-  bullets?: string[];
-  table?: DocTable;
-  tip?: {
-    tone: 'info' | 'warn';
-    text: string;
-  };
-  code?: {
-    label: string;
-    snippet: string;
-  };
-}
-
-export interface DocArticle {
-  id: string;
-  group: DocGroupId;
-  title: string;
-  modeScope: DocModeScope;
-  summary: string;
-  tryHref?: string;
-  tryLabel?: string;
-  sections: DocSection[];
-}
-
-export interface DocsTranslation {
-  brandTag: string;
-  searchPlaceholder: string;
-  noSearchResults: string;
-  workspaceLink: string;
-  boardLink: string;
-  onThisPage: string;
-  previousLabel: string;
-  nextLabel: string;
-  copyLabel: string;
-  copiedLabel: string;
-  scopeBoth: string;
-  scopeOnline: string;
-  howToTitle: string;
-  menuTitle: string;
-  groups: Record<DocGroupId, string>;
-  articles: DocArticle[];
-}
+export type {
+  DocArticle,
+  DocGroupId,
+  DocModeScope,
+  DocPlatformId,
+  DocRoleId,
+  DocSection,
+  DocTable,
+  DocsTranslation,
+};
 
 export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
   id: {
     brandTag: 'Dokumentasi',
-    searchPlaceholder: 'Cari modul, perintah Ubuntu, .kanban, atau solusi error…',
-    noSearchResults: 'Tidak ada topik yang cocok dengan pencarian Anda.',
+    searchPlaceholder: 'Cari peran, platform, perintah Ubuntu, .kanban, atau solusi error…',
+    noSearchResults: 'Tidak ada topik yang cocok dengan filter atau pencarian Anda.',
     workspaceLink: 'Workspace',
     boardLink: 'Buka Board',
     onThisPage: 'Di Halaman Ini',
@@ -66,14 +38,39 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
     nextLabel: 'Berikutnya',
     copyLabel: 'Salin',
     copiedLabel: 'Tersalin',
-    scopeBoth: 'Tersedia di Mode Lokal & Online',
-    scopeOnline: 'Khusus Mode Online (Menu ini otomatis disembunyikan saat Mode Lokal)',
+    scopeBoth: 'Mode Lokal & Online',
+    scopeOnline: 'Khusus Mode Online',
     howToTitle: 'Cara Menggunakan',
     menuTitle: 'Daftar Topik',
+    platformFilterLabel: 'Platform',
+    roleFilterLabel: 'Peran / Role',
+    resetFilterLabel: 'Reset Filter',
+    allPlatformsLabel: 'Semua Platform',
+    allRolesLabel: 'Semua Peran',
+    quickDirectoryTitle: 'Mulai Sesuai Platform & Peran Anda',
+    quickDirectorySubtitle:
+      'Pilih langsung lingkungan kerja atau peran tim Anda untuk membaca alur kerja, perintah CLI, dan checklist yang paling relevan.',
+    readTimeUnit: 'mnt baca',
+    platforms: {
+      website: 'Website',
+      cli: 'CLI & Terminal',
+      desktop: 'Aplikasi Desktop & LAN',
+    },
+    roles: {
+      pm_po: 'PM / PO',
+      developer: 'Developer',
+      qa: 'QA / Tester',
+      devops: 'DevOps / SRE',
+      security: 'Security',
+      designer_analyst: 'UI/UX & Analyst',
+      stakeholder: 'Stakeholder',
+    },
     groups: {
       'getting-started': 'Dasar & Setup',
+      platforms: 'Panduan Per Platform',
+      roles: 'Panduan Per Peran',
       modules: 'Modul Kerja',
-      integrations: 'Ubuntu CLI, .kanban/ & Bantuan',
+      integrations: '.kanban/, Cloud & Bantuan',
     },
     articles: [
       {
@@ -81,6 +78,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'Mulai Cepat & Pilihan Mode',
         modeScope: 'both',
+        platforms: ['website', 'cli', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'devops', 'security', 'designer_analyst', 'stakeholder'],
+        readMinutes: 3,
         summary:
           'Pahami perbedaan Mode Lokal (Offline/WiFi LAN) dengan Mode Online (Cloud & Tim), serta cara memulai proyek pertama Anda dalam 2 menit.',
         tryHref: '/board',
@@ -135,6 +135,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'Penyimpanan Data, PostgreSQL Ubuntu & Neon',
         modeScope: 'both',
+        platforms: ['website', 'desktop', 'cli'],
+        roles: ['devops', 'developer', 'pm_po'],
+        readMinutes: 4,
         summary:
           'Pilih tempat penyimpanan yang paling pas: langsung di browser/SSD tanpa setup, PostgreSQL lokal di Ubuntu, atau database Neon cloud milik Anda sendiri.',
         tryHref: '/dashboard',
@@ -185,6 +188,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'Kolaborasi WiFi LAN, Hak Akses & Matriks Peran',
         modeScope: 'both',
+        platforms: ['website', 'desktop'],
+        roles: ['pm_po', 'devops', 'security', 'developer', 'qa', 'stakeholder'],
+        readMinutes: 4,
         summary:
           'Undang tim satu WiFi lewat alamat IP lokal, atur PIN keamanan opsional, dan pahami batas akses setiap peran maupun tingkat visibilitas kartu.',
         tryHref: '/project-members',
@@ -227,11 +233,16 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
           },
         ],
       },
+      ...PLATFORM_GUIDES_ID,
+      ...ROLE_GUIDES_ID,
       {
         id: 'board-views',
         group: 'modules',
         title: 'Papan Kanban, List, Calendar & Timeline',
         modeScope: 'both',
+        platforms: ['website', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'designer_analyst', 'stakeholder'],
+        readMinutes: 4,
         summary:
           'Kelola tugas harian lewat 4 sudut pandang berbeda dari satu sumber data yang sama: Kanban drag-and-drop, List cepat, Calendar deadline, dan Timeline proyek.',
         tryHref: '/board',
@@ -282,6 +293,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Ops & QA (Sprint, Test Case, Rilis & Insiden)',
         modeScope: 'both',
+        platforms: ['website', 'cli'],
+        roles: ['pm_po', 'qa', 'devops', 'security'],
+        readMinutes: 5,
         summary:
           'Hubungkan eksekusi pengembangan dengan kualitas rilis: rencanakan Sprint, jalankan Test Run, eskalasi bug otomatis, catat deploy environment, dan tangani insiden.',
         tryHref: '/operations',
@@ -329,6 +343,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Dokumen Specs, Diagram Alur & Skema ERD',
         modeScope: 'both',
+        platforms: ['website', 'cli'],
+        roles: ['pm_po', 'developer', 'designer_analyst', 'qa'],
+        readMinutes: 4,
         summary:
           'Tulis dokumen spesifikasi (BRD/SRS/ADR/Runbook) dengan riwayat versi, gambar diagram alur Mermaid/RAPTOR, dan rancang skema database lengkap dengan ekspor SQL.',
         tryHref: '/project-content',
@@ -361,6 +378,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Alur Kerja, Otomasi, Filter & Design Tokens',
         modeScope: 'both',
+        platforms: ['website'],
+        roles: ['pm_po', 'qa', 'designer_analyst', 'stakeholder'],
+        readMinutes: 3,
         summary:
           'Kustomisasi tahapan kolom workflow, buat aturan otomasi Trigger -> Action tanpa coding, simpan filter favorit, dan kelola token warna/spasi Design System.',
         tryHref: '/project-tools',
@@ -388,6 +408,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Impor & Ekspor Tugas (CSV / Excel)',
         modeScope: 'both',
+        platforms: ['website'],
+        roles: ['pm_po', 'qa', 'designer_analyst'],
+        readMinutes: 3,
         summary:
           'Pindahkan ratusan daftar tugas yang sudah ada di Excel atau Google Sheets ke papan FlowBoard dalam hitungan detik.',
         tryHref: '/import',
@@ -429,6 +452,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: 'Fitur Khusus Mode Online (Git, ChatOps & API)',
         modeScope: 'online',
+        platforms: ['website', 'cli'],
+        roles: ['developer', 'devops', 'qa', 'pm_po'],
+        readMinutes: 3,
         summary:
           'Integrasi cloud eksternal yang aktif saat Mode Online digunakan: Webhook GitHub/GitLab, notifikasi Telegram/Discord/Slack, serta API Testing Studio.',
         tryHref: '/dashboard',
@@ -453,9 +479,12 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       },
       {
         id: 'cli-vscode',
-        group: 'integrations',
+        group: 'platforms',
         title: 'CLI Ubuntu Linux, Mode Peran (man) & VS Code',
         modeScope: 'both',
+        platforms: ['cli'],
+        roles: ['developer', 'devops', 'qa', 'security', 'pm_po', 'designer_analyst'],
+        readMinutes: 5,
         summary:
           'Pasang FlowBoard CLI di Ubuntu Linux, pakai perintah bergaya Linux (`ls`, `cat`, `grep`, `mv`, `ps`, `stat`, `tail -f`, `deploy`, `validate`), dan buka panduan khusus peran dengan `flowboard man`.',
         tryHref: '/dashboard',
@@ -527,6 +556,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: 'Panduan Folder .kanban/, backlog.json & Konteks AI',
         modeScope: 'both',
+        platforms: ['cli'],
+        roles: ['developer', 'devops', 'qa', 'security', 'pm_po', 'designer_analyst'],
+        readMinutes: 4,
         summary:
           'Kenali fungsi tiap file di folder `.kanban/` (`project.json`, `backlog.json`, `README.md`, `AI_CONTEXT.md`), cara membaca JSON dengan benar, serta batas aman saat mengubahnya manual atau lewat AI.',
         tryHref: '/dashboard',
@@ -585,6 +617,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: 'Mengatasi Masalah (Troubleshooting & FAQ)',
         modeScope: 'both',
+        platforms: ['website', 'cli', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'devops', 'security'],
+        readMinutes: 4,
         summary:
           'Solusi cepat untuk kendala yang paling sering ditemui: konflik revisi saat push, error saat membuka board hasil push CLI, mode lokal/online tertukar, hingga akses WiFi LAN di Ubuntu.',
         tryHref: '/docs?topic=cli-vscode',
@@ -635,8 +670,8 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
   },
   en: {
     brandTag: 'Documentation',
-    searchPlaceholder: 'Search modules, Ubuntu CLI, .kanban, or fixes…',
-    noSearchResults: 'No documentation topics match your search.',
+    searchPlaceholder: 'Search roles, platforms, Ubuntu CLI, .kanban, or fixes…',
+    noSearchResults: 'No documentation topics match your filter or search.',
     workspaceLink: 'Workspace',
     boardLink: 'Open Board',
     onThisPage: 'On This Page',
@@ -644,14 +679,39 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
     nextLabel: 'Next',
     copyLabel: 'Copy',
     copiedLabel: 'Copied',
-    scopeBoth: 'Available in both Local & Online Mode',
-    scopeOnline: 'Online Mode Only (Automatically hidden in Local Mode)',
+    scopeBoth: 'Local & Online Mode',
+    scopeOnline: 'Online Mode Only',
     howToTitle: 'How to Use',
     menuTitle: 'Topics',
+    platformFilterLabel: 'Platform',
+    roleFilterLabel: 'Role',
+    resetFilterLabel: 'Reset Filters',
+    allPlatformsLabel: 'All Platforms',
+    allRolesLabel: 'All Roles',
+    quickDirectoryTitle: 'Start By Platform & Role',
+    quickDirectorySubtitle:
+      'Pick your environment or team role to jump straight to tailored workflows, CLI commands, and checklists.',
+    readTimeUnit: 'min read',
+    platforms: {
+      website: 'Website',
+      cli: 'CLI & Terminal',
+      desktop: 'Desktop App & LAN',
+    },
+    roles: {
+      pm_po: 'PM / PO',
+      developer: 'Developer',
+      qa: 'QA / Tester',
+      devops: 'DevOps / SRE',
+      security: 'Security',
+      designer_analyst: 'UI/UX & Analyst',
+      stakeholder: 'Stakeholder',
+    },
     groups: {
       'getting-started': 'Getting Started & Setup',
+      platforms: 'By Platform',
+      roles: 'By Role',
       modules: 'Workspace Modules',
-      integrations: 'Ubuntu CLI, .kanban/ & Help',
+      integrations: '.kanban/, Cloud & Help',
     },
     articles: [
       {
@@ -659,6 +719,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'Quick Start & Connection Modes',
         modeScope: 'both',
+        platforms: ['website', 'cli', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'devops', 'security', 'designer_analyst', 'stakeholder'],
+        readMinutes: 3,
         summary:
           'Understand Local Mode (Offline / WiFi LAN) vs Online Mode (Cloud & Team), and start your first project cleanly in 2 minutes.',
         tryHref: '/board',
@@ -713,6 +776,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'Storage Backends, Ubuntu PostgreSQL & Neon',
         modeScope: 'both',
+        platforms: ['website', 'desktop', 'cli'],
+        roles: ['devops', 'developer', 'pm_po'],
+        readMinutes: 4,
         summary:
           'Choose where boards live: zero-setup browser/SSD storage, self-hosted PostgreSQL on Ubuntu, or your own Neon Serverless database.',
         tryHref: '/dashboard',
@@ -758,6 +824,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'getting-started',
         title: 'WiFi LAN Collaboration & Role Permissions Matrix',
         modeScope: 'both',
+        platforms: ['website', 'desktop'],
+        roles: ['pm_po', 'devops', 'security', 'developer', 'qa', 'stakeholder'],
+        readMinutes: 4,
         summary:
           'Share an offline board across laptops and phones on the same WiFi, set an optional PIN, and control role & visibility boundaries.',
         tryHref: '/project-members',
@@ -796,11 +865,16 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
           },
         ],
       },
+      ...PLATFORM_GUIDES_EN,
+      ...ROLE_GUIDES_EN,
       {
         id: 'board-views',
         group: 'modules',
         title: 'Kanban Board, List, Calendar & Timeline',
         modeScope: 'both',
+        platforms: ['website', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'designer_analyst', 'stakeholder'],
+        readMinutes: 4,
         summary:
           'Manage daily delivery across four synchronized views: Kanban drag-and-drop, List, Calendar, and Timeline.',
         tryHref: '/board',
@@ -840,6 +914,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Ops & QA (Sprints, Test Runs, Releases & Incidents)',
         modeScope: 'both',
+        platforms: ['website', 'cli'],
+        roles: ['pm_po', 'qa', 'devops', 'security'],
+        readMinutes: 5,
         summary:
           'Plan point-weighted Sprints, execute QA test suites, escalate failures straight into Bug cards, and track deployments and incidents.',
         tryHref: '/operations',
@@ -877,6 +954,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Spec Documents, Flow Diagrams & ERD Schemas',
         modeScope: 'both',
+        platforms: ['website', 'cli'],
+        roles: ['pm_po', 'developer', 'designer_analyst', 'qa'],
+        readMinutes: 4,
         summary:
           'Author versioned specifications (BRD/SRS/ADR/Runbook), build Mermaid/RAPTOR diagrams, and export PostgreSQL DDL from visual ERD tables.',
         tryHref: '/project-content',
@@ -899,6 +979,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'Workflows, Automation Rules, Filters & Design Tokens',
         modeScope: 'both',
+        platforms: ['website'],
+        roles: ['pm_po', 'qa', 'designer_analyst', 'stakeholder'],
+        readMinutes: 3,
         summary:
           'Customize stage rules, enforce Dependency & DoD gates, automate Trigger -> Action updates, share Stakeholder Intake & UAT portals, and manage Design System tokens.',
         tryHref: '/project-tools',
@@ -921,6 +1004,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'modules',
         title: 'CSV / Excel Bulk Import & Export',
         modeScope: 'both',
+        platforms: ['website'],
+        roles: ['pm_po', 'qa', 'designer_analyst'],
+        readMinutes: 3,
         summary:
           'Turn spreadsheets from Excel or Google Sheets into Kanban cards in seconds in both Local and Online modes.',
         tryHref: '/import',
@@ -951,6 +1037,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: 'Features Exclusive to Online Mode',
         modeScope: 'online',
+        platforms: ['website', 'cli'],
+        roles: ['developer', 'devops', 'qa', 'pm_po'],
+        readMinutes: 3,
         summary:
           'External cloud integrations that stay hidden in Local Mode and activate automatically when Online Mode is selected.',
         tryHref: '/dashboard',
@@ -975,9 +1064,12 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
       },
       {
         id: 'cli-vscode',
-        group: 'integrations',
+        group: 'platforms',
         title: 'Ubuntu Linux CLI, Role Manuals (man) & VS Code',
         modeScope: 'both',
+        platforms: ['cli'],
+        roles: ['developer', 'devops', 'qa', 'security', 'pm_po', 'designer_analyst'],
+        readMinutes: 5,
         summary:
           'Install FlowBoard CLI on Ubuntu Linux, run Linux-style commands (`ls`, `cat`, `grep`, `mv`, `ps`, `stat`, `tail -f`, `deploy`, `validate`), and open tailored playbooks with `flowboard man`.',
         tryHref: '/dashboard',
@@ -1044,6 +1136,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: '.kanban/ Folder Guide, backlog.json & AI Context',
         modeScope: 'both',
+        platforms: ['cli'],
+        roles: ['developer', 'devops', 'qa', 'security', 'pm_po', 'designer_analyst'],
+        readMinutes: 4,
         summary:
           'Learn what each file inside `.kanban/` does (`project.json`, `backlog.json`, `README.md`, `AI_CONTEXT.md`), how to read `backlog.json`, and strict rules on what may or must not be edited.',
         tryHref: '/dashboard',
@@ -1095,6 +1190,9 @@ export const DOCS_CONTENT: Record<'id' | 'en', DocsTranslation> = {
         group: 'integrations',
         title: 'Troubleshooting & Practical FAQ',
         modeScope: 'both',
+        platforms: ['website', 'cli', 'desktop'],
+        roles: ['pm_po', 'developer', 'qa', 'devops', 'security'],
+        readMinutes: 4,
         summary:
           'Fast answers for revision conflicts (HTTP 409), first-push validation errors, mode persistence, and Ubuntu WiFi LAN firewall rules.',
         tryHref: '/docs?topic=cli-vscode',

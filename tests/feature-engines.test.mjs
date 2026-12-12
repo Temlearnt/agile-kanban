@@ -393,4 +393,29 @@ test('board-schema and UI files preserve all required new fields and routes', ()
   assert.match(docsSrc, /Blast Radius Simulator/);
   assert.match(docsSrc, /handoff <ID>/);
   assert.match(docsSrc, /verify \[ID\]/);
+  assert.match(docsSrc, /PLATFORM_GUIDES_ID/);
+  assert.match(docsSrc, /ROLE_GUIDES_ID/);
+  assert.match(docsSrc, /PLATFORM_GUIDES_EN/);
+  assert.match(docsSrc, /ROLE_GUIDES_EN/);
+
+  const extraDocsSrc = readFileSync(path.join(root, 'lib', 'docs-guides-extra.ts'), 'utf8');
+  for (const expectedId of [
+    'platform-website',
+    'platform-desktop-lan',
+    'role-pm-po',
+    'role-developer',
+    'role-qa',
+    'role-devops-sre',
+    'role-security',
+    'role-designer-analyst',
+    'role-stakeholder',
+  ]) {
+    const idMatches = extraDocsSrc.match(new RegExp(`id:\\s*'${expectedId}'`, 'g')) || [];
+    assert.equal(idMatches.length, 2, `${expectedId} should exist in both id and en guides`);
+  }
+
+  const docsPageSrc = readFileSync(path.join(root, 'app', 'docs', 'page.tsx'), 'utf8');
+  assert.match(docsPageSrc, /platformFilter/);
+  assert.match(docsPageSrc, /roleFilter/);
+  assert.match(docsPageSrc, /renderInlineProse/);
 });

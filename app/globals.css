@@ -103,6 +103,14 @@ body {
   background: #374151;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Smooth drag and interaction helpers */
 .kanban-column {
   min-width: 290px;
