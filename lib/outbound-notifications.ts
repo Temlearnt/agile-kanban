@@ -1,4 +1,5 @@
 import { sql } from './db';
+import { isEmailConfigured, sendTransactionalEmail } from './email-sender';
 import { resolveAndValidatePublicUrl } from './ssrf-guard.mjs';
 
 function missingSchema(error: unknown) {
@@ -198,26 +199,19 @@ export async function dispatchOutboundNotification(input: {
     }
   }
 
-  const resendKey = process.env.RESEND_API_KEY;
-  const emailFrom = process.env.FLOWBOARD_EMAIL_FROM;
-  if (resendKey && emailFrom && emailTargets.size > 0) {
+  if (isEmailConfigured() && emailTargets.size > 0) {
     try {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        signal: AbortSignal.timeout(8_000),
-        headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          from: emailFrom,
-          to: [...emailTargets].slice(0, 20),
-          subject: `[FlowBoard · ${input.projectKey}] ${heading}`,
-          html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a">
-            <h2 style="margin-bottom:8px">${escapeHtml(heading)}</h2>
-            <p style="color:#475569;font-size:14px;line-height:1.5">${escapeHtml(body)}</p>
-            ${boardUrl ? `<p style="margin-top:16px"><a href="${escapeHtml(boardUrl)}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px">Buka Proyek di FlowBoard</a></p>` : ''}
-          </div>`,
-        }),
+      await sendTransactionalEmail({
+        to: [...emailTargets].slice(0, 20),
+        subject: `[FlowBoard · ${input.projectKey}] ${heading}`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#0f172a">
+          <h2 style="margin-bottom:8px">${escapeHtml(heading)}</h2>
+          <p style="color:#475569;font-size:14px;line-height:1.5">${escapeHtml(body)}</p>
+          ${boardUrl ? `<p style="margin-top:16px"><a href="${escapeHtml(boardUrl)}" style="display:inline-block;padding:10px 16px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;font-size:13px">Buka Proyek di FlowBoard</a></p>` : ''}
+        </div>`,
+        timeoutMs: 8_000,
       });
-      if (res.ok) emailsSent = emailTargets.size;
+      emailsSent = emailTargets.size;
     } catch {
       // Non-blocking email dispatch
     }

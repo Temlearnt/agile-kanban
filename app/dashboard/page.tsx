@@ -2872,7 +2872,7 @@ export default function DashboardPage() {
                       </div>
                       <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px]">
                         {[
-                          ['Resend Email', systemHealth.integrations.emailResend],
+                          ['Email (SMTP / Resend)', systemHealth.integrations.emailResend],
                           ['Cloudinary Storage', systemHealth.integrations.cloudinary],
                           ['GitHub Webhook', systemHealth.integrations.githubWebhook],
                           ['GitLab Webhook', systemHealth.integrations.gitlabWebhook],

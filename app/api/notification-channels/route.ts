@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { dispatchOutboundNotification } from '../../../lib/outbound-notifications';
+import { isEmailConfigured } from '../../../lib/email-sender';
 import { can } from '../../../lib/permissions';
 import { checkRateLimit } from '../../../lib/rate-limit';
 import { resolveAndValidatePublicUrl } from '../../../lib/ssrf-guard.mjs';
@@ -66,7 +67,7 @@ export async function GET(request: Request) {
               : `${String(ch.target).slice(0, 38)}...`,
       })),
       canManage,
-      emailConfigured: Boolean(process.env.RESEND_API_KEY && process.env.FLOWBOARD_EMAIL_FROM),
+      emailConfigured: isEmailConfigured(),
     });
   } catch (error) {
     if (missingSchema(error)) {

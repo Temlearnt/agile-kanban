@@ -1,6 +1,7 @@
 import { authenticate, json } from '../../../lib/api-auth';
 import { databaseUnavailable, sql } from '../../../lib/db';
 import { isCloudinaryConfigured } from '../../../lib/cloudinary-storage';
+import { getEmailProviderName, isEmailConfigured } from '../../../lib/email-sender';
 
 const CHECKS: Array<{ migration: string; table: string; column?: string }> = [
   { migration: '001_flowboard.sql', table: 'flowboard_projects' },
@@ -68,7 +69,8 @@ export async function GET(request: Request) {
     migrations,
     allMigrationsReady: migrations.every((m) => m.ready),
     integrations: {
-      emailResend: Boolean(process.env.RESEND_API_KEY && process.env.FLOWBOARD_EMAIL_FROM),
+      emailResend: isEmailConfigured(),
+      emailProvider: getEmailProviderName(),
       cloudinary: isCloudinaryConfigured(),
       githubWebhook: configuredProviders.has('github'),
       gitlabWebhook: configuredProviders.has('gitlab'),
